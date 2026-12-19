@@ -690,11 +690,145 @@ body.canvas-full .stage{grid-column:1/-1}
 *{accent-color:#8b5cf6}
 ::selection{background:rgb(139,92,246,.42);color:#ffffff}
 @media (max-width:960px){
-  .doc-tabs{padding-left:60px}
+  .doc-tabs{padding-left:8px}
   .ruler-left,.ruler-corner{display:none}
   .ruler-top{left:0;width:100%}
   .stage-scroll{left:0!important}
   body.canvas-full .doc-tabs{padding-left:8px}
+}
+
+/* ============================================================
+   v14 · 全设备自适应（手机 / 平板 / 横屏 / 桌面）
+   ============================================================ */
+
+/* ---------- 缩放胶囊（触屏 / 窄屏显示） ---------- */
+.doc-zoom{position:absolute;top:0;right:0;height:34px;z-index:16;display:none;align-items:center;gap:1px;padding:0 5px 0 4px;
+  background:linear-gradient(180deg,rgba(18,11,36,.985),rgba(11,7,22,.97));border-left:1px solid var(--line);border-bottom:1px solid var(--line);
+  border-radius:0 0 0 13px;box-shadow:-8px 0 18px rgba(6,3,14,.45)}
+.doc-zoom button{min-width:28px;height:26px;padding:0 5px;display:grid;place-items:center;border-radius:8px;color:#d9cdf8;font-size:14px;line-height:1}
+.doc-zoom button:active{background:rgba(139,92,246,.34);color:#fff}
+.doc-zoom #docZoomPct{font-family:var(--mono);font-size:10.5px;letter-spacing:.02em;min-width:42px;color:#f0e7ff}
+.doc-zoom svg{width:13px;height:13px}
+body.canvas-full .doc-zoom{display:none!important}
+
+/* ---------- 退出全屏（触屏无键盘也能退出） ---------- */
+.exit-full{position:fixed;top:10px;right:10px;z-index:400;display:none;align-items:center;gap:5px;height:32px;padding:0 12px;
+  border-radius:99px;border:1px solid var(--line2);background:rgba(14,9,28,.86);color:#ecdefc;font-size:11.5px;
+  box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.exit-full svg{width:13px;height:13px}
+.exit-full:active{background:rgba(139,92,246,.34)}
+body.canvas-full .exit-full{display:inline-flex}
+
+/* ---------- 停靠面板关闭按钮（≤960 浮层模式） ---------- */
+.dock-x{display:none;position:absolute;right:8px;top:7px;z-index:4;width:26px;height:26px;place-items:center;border-radius:8px;
+  color:#d6c9f7;background:rgba(139,92,246,.16);border:1px solid var(--line2)}
+.dock-x svg{width:13px;height:13px}
+.dock-x:active{background:rgba(139,92,246,.4);color:#fff}
+
+/* ---------- 工具选择底部面板（手机 / 窄屏） ---------- */
+.ts-mask{position:fixed;inset:0;z-index:230;background:rgba(4,2,10,.62);display:none}
+.ts-mask.on{display:block}
+.ts-sheet{position:fixed;left:0;right:0;bottom:0;z-index:231;max-height:72vh;display:none;flex-direction:column;
+  background:linear-gradient(180deg,#1a1132,#0d0819);border-top:1px solid var(--line3);border-radius:18px 18px 0 0;
+  box-shadow:0 -18px 60px rgba(0,0,0,.6);padding-bottom:env(safe-area-inset-bottom,0px)}
+.ts-sheet.on{display:flex;animation:tsUp .22s ease}
+@keyframes tsUp{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+.ts-head{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;flex:none}
+.ts-head .ts-ico{width:26px;height:26px;display:grid;place-items:center;border-radius:8px;color:#fff;background:linear-gradient(135deg,#8b5cf6,#c026d3)}
+.ts-head .ts-ico svg{width:15px;height:15px}
+.ts-head b{font-size:13px;color:#f1e9ff;letter-spacing:.3px}
+.ts-head small{font-size:10px;color:var(--muted);margin-left:2px}
+.ts-close{margin-left:auto;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;color:var(--muted);background:rgba(139,92,246,.1)}
+.ts-close svg{width:14px;height:14px}
+.ts-hint{padding:0 14px 8px;font-size:10px;color:var(--dim);line-height:1.6;flex:none}
+.ts-grid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:2px 12px 16px;
+  grid-auto-rows:min-content}
+.ts-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:9px 2px 7px;border-radius:11px;
+  border:1px solid transparent;background:rgba(139,92,246,.075);color:var(--text2);min-height:58px;min-width:0}
+.ts-item .ti{width:20px;height:20px;display:grid;place-items:center;color:#c9b8f5}
+.ts-item .ti svg{width:18px;height:18px}
+.ts-item span{font-size:10.5px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ts-item.on{color:#fff;border-color:var(--line3);background:linear-gradient(150deg,rgba(139,92,246,.52),rgba(168,85,247,.22));box-shadow:0 4px 14px rgba(124,58,237,.32)}
+.ts-item.on .ti{color:#fff}
+.ts-item:active{transform:scale(.97)}
+
+/* ---------- 平板 / 中等宽度（≤900）：菜单收纳到 ☰ 面板 ---------- */
+@media (max-width:900px){
+  .menus{display:none}
+  #btnMenuSheet{display:grid!important}
+  .ms-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .ms-menu{display:flex;align-items:center;gap:8px;padding:11px 10px;border-radius:10px;background:rgb(139,92,246,.08);border:1px solid var(--line);color:#ddd6f3;font-size:12.5px;text-align:left}
+  .ms-menu svg{width:16px;height:16px;color:#c4b5fd;flex:none}
+  .ms-menu i{margin-left:auto;font-style:normal;font-size:10px;color:var(--dim)}
+  .ms-items{display:flex;flex-direction:column;gap:2px;margin-top:10px;max-height:56vh;overflow:auto}
+  .ms-item{display:flex;align-items:center;gap:9px;padding:10px 8px;border-radius:9px;color:#e6dff8;font-size:12.5px;text-align:left}
+  .ms-item svg{width:15px;height:15px;color:#b9a6e6;flex:none}
+  .ms-item .kbd{margin-left:auto;font-size:10px;color:var(--dim)}
+  .ms-back{align-self:flex-start;padding:5px 9px;font-size:11.5px}
+}
+
+/* ---------- 手机竖屏（≤760）：单列全屏化布局 ---------- */
+@media (max-width:760px) and (orientation:portrait){
+  /* 顶栏精简：只保留 品牌 / ☰ / 撤销 / 重做 / 面板 / 导出 */
+  .menubar{gap:4px;padding:0 7px}
+  .menubar .brand{gap:4px;padding-right:0}
+  .brand-text,.brand-tag{display:none}
+  #btnCmd,#btnFull,#btnShield{display:none!important}
+  .menubar-right{gap:4px}
+  .menubar-right .icon-btn{width:34px;height:30px;border-radius:10px}
+  .menubar-right .pill-btn{width:auto;min-width:32px;height:30px;padding:0 9px;gap:5px;border-radius:10px}
+  .menubar-right .pill-btn span{display:inline;font-size:11px}
+  .menubar-right #btnDockToggle{padding:0 8px}
+  .menubar-right #btnDockToggle span{display:none}
+  .menubar-right #btnExport{padding:0 11px}
+  /* 旧的左上角浮动按钮 / 侧栏：手机竖屏不再使用（工具→底部面板，影盾→停靠面板） */
+  .rail-toggle{display:none!important}
+  .toolrail{display:none!important}
+  .drawer{display:none!important}
+  .drawer-mask{display:none!important}
+  /* 选项栏：可点的工具胶囊 + 横向滑动参数 + 色板 */
+  .optionsbar{height:auto;min-height:44px;padding:5px 6px;gap:6px;overflow:hidden;align-items:center}
+  .opt-tool{flex:none;height:34px;padding:0 8px 0 6px;margin:0;gap:6px;border-radius:10px;
+    border:1px solid var(--line2);border-right:1px solid var(--line2);
+    background:linear-gradient(135deg,rgba(139,92,246,.26),rgba(139,92,246,.1));box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+  .opt-tool .tname{display:inline;font-size:12px;max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .opt-tool::after{content:'';flex:none;width:5px;height:5px;margin-left:1px;border-right:1.5px solid #cbb8f7;border-bottom:1.5px solid #cbb8f7;
+    transform:rotate(45deg) translateY(-1px);opacity:.85}
+  .opt-tool:active{background:rgba(139,92,246,.38)}
+  .opt-controls{flex:1 1 auto;min-width:0;gap:10px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 2px 0;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .opt-controls::-webkit-scrollbar{display:none}
+  .opt-controls .field{gap:4px;font-size:10.5px}
+  .opt-controls .mini-range{width:74px}
+  .opt-right{position:static;margin-left:0;flex:none;gap:0}
+  .zoom-box{display:none!important}
+  /* 文档标签：右侧给缩放胶囊留位置 */
+  .doc-tabs{padding:0 8px;padding-right:140px;height:34px}
+  .dtab{height:30px;font-size:11.5px;padding:0 6px 0 9px}
+  .dtab .dt-name{max-width:104px}
+  /* 标尺在手机上隐藏，把面积还给画布 */
+  .ruler,.ruler-corner{display:none!important}
+  .stage-scroll{top:34px!important;left:0!important;padding:12px}
+  .float-note{left:8px;bottom:8px;font-size:10px;padding:4px 9px;max-width:calc(100vw - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .minimap{right:8px;bottom:8px;padding:4px;border-radius:10px}
+  .minimap .mm-tag{display:none}
+  /* 停靠面板（图层 / 颜色 / 历史 / 信息 / 调色 / 影盾） */
+  .dock{top:84px;width:min(322px,90vw);border-left:1px solid var(--line3);border-top-left-radius:14px;z-index:98}
+  .statusbar{display:none}
+  /* 模态框贴近全面屏 */
+  .modal{width:calc(100vw - 16px);max-height:calc(100dvh - 28px);border-radius:14px}
+  .modal.wide{width:calc(100vw - 12px)}
+  .modal-body{padding:12px}
+  .frow > label{width:74px;font-size:11px}
+}
+
+/* ---------- 横屏手机 / 矮窗口：隐藏标尺，压紧画布边距 ---------- */
+@media (max-height:540px){
+  .ruler,.ruler-corner{display:none!important}
+  .stage-scroll{top:34px!important;left:0!important;padding:10px!important}
+  .float-note{bottom:6px}
+  .toasts{bottom:14px}
+  .ts-sheet{max-height:88vh}
 }
 
 /* ---------- 画布右键菜单 ---------- */
@@ -709,6 +843,56 @@ body.canvas-full .stage{grid-column:1/-1}
 .ctx-item .cl{flex:1}
 .ctx-item .ck{font-family:var(--mono);font-size:9px;color:var(--dim)}
 .ctx-sep{height:1px;margin:4px 6px;background:var(--line)}
+/* ---------- ≤960 才显示的控件（置于基础 display:none 之后确保生效） ---------- */
+@media (max-width:960px){
+  .doc-zoom{display:flex}
+  .dock-x{display:grid}
+  .doc-tabs{padding-right:140px}
+  .dock-tabs{padding-right:38px}
+  body.canvas-full .doc-zoom{display:none!important}
+}
+
+/* ---------- 平板区间（761–960）微调：工具列贴合 56px 列宽、内容避开标尺、隐藏重复缩放框 ---------- */
+@media (min-width:761px) and (max-width:960px){
+  .toolrail{width:56px!important;padding:9px 0}
+  .stage-scroll{padding:28px 18px}
+}
+@media (max-width:960px){
+  .zoom-box{display:none!important}
+}
+
+/* ---------- 停靠面板标签栏（≤960）：单行横滑，不换行折断 ---------- */
+@media (max-width:960px){
+  .dock-tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding-right:36px}
+  .dock-tabs::-webkit-scrollbar{display:none}
+  .dock-tab{flex:0 0 auto;min-width:42px;padding:0 7px;gap:4px;white-space:nowrap}
+  .dock-tab span{white-space:nowrap}
+  .dock-tab svg{flex:none}
+}
+
+/* ---------- 停靠面板（≤960）最终紧凑方案：334px 宽 + 六个标签一行放齐 ---------- */
+@media (max-width:960px){
+  .dock{width:min(334px,90vw)}
+  .dock-tabs{padding-right:32px;gap:1px}
+  .dock-tab{min-width:0;padding:0 5px;gap:3px;font-size:10.5px}
+  .dock-tab svg{width:12px;height:12px}
+  .dock-x{right:6px;top:8px;width:24px;height:24px}
+}
+@media (max-width:760px) and (orientation:portrait){
+  .dock{width:min(334px,94vw)}
+}
+
+/* ---------- 超小屏（≤340px）兜底：停靠面板标签去掉图标只留文字 ---------- */
+@media (max-width:340px){
+  .dock-tab{font-size:10px;padding:0 4px;gap:2px}
+  .dock-tab svg{display:none}
+  .opt-tool .tname{max-width:48px}
+  .doc-tabs{padding-right:132px}
+  .doc-zoom{padding:0 3px 0 2px}
+  .doc-zoom button{min-width:26px;padding:0 4px}
+  .doc-zoom #docZoomPct{min-width:36px;font-size:10px}
+}
+
 </style>
 </head>
 <body>
@@ -717,7 +901,7 @@ body.canvas-full .stage{grid-column:1/-1}
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" style="color:#cbb8ff"><path d="M12 3 21 20H3L12 3z" opacity=".9"/><path d="M7.5 14.5h9" opacity=".7"/></svg></div>
       <span class="brand-text">巳泷图像工坊</span>
-      <span class="brand-tag">融合版 v13</span>
+      <span class="brand-tag">融合版 v14</span>
     </div>
     <button class="icon-btn" id="btnMenuSheet" title="全部菜单" aria-label="全部菜单" style="display:none;margin-left:2px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -3237,9 +3421,9 @@ function dlgAbout(){
   openModal({title:'关于 · 巳泷图像工坊',icon:'logo',wide:false,footer:'<button class="btn primary" data-x="cancel">关闭</button>',
     body:`<div style="font-size:12px;line-height:1.9;color:var(--text2)">
       <p style="margin-bottom:8px">单文件图像工作台，零依赖、离线可用。以 Compositor 的顺滑工作流为骨架，融合图层绘画、修图调色、滤镜、<b style="color:#d8b4fe">PSD 导入导出</b>、幻影坦克、隐写与批量处理。</p>
-      <div class="note" style="margin:10px 0">v13 融合版新增：多文档标签 · 命令面板（Ctrl+K）· 全屏画布（F）· 标尺与参考线 · 导航器 · 图层效果 · 实时调色台（Camera Raw）。全部运算均在浏览器本地完成，文件不会上传。</div>
+      <div class="note" style="margin:10px 0">v13 融合版：多文档标签 · 命令面板（Ctrl+K）· 全屏画布（F）· 标尺与参考线 · 导航器 · 图层效果 · 实时调色台（Camera Raw）。v14：全设备自适应——手机 / 平板 / 横屏布局重排，缩放胶囊、工具选择面板、双指缩放与空白处拖动平移、全屏退出按钮。全部运算均在浏览器本地完成，文件不会上传。</div>
       <div class="info-grid" style="font-size:11px">
-        <span>版本</span><b>v13.0 · 融合版</b>
+        <span>版本</span><b>v14.0 · 融合版</b>
         <span>主题</span><b>紫罗兰暗夜</b>
         <span>工具</span><b>27 个</b>
         <span>调整 / 滤镜</span><b>34 项</b>
@@ -6722,7 +6906,7 @@ function makeDemoDoc(){
   tg.addColorStop(0,'#f5eaff');tg.addColorStop(.45,'#c4b5fd');tg.addColorStop(1,'#f0abfc');
   t.fillStyle=tg;t.fillText('巳泷图像工坊',140,470);
   t.font='400 25px "PingFang SC",sans-serif';t.fillStyle='rgb(214,196,255,.78)';
-  t.fillText('巳泷视觉工作室  ·  融合版 v13',146,522);
+  t.fillText('巳泷视觉工作室  ·  融合版 v14',146,522);
   t.font='400 17px "PingFang SC",sans-serif';t.fillStyle='rgb(190,170,225,.55)';
   t.fillText('图层绘画 · 实时调色台 · 图层效果 · PSD 导入导出 · 隐写与批量处理',146,566);
   // 标签
@@ -7031,7 +7215,8 @@ function updateMinimap(){
     $minimap.classList.remove('on'); return;
   }
   $minimap.classList.add('on');
-  const maxW=170,maxH=122;
+  const small=window.innerWidth<=760;
+  const maxW=small?104:170, maxH=small?70:122;
   const s=Math.min(maxW/S.doc.w,maxH/S.doc.h);
   const w=Math.max(44,Math.round(S.doc.w*s)), h=Math.max(32,Math.round(S.doc.h*s));
   $minimapCv.style.width=w+'px'; $minimapCv.style.height=h+'px';
@@ -7077,7 +7262,7 @@ function toggleCanvasFull(){
     if(on){ fitView(); } else if(S.view.fit){ fitView(); } else { applyZoomUI(); render(); drawOverlay(); }
     drawRulers(); updateGuides(); updateMinimap();
   },70);
-  toast(on?'全屏画布 · 按 F 或 Esc 退出':'已退出全屏画布','info',1800);
+  toast(on?(window.innerWidth<=960?'全屏画布 · 点右上角「退出全屏」返回':'全屏画布 · 按 F 或 Esc 退出'):'已退出全屏画布','info',1800);
 }
 function toggleRulers(){
   S.view.showRulers=S.view.showRulers===false;
@@ -7576,7 +7761,11 @@ window.addEventListener('keydown',e=>{
 const __origApplyZoomUI=window.applyZoomUI;
 window.applyZoomUI=function(){
   __origApplyZoomUI();
-  try{ drawRulers(); updateGuides(); updateMinimap(); }catch(_){}
+  try{
+    drawRulers(); updateGuides(); updateMinimap();
+    const dzp=document.getElementById('docZoomPct');
+    if(dzp&&S.doc) dzp.textContent=Math.round(S.view.zoom*100)+'%';
+  }catch(_){}
 };
 const __origSyncAll=window.syncAll;
 window.syncAll=function(){
@@ -7588,6 +7777,177 @@ const queueUI=()=>{ if(uiTick) return; uiTick=true; requestAnimationFrame(()=>{ 
 if($scroll) $scroll.addEventListener('scroll',queueUI,{passive:true});
 window.addEventListener('resize',queueUI);
 if(window.ResizeObserver&&$stage){ try{ new ResizeObserver(queueUI).observe($stage); }catch(_){} }
+
+/* ---------- 12.5 全设备自适应（v14：手机 / 平板 / 横屏） ---------- */
+const isPhonePortraitM=()=>window.matchMedia('(max-width:760px) and (orientation:portrait)').matches;
+const isNarrowUI=()=>window.innerWidth<=960;
+
+/* 适应窗口：窄屏 / 矮窗口改用小边距，让画面尽量铺满 */
+const __origFitView14=window.fitView;
+window.fitView=function(){
+  if(!S.doc){ return __origFitView14(); }
+  const st=document.getElementById('stageScroll');
+  if(!st){ return __origFitView14(); }
+  const compact=window.innerWidth<=760||window.innerHeight<=540;
+  const pad=compact?14:70;
+  const avW=Math.max(60,st.clientWidth-pad), avH=Math.max(60,st.clientHeight-pad);
+  const z=clamp(Math.min(avW/S.doc.w,avH/S.doc.h),0.03,4);
+  S.view.zoom=z; S.view.fit=true; applyZoomUI(); render(); drawOverlay();
+};
+
+/* 缩放胶囊：− / 百分比（点按适应窗口） / + / 全屏 */
+function injectDocZoom(){
+  if(document.getElementById('docZoom')||!$stage) return;
+  const dz=document.createElement('div');
+  dz.className='doc-zoom'; dz.id='docZoom';
+  dz.innerHTML=`<button type="button" data-z="out" title="缩小" aria-label="缩小">−</button>
+    <button type="button" data-z="pct" id="docZoomPct" title="点击适应窗口">100%</button>
+    <button type="button" data-z="in" title="放大" aria-label="放大">+</button>
+    <button type="button" data-z="full" title="全屏画布" aria-label="全屏画布">${ic('full')}</button>`;
+  dz.addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    const k=b.dataset.z;
+    try{
+      if(k==='in') setZoom(S.view.zoom*1.25);
+      else if(k==='out') setZoom(S.view.zoom/1.25);
+      else if(k==='pct') fitView();
+      else if(k==='full') toggleCanvasFull();
+    }catch(err){ toast('操作失败：'+err.message,'err'); }
+  });
+  $stage.appendChild(dz);
+}
+
+/* 全屏退出按钮（触屏没有键盘，也能一键退出） */
+function injectExitFull(){
+  if(document.getElementById('exitFullBtn')) return;
+  const b=document.createElement('button');
+  b.id='exitFullBtn'; b.type='button'; b.className='exit-full';
+  b.innerHTML=`${ic('close')}<span>退出全屏</span>`;
+  b.onclick=()=>{ if(document.body.classList.contains('canvas-full')) toggleCanvasFull(); };
+  document.body.appendChild(b);
+}
+
+/* 工具选择底部面板（替代手机上挤不下的左侧工具列） */
+let tsWrap=null;
+function closeToolSheet(){
+  if(!tsWrap) return;
+  const {mask,sheet}=tsWrap; tsWrap=null;
+  mask.classList.remove('on'); sheet.classList.remove('on');
+  setTimeout(()=>{ try{mask.remove(); sheet.remove();}catch(_){} },210);
+}
+function openToolSheet(){
+  closeToolSheet();
+  const mask=document.createElement('div'); mask.className='ts-mask';
+  const sheet=document.createElement('div'); sheet.className='ts-sheet';
+  sheet.setAttribute('role','dialog'); sheet.setAttribute('aria-label','选择工具');
+  sheet.innerHTML=`<div class="ts-head"><span class="ts-ico">${ic('gridSmall')}</span><b>选择工具</b><small>共 ${TOOL_LIST.length} 个</small><button class="ts-close" type="button" aria-label="关闭">${ic('close')}</button></div>
+    <div class="ts-hint">轻点即切换 · 双指可随时缩放 / 平移画布 · 画布外空白处单指拖动也能平移</div>
+    <div class="ts-grid">${TOOL_LIST.map(([k,name])=>`<button class="ts-item${k===S.tool?' on':''}" data-tool="${k}" type="button"><span class="ti">${ic(k==='sharpenTool'?'sharpen':k)}</span><span>${esc(name)}</span></button>`).join('')}</div>`;
+  document.body.appendChild(mask); document.body.appendChild(sheet);
+  tsWrap={mask,sheet};
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(tsWrap&&tsWrap.sheet===sheet){ mask.classList.add('on'); sheet.classList.add('on'); } }));
+  mask.onclick=closeToolSheet;
+  sheet.querySelector('.ts-close').onclick=closeToolSheet;
+  sheet.querySelectorAll('.ts-item').forEach(b=>{
+    b.onclick=()=>{
+      try{ setTool(b.dataset.tool); }catch(err){ toast('切换工具失败：'+err.message,'err'); }
+      closeToolSheet();
+    };
+  });
+}
+document.addEventListener('click',e=>{
+  if(!isNarrowUI()) return;
+  const ot=e.target&&e.target.closest&&e.target.closest('#optTool');
+  if(ot){ e.preventDefault(); openToolSheet(); }
+});
+
+/* 停靠面板（≤960 为浮层）：加关闭按钮，点画布 / 面板外自动收起 */
+function injectDockClose(){
+  const dock=document.getElementById('dock'); if(!dock||document.getElementById('dockX')) return;
+  const b=document.createElement('button');
+  b.id='dockX'; b.type='button'; b.className='dock-x'; b.title='收起面板'; b.setAttribute('aria-label','收起面板');
+  b.innerHTML=ic('close');
+  b.onclick=()=>{ dock.classList.remove('on'); updateNav(); };
+  dock.appendChild(b);
+  document.addEventListener('pointerdown',e=>{
+    if(!isNarrowUI()) return;
+    if(!dock.classList.contains('on')) return;
+    const t=e.target;
+    if(dock.contains(t)) return;
+    if(t.closest&&t.closest('#btnDockToggle')) return;
+    dock.classList.remove('on'); updateNav();
+  },true);
+}
+
+/* 影盾侧边抽屉：手机竖屏改为直接打开停靠面板的「影盾」标签 */
+const __origOpenDrawer14=window.openDrawer;
+window.openDrawer=function(){
+  if(isPhonePortraitM()){
+    try{
+      dockTab='shield'; buildDock();
+      const dock=document.getElementById('dock'); if(dock) dock.classList.add('on');
+      return;
+    }catch(err){ console.warn('openDrawer→dock',err); }
+  }
+  __origOpenDrawer14();
+};
+
+/* 画布外空白区：单指拖动平移；双指缩放 + 平移（与原版画布内双指手势一致） */
+function bindBgTouch(){
+  if(!$scroll) return;
+  const g={ptrs:new Map(),gesture:null,pan:null};
+  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  $scroll.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch') return;
+    if(e.target.closest&&e.target.closest('#mainCanvas')) return;   /* 画布内交给原版 */
+    if(e.target.closest&&e.target.closest('.minimap')) return;
+    if(typeof ptrs!=='undefined'&&ptrs&&ptrs.size>0) return;        /* 画布上已有手指，避免抢手势 */
+    g.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    try{ $scroll.setPointerCapture(e.pointerId); }catch(_){}
+    if(g.ptrs.size===1){
+      g.pan={x:e.clientX,y:e.clientY,sl:$scroll.scrollLeft,st:$scroll.scrollTop,moved:0,id:e.pointerId};
+    }else if(g.ptrs.size>=2){
+      const ps=[...g.ptrs.values()];
+      g.pan=null;
+      g.gesture={d0:dist(ps[0],ps[1])||1,z0:S.view.zoom,
+        cx0:(ps[0].x+ps[1].x)/2,cy0:(ps[0].y+ps[1].y)/2,sl:$scroll.scrollLeft,st:$scroll.scrollTop};
+    }
+    e.preventDefault();
+  },{passive:false});
+  $scroll.addEventListener('pointermove',e=>{
+    if(!g.ptrs.has(e.pointerId)) return;
+    g.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(g.gesture&&g.ptrs.size>=2&&S.doc){
+      const ps=[...g.ptrs.values()];
+      const d=dist(ps[0],ps[1])||1, cx=(ps[0].x+ps[1].x)/2, cy=(ps[0].y+ps[1].y)/2;
+      S.view.zoom=clamp(g.gesture.z0*(d/g.gesture.d0),0.03,32); S.view.fit=false; applyZoomUI(); render();
+      $scroll.scrollLeft=g.gesture.sl-(cx-g.gesture.cx0);
+      $scroll.scrollTop=g.gesture.st-(cy-g.gesture.cy0);
+      e.preventDefault(); return;
+    }
+    if(g.pan&&g.pan.id===e.pointerId){
+      const dx=e.clientX-g.pan.x, dy=e.clientY-g.pan.y;
+      g.pan.moved=Math.max(g.pan.moved,Math.hypot(dx,dy));
+      if(g.pan.moved>6){ $scroll.scrollLeft=g.pan.sl-dx; $scroll.scrollTop=g.pan.st-dy; e.preventDefault(); }
+    }
+  },{passive:false});
+  const end=e=>{
+    if(!g.ptrs.has(e.pointerId)) return;
+    g.ptrs.delete(e.pointerId);
+    if(g.gesture&&g.ptrs.size<2) g.gesture=null;
+    if(g.ptrs.size===0){ g.pan=null; g.gesture=null; }
+  };
+  $scroll.addEventListener('pointerup',end);
+  $scroll.addEventListener('pointercancel',end);
+}
+
+/* 移动端初始化 */
+function initMobile(){
+  injectDocZoom(); injectExitFull(); injectDockClose(); bindBgTouch();
+  const dzp=document.getElementById('docZoomPct');
+  if(dzp&&S.doc) dzp.textContent=Math.round(S.view.zoom*100)+'%';
+}
+window.__fusionMobile={openToolSheet,closeToolSheet};
 
 /* ---------- 13. 初始化 ---------- */
 function initFusion(){
@@ -7601,9 +7961,11 @@ function initFusion(){
   drawDocTabs(); drawRulers(); updateGuides(); updateMinimap();
   /* 去掉旧的侧栏自动展开：影盾工作台改为按需呼出 */
   document.body.classList.remove('side-open');
+  /* v14：全设备自适应（缩放胶囊 / 工具面板 / 触摸平移缩放 / 退出全屏） */
+  try{ initMobile(); }catch(err){ console.warn('initMobile',err); }
   /* 启动后把默认视图设为「适应窗口」 */
   try{ fitView(); }catch(_){}
-  console.log('[巳泷图像工坊 v13 融合版] 已就绪');
+  console.log('[巳泷图像工坊 v14 全设备自适应] 已就绪');
 }
 /* ---------- 14. 画布右键菜单 ---------- */
 let ctxMenuEl=null;
