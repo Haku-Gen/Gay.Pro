@@ -23,20 +23,19 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v8.9.7 -->
+        <!-- 最新版 v8.9.8 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v8.9.7 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v8.9.8 通用版更新<span class="tag-top">最新</span></div>
             <div class="notice-time">2026-12-20</div>
             <div class="notice-content">
-                <p>🎬 <strong>修复视频下载播放失败与缺失音频：</strong>HLS 视频流自动识别独立音轨、逐分片处理密钥与序号，并重封装为标准 MP4。</p>
-                <p>📌 <strong>修复悬浮下载按钮抖动：</strong>按钮改为跟页面文档自然滚动，不再随滑动重新计算位置。</p>
-                <p>🔕 <strong>默认静默下载：</strong>下载完成后不再自动跳转文件管理器，可在设置或下载管理中按需开启；下载管理支持修改保存路径并直接在线预览已下载的图片、视频、音频与文本。</p>
-                <p>📥 <strong>嗅探显示方式可切换：</strong>支持「单图读取式」与「全屏读取」；全屏读取只在右下角显示带数量角标的下载浮标，点开即可查看并下载当前页面已加载的全部图片和视频，未加载内容不会下载。</p>
-                <p>⏯️ <strong>视频下载提醒：</strong>下载视频前提醒先播放几秒，确保读取完整清晰视频流，避免只保存低分辨率封面图。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v8.9.7/HakuGen-Hub-8.9.7-universal.apk" class="download-btn">点击下载 v8.9.7 通用版</a>
+                <p>🛡️ <strong>下载二次确认：</strong>点击图片或视频悬浮下载按钮后先弹出紫罗兰确认框，避免误触；视频继续保留“先播放几秒”提醒，视频正在播放时同样会先二次确认再保存。</p>
+                <p>🐦 <strong>修复 Twitter / X 视频下载：</strong>优先解析当前推文的高清 MP4 直链，自动从候选池找回带独立音轨的 master 播放列表，避免误选纯视频或纯音频子流；同时增强 HLS 初始化分片重试与音轨合并稳定性。</p>
+                <p>👁️ <strong>阅读模式元素屏蔽：</strong>阅读模式改为读取页面上全部可见内容；新增「屏蔽元素」模式与「管理屏蔽的元素」列表，可单独屏蔽不想看到的图片、视频或视频封面，屏蔽后内容自动补位并按文章记住；元素屏蔽与文字 / 图片 / 视频类型筛选相互独立。</p>
+                <p>⬅️ <strong>修复返回误回主页：</strong>在网页里返回时先按浏览器习惯逐页后退，只有退到当前标签页最早一页时才返回上一个标签页，不再一点返回就直接跳回主页面。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v8.9.8/HakuGen-Hub-8.9.8-universal.apk" class="download-btn">点击下载 v8.9.8 通用版</a>
             </div>
         </div>
-        <!-- 历史版本 v8.0.2 -->
+ v8.0.2 -->
         <div class="notice-card">
             <div class="notice-title">巳泷资源库 v8.0.2 更新记录</div>
             <div class="notice-time">2026-06-02</div>
