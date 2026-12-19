@@ -23,19 +23,19 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v8.9.8 -->
+        <!-- 最新版 v8.9.9 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v8.9.8 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v8.9.9 通用版更新<span class="tag-top">最新</span></div>
             <div class="notice-time">2026-12-20</div>
             <div class="notice-content">
-                <p>🛡️ <strong>下载二次确认：</strong>点击图片或视频悬浮下载按钮后先弹出紫罗兰确认框，避免误触；视频继续保留“先播放几秒”提醒，视频正在播放时同样会先二次确认再保存。</p>
-                <p>🐦 <strong>修复 Twitter / X 视频下载：</strong>优先解析当前推文的高清 MP4 直链，自动从候选池找回带独立音轨的 master 播放列表，避免误选纯视频或纯音频子流；同时增强 HLS 初始化分片重试与音轨合并稳定性。</p>
-                <p>👁️ <strong>阅读模式元素屏蔽：</strong>阅读模式改为读取页面上全部可见内容；新增「屏蔽元素」模式与「管理屏蔽的元素」列表，可单独屏蔽不想看到的图片、视频或视频封面，屏蔽后内容自动补位并按文章记住；元素屏蔽与文字 / 图片 / 视频类型筛选相互独立。</p>
-                <p>⬅️ <strong>修复返回误回主页：</strong>在网页里返回时先按浏览器习惯逐页后退，只有退到当前标签页最早一页时才返回上一个标签页，不再一点返回就直接跳回主页面。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v8.9.8/HakuGen-Hub-8.9.8-universal.apk" class="download-btn">点击下载 v8.9.8 通用版</a>
+                <p>🎬 <strong>修复视频「只有图标没有画面」：</strong>重写 HLS 视频封装校验链路，修正 fMP4 负时间戳/乱序时间戳、独立音轨与内嵌音轨选择，防止把纯音频流误当视频保存；保存前强制校验视频画面，无法解析出画面的无效文件不再落盘，并增加原始 MP4 直链兜底。</p>
+                <p>🔀 <strong>新增下载引擎切换：</strong>默认继续使用巳泷极速下载技术；在「下载管理」或设置下载区可切换「原生模式」（Android 系统下载器直存手机 Download）。如果个别视频下载后仍无法正常播放，切换原生模式重新下载试试。</p>
+                <p>🖼️ <strong>全屏获取面板卡片重构：</strong>不压缩展示板块，全部统一为固定尺寸卡片；16:9、9:16 等图片和视频完整内嵌在固定框内不变形；点击卡片打开大图/视频预览，预览界面可直接点击下载。</p>
+                <p>📌 下载前仍会提示视频建议先播放几秒以获取清晰画面，并保留二次确认，避免误触。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v8.9.9/HakuGen-Hub-8.9.9-universal.apk" class="download-btn">点击下载 v8.9.9 通用版</a>
             </div>
         </div>
- v8.0.2 -->
+        <!-- 旧版v8.0.2 -->
         <div class="notice-card">
             <div class="notice-title">巳泷资源库 v8.0.2 更新记录</div>
             <div class="notice-time">2026-06-02</div>
