@@ -23,14 +23,26 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v9.2.1 -->
+        <!-- 最新版 v9.2.2 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v9.2.1 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v9.2.2 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-time">2026-12-20</div>
+            <div class="notice-content">
+                <p>🧠 <strong>新增「本地大模型」独立页面：</strong>设置 →「DSH-GO · AI 与插件」旁新增「本地大模型」入口，独立离线对话页；界面与资源管家聊天视觉统一（深紫夜色背景、星点氛围、圆角气泡、紫色渐变发送键），全中文界面。</p>
+                <p>📦 <strong>自定义上传本地模型：</strong>支持从手机存储上传任意 .gguf 本地模型文件，可保存多个模型并切换加载/卸载、删除；支持设置上下文长度（2048 / 4096 / 8192）与推理线程（2 / 4 / 6 / 8），加载后完全离线流式对话，支持停止生成与保存最近对话。</p>
+                <p>🔌 <strong>自定义接口与 TTS 朗读：</strong>设置弹窗内可填写自己的兼容接口地址、密钥和模型名称并一键启用，也可随时切回本地模型；每条回复下方带「朗读」按钮，并支持开启自动朗读回复，沿用系统朗读设置里的音色与语速，在线语音失败自动降级系统语音。</p>
+                <p>🖼️ <strong>保留 v9.2.1 全部能力：</strong>下载文件默认保存到系统相册 DCIM/SiLong 并触发媒体扫描、失败自动降级 Download；阅读模式视频三步自动绑定、小说双翻页绑定/滑动翻页/自动翻页/独立朗读等全部保留。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.2/HakuGen-Hub-9.2.2-universal.apk" class="download-btn">点击下载 v9.2.2 通用版</a>
+            </div>
+        </div>
+        <!-- 历史版本 v9.2.1 -->
+        <div class="notice-card">
+            <div class="notice-title">巳泷资源库 v9.2.1 通用版更新</div>
             <div class="notice-time">2026-12-20</div>
             <div class="notice-content">
                 <p>🖼️ <strong>修复下载后找不到文件、不进相册：</strong>默认保存位置改为系统相册媒体库：视频与图片直接写入 DCIM/SiLong（相册中会出现「SiLong」相册），音频写入 Music/SiLong；写入后自动清除 IS_PENDING 并触发媒体扫描，确保文件立即出现在系统相册与视频列表中。若部分机型限制 DCIM 写入，会自动降级到 Download，保证文件一定落地不丢失。</p>
                 <p>🎬 <strong>保留 v9.2.0 全部能力：</strong>阅读模式视频三步自动绑定与自动展开、小说上一页/下一页双绑定、左右/上下滑动翻页、自动翻页（默认 5 秒，最低 1 秒无上限）、阅读模式独立朗读开关、Twitter/X 多路解析、标签页独立加速分流等。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.1/HakuGen-Hub-9.2.1-universal.apk" class="download-btn">点击下载 v9.2.1 通用版</a>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.2/HakuGen-Hub-9.2.2-universal.apk" class="download-btn">点击下载 v9.2.2 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.2.0 -->
@@ -43,7 +55,7 @@
                 <p>⏱️ <strong>自动翻页：</strong>阅读模式新增「自动翻页」开关，默认每 5 秒翻一页，间隔可自由设置，最低 1 秒、无上限；支持随时关闭或更新间隔。</p>
                 <p>🔊 <strong>朗读迁移到阅读模式：</strong>朗读不再使用悬浮窗，阅读模式顶部新增独立「朗读 / 停止朗读」按钮，点击自动调用 TTS 逐段朗读全文；语速与音色沿用设置里的朗读配置，Edge 合成失败时自动降级系统语音。</p>
                 <p>🛠️ <strong>保留 v9.1.0 全部能力：</strong>Twitter/X 多路解析与极速下载、标签页独立加速分流、阅读模式视频独立详情页、页面内下载按钮开关、复合图标与低透明度、BT 磁力解析直存、二次确认及下载后转 MP4 提示等。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.1/HakuGen-Hub-9.2.1-universal.apk" class="download-btn">点击下载 v9.2.1 通用版</a>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.2/HakuGen-Hub-9.2.2-universal.apk" class="download-btn">点击下载 v9.2.2 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.1.0 -->
@@ -59,7 +71,7 @@
                 <p>🎨 <strong>下载按钮图标与透明度优化：</strong>页面内附着下载按钮和右下角浮标进一步降低透明度、更不挡画面；附着按钮按媒体类型区分——图片/动图显示图片图标、视频显示摄像机图标、音频显示音符图标、BT 磁力/种子显示磁力图标，右上角统一叠加缩小版下载图标组成复合按钮。识别到 BT 磁力或 .torrent 种子链接后显示解析，解析成功后弹窗展示基础信息与文件列表；.torrent 种子文件也支持直接在线保存。</p>
                 <p>🛠️ <strong>保留全部已有能力：</strong>视频下载播放提醒与二次确认、下载后询问转通用 MP4、历史浏览/收藏并入标签页、标签页与设置滑动修复、选中屏蔽支持单选/多选与任意元素/类型（含广告模式）、返回误回主页修复、悬浮下载按钮防抖等。</p>
                 <p>📌 下载提醒：视频需在播放状态下才可完整读取，推荐先点开播放几秒再下载以确保清晰度；封面图分辨率通常较低。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.1/HakuGen-Hub-9.2.1-universal.apk" class="download-btn">点击下载 v9.2.1 通用版</a>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.2/HakuGen-Hub-9.2.2-universal.apk" class="download-btn">点击下载 v9.2.2 通用版</a>
             </div>
         </div>
         <!-- 旧版v8.0.2 -->
