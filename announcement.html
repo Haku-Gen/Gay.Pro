@@ -23,9 +23,22 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v9.3.0 -->
+        <!-- 最新版 v9.4.0 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v9.3.0 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v9.4.0 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-time">2026-12-21</div>
+            <div class="notice-content">
+                <p>🐦 <strong>推特/X 下载全面强化：</strong>融合 yt-dlp 式 GraphQL / syndication 选择最高码率策略、cobalt 公开实例兜底、FxEmbed / FixTweet 多镜像、twikit 抓取思路；新增 twmd / TwitterMediaHarvest 式批量下载——全网视频解析里粘贴多条推文链接或用户主页链接，即可批量解析最近公开视频并逐条或一键全部下载。</p>
+                <p>🌐 <strong>通用多站点解析（VidBee / SCrawler 思路）：</strong>原生实现 OpenGraph / Twitter Card / JSON-LD / video 标签 / 内联 JSON 直链提取，任意网页先走本地解析，失败再回退第三方接口，不依赖单一服务。</p>
+                <p>⚡ <strong>强力下载 3.0：</strong>保留 Mister 多线程 Range 分段、HLS 并发合并、断点续传；新增过期直链自动重解析重试（403/401/410/404/非媒体响应时自动从推特或页面重新取链再下），适配更多网络环境。</p>
+                <p>📥 <strong>下载管理排序：</strong>右下角下载展开页默认最新记录在最上面，新增排序按钮可自由切换「时间最新在前 / 时间最早在前 / 名称 A→Z / 名称 Z→A」并持久化保存。</p>
+                <p>🎨 <strong>标签管理重排：</strong>标题栏、页签、提示条与卡片统一尺寸和间距；标签卡片改为「缩略图 + 角标 + 打开/编辑/删除」紧凑布局；历史浏览与收藏改为一行一条的紧凑列表，更规整不臃肿。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.4.0/HakuGen-Hub-9.4.0-universal.apk" class="download-btn">点击下载 v9.4.0 通用版</a>
+            </div>
+        </div>
+        <!-- 上一版 v9.3.0 -->
+        <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
+            <div class="notice-title">巳泷资源库 v9.3.0 通用版更新</div>
             <div class="notice-time">2026-12-21</div>
             <div class="notice-content">
                 <p>📦 <strong>APK 从 334MB 精简到约 54MB：</strong>主页面和所有内置 HTML 默认改为 GitHub Pages 仓库直链，仓库里改完页面即自动同步，不再弹热更新提醒；设置 → 系统与维护 → 「网页源与本地化」可一键把主页面、内置 HTML、JS/CSS/图标并发下载到本地（约 119MB，逐文件 SHA-256 校验），需要稳定离线时切换本地稳定版，也能随时切回仓库直链。</p>
