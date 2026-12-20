@@ -23,16 +23,18 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v8.9.9 -->
+        <!-- 最新版 v9.0.0 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v8.9.9 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v9.0.0 通用版更新<span class="tag-top">最新</span></div>
             <div class="notice-time">2026-12-20</div>
             <div class="notice-content">
-                <p>🎬 <strong>修复视频「只有图标没有画面」：</strong>重写 HLS 视频封装校验链路，修正 fMP4 负时间戳/乱序时间戳、独立音轨与内嵌音轨选择，防止把纯音频流误当视频保存；保存前强制校验视频画面，无法解析出画面的无效文件不再落盘，并增加原始 MP4 直链兜底。</p>
-                <p>🔀 <strong>新增下载引擎切换：</strong>默认继续使用巳泷极速下载技术；在「下载管理」或设置下载区可切换「原生模式」（Android 系统下载器直存手机 Download）。如果个别视频下载后仍无法正常播放，切换原生模式重新下载试试。</p>
-                <p>🖼️ <strong>全屏获取面板卡片重构：</strong>不压缩展示板块，全部统一为固定尺寸卡片；16:9、9:16 等图片和视频完整内嵌在固定框内不变形；点击卡片打开大图/视频预览，预览界面可直接点击下载。</p>
-                <p>📌 下载前仍会提示视频建议先播放几秒以获取清晰画面，并保留二次确认，避免误触。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v8.9.9/HakuGen-Hub-8.9.9-universal.apk" class="download-btn">点击下载 v8.9.9 通用版</a>
+                <p>🎬 <strong>视频下载修复：</strong>修复 Twitter/X、动态壁纸等视频下载后无画面、无声或无法播放的问题。下载链路加入 Media3 合流封装与独立音轨兜底，增强 X 推文视频直链解析，并通过文件头校验过滤错误页、纯音频和伪直链，确保保存下来的是可播放的视频。</p>
+                <p>🔄 <strong>新增下载后转通用 MP4：</strong>视频下载成功后，如果不是手机通用的标准视频，会弹窗询问是否转换为通用 MP4（H.264 + AAC）；下载管理也可对单个视频手动转换，并新增「视频下载后提示转为通用 MP4」开关。</p>
+                <p>📖 <strong>阅读模式与全屏读取增强：</strong>视频封面保留原网页的点击跳转逻辑，点击封面即可打开对应视频；无法爬取的视频以链接形式放入阅读模式并支持展开播放；多个视频按两列固定卡片排列，不压缩、不变形。</p>
+                <p>🧹 <strong>选中屏蔽升级：</strong>支持在单选/多选之间切换，可屏蔽文字、图片/GIF、视频、链接、广告、样式（CSS）等任意元素或类型，广告屏蔽模式同样生效。</p>
+                <p>🪟 <strong>界面与交互修复：</strong>修复原生界面标签页和所有设置页无法滑动；把「历史浏览」「收藏」并入标签页并重新排版；修复悬浮下载按钮滑动时抖动；下载默认静默保存（默认关闭自动打开文件管理器），下载管理可修改保存路径并在线预览已下载文件。</p>
+                <p>📌 下载前仍会提醒视频需在播放状态下才可完整下载，推荐先点开播放几秒以获取更清晰的画质；保留二次确认，避免误触。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.0.0/HakuGen-Hub-9.0.0-universal.apk" class="download-btn">点击下载 v9.0.0 通用版</a>
             </div>
         </div>
         <!-- 旧版v8.0.2 -->
