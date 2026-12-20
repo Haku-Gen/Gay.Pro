@@ -736,6 +736,7 @@ button{flex:0 0 auto}
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn primary" id="localModelUpload" style="flex:1">上传 GGUF 模型</button>
           <button class="btn" id="localModelRefresh" style="flex:1">刷新列表</button>
+          <button class="btn" id="localModelStandalone" style="flex:1 1 100%">ChatLLM 独立窗口打开</button>
         </div>
         <div id="localModelList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
         <div class="form-group" style="margin-top:8px"><label>上下文长度</label>
@@ -5163,6 +5164,10 @@ function bindEvents(){
     else showToast('本地 GGUF 模型仅在安卓 App 内可用');
   };
   if($('localModelRefresh')) $('localModelRefresh').onclick=refreshLocalModels;
+  if($('localModelStandalone')) $('localModelStandalone').onclick=function(){
+    try{ if(window.Android && typeof Android.openChatLlm==='function'){ Android.openChatLlm(); return; } }catch(e){}
+    window.location.href = '/chatllm/index.html';
+  };
   if($('swLocalChat')) $('swLocalChat').onclick=function(){
     aiCfg.localChat=!aiCfg.localChat; saveAgentState(); syncLocalUI(); updateStatus();
     if(aiCfg.localChat && !aiCfg.localModelId){

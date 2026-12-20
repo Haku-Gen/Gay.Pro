@@ -1853,6 +1853,11 @@
         if (action === "kira:search") { openKiraApp("home"); setTimeout(function () { if (appState.searchInput) appState.searchInput.focus(); }, 120); return; }
         if (action === "dshgo:open") { try { if (window.Android && Android.openDshGo) { Android.openDshGo(); return; } } catch (e) {} if (typeof window.showToast === "function") window.showToast("DSH-GO 请在巳泷资源库 APP 内打开"); return; }
         if (action === "reader:open") { try { if (window.Android && Android.openReaderMode) { Android.openReaderMode(); return; } } catch (e) {} return; }
+        if (action === "chatllm:open" || action === "localmodel:open") {
+          try { if (window.Android && Android.openChatLlm) { Android.openChatLlm(); return; } } catch (e) {}
+          window.location.href = "/chatllm/index.html";
+          return;
+        }
         return orig.call(SL.actions, action, options);
       };
     } catch (e) {}
