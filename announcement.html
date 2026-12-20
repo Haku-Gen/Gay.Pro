@@ -23,9 +23,22 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v9.2.4 -->
+        <!-- 最新版 v9.3.0 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v9.2.4 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v9.3.0 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-time">2026-12-21</div>
+            <div class="notice-content">
+                <p>📦 <strong>APK 从 334MB 精简到约 54MB：</strong>主页面和所有内置 HTML 默认改为 GitHub Pages 仓库直链，仓库里改完页面即自动同步，不再弹热更新提醒；设置 → 系统与维护 → 「网页源与本地化」可一键把主页面、内置 HTML、JS/CSS/图标并发下载到本地（约 119MB，逐文件 SHA-256 校验），需要稳定离线时切换本地稳定版，也能随时切回仓库直链。</p>
+                <p>⚡ <strong>极速下载 2.0（融合 Mister 多线程分段引擎）：</strong>HTTP/HTTPS 直链自动探测 Range，按 4/6/8/12 线程分段并发下载，断点续传 + 失败重试 + 实时速度显示；HLS 分片多连接并发拉取按序写入；与现有相册保存、嗅探、HLS 合并、推特解析、MP4 转码全部兼容。下载管理页整页可滚动，底部按钮不再被遮挡。</p>
+                <p>🐦 <strong>推特视频解析增强：</strong>保留 yt-dlp 式 GraphQL / syndication / 嵌入页解析、cobalt、FxTwitter、vxtwitter 多源，并新增 fixvx 镜像，自动过滤占位图与无效直链，下载后仍可一键转换为通用 MP4。</p>
+                <p>🎨 <strong>设置重新归类：</strong>设置面板分为浏览与外观 / 下载与网络 / 阅读与朗读 / 隐私与屏蔽 / 系统与维护五大类，顶部加快速定位条；下载管理新增线程数切换。</p>
+                <p>🐦 <strong>其它：</strong>ChatLLM 仍可从主界面功能卡片、资源管家独立窗口、设置面板进入，已改为相对路径构建，仓库直链与本地镜像都能正常加载。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.3.0/HakuGen-Hub-9.3.0-universal.apk" class="download-btn">点击下载 v9.3.0 通用版</a>
+            </div>
+        </div>
+        <!-- 历史版本 v9.2.4 -->
+        <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
+            <div class="notice-title">巳泷资源库 v9.2.4 通用版更新</div>
             <div class="notice-time">2026-12-21</div>
             <div class="notice-content">
                 <p>🧠 <strong>找回原始 ChatLLM Web 工作台：</strong>主界面功能卡片、资源管家独立窗口按钮、设置面板 DSH-GO 旁均可打开这套黑色极简英文聊天界面；页面随 App 本地打包，默认走浏览器本地推理，无需手动填写 API Key，会话保存在本机浏览器存储中。</p>
