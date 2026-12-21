@@ -23,9 +23,20 @@
 <body>
     <div class="header"><h1>应用公告</h1></div>
     <div class="container">
-        <!-- 最新版 v9.7.0 -->
+        <!-- 最新版 v9.7.1 -->
         <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
-            <div class="notice-title">巳泷资源库 v9.7.0 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-title">巳泷资源库 v9.7.1 通用版更新<span class="tag-top">最新</span></div>
+            <div class="notice-time">2026-12-21</div>
+            <div class="notice-content">
+                <p>🔧 <strong>修复 v9.7.0「返回体积太小，下载不了」误拦截：</strong>移除 50KB 体积阈值，不再因为短视频/GIF 或代理返回的探测长度异常而拒绝下载；改为只校验真实媒体文件头、完整长度与视频轨。</p>
+                <p>✅ <strong>分段下载整文件校验：</strong>多线程分片先完整合并到缓存临时文件，验证为可播放视频后再写入相册，既不会保存残缺/纯音频文件，也不会误伤正常小视频。</p>
+                <p>🎬 <strong>保留 v9.7.0 修复：</strong>单流断点续传、失效直链自动清缓存重解析重试、工具下载统一走极速引擎、过滤 X 纯音频 HLS 变体。</p>
+                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.7.1/HakuGen-Hub-9.7.1-universal.apk" class="download-btn">点击下载 v9.7.1 通用版</a>
+            </div>
+        </div>
+        <!-- 上一版 v9.7.0 -->
+        <div class="notice-card" style="border: 1px solid rgba(199, 125, 255, 0.6);">
+            <div class="notice-title">巳泷资源库 v9.7.0 通用版更新</div>
             <div class="notice-time">2026-12-21</div>
             <div class="notice-content">
                 <p>🎬 <strong>彻底修复推特/X 下载后「只有时长、黑屏/空白」：</strong>重写单流下载为「临时文件 + 断点续传 + 完整性校验」，网络抖动/CDN 503 截断时自动从断点续传，缺失字节绝不写入相册；下载完成后再校验文件体积、媒体文件头与视频轨，拦截纯音频伪视频和 HTML 错误页。</p>
