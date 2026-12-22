@@ -1,11 +1,11 @@
-/* 巳泷资源库网页版 10.5.0 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 */
+/* 巳泷资源库网页版 10.6.0 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 / 内置加速器入口 */
 (function(){
   'use strict';
   if(window.__SL_WEBAPP__) return;
   window.__SL_WEBAPP__=true;
 
   var BASE=new URL('./', location.href).href;
-  var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.5.0', BASE).href;
+  var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.6.0', BASE).href;
   var IS_APP=!!(window.Android || window.SilongBlock || window.SilongCors || /SilongResource|silong\.gay/i.test(navigator.userAgent||''));
   var NATIVE_OPEN=window.open ? window.open.bind(window) : null;
   var PREFIX='sl_web_v105_';
@@ -931,6 +931,7 @@
         addBtn('收藏当前页','small',function(){ addFavoriteCurrent(); });
         addBtn('元素屏蔽','small',function(){ startBlockForCurrent(); });
         addBtn('屏蔽管理','small',function(){ openManagerSheet(); });
+        addBtn('加速器','small accent',function(){ openAccelWebSheet(); });
         addBtn('精简模式','small',function(){ openCompactDialog(); });
         var extB=h('button',{class:'sl-btn small',type:'button',text:'外部打开'}); extB.addEventListener('click',function(){ var u=state.embed?state.embed.url:''; if(u) openExternalTab(u); }); grid.appendChild(extB);
       }else{
@@ -938,6 +939,7 @@
         addBtn('精简模式','small',function(){ openCompactDialog(); });
         addBtn('元素屏蔽','small',function(){ startBlockForCurrent(); });
         addBtn('屏蔽管理','small',function(){ openManagerSheet(); });
+        addBtn('加速器','small accent',function(){ openAccelWebSheet(); });
         addBtn('全屏','small',function(){ toggleFullscreen(); });
         addBtn('收藏','small',function(){ openFavSheet(); });
       }
@@ -969,13 +971,30 @@
       var grid=h('div',{class:'sl-grid',style:'margin-top:12px'});
       function gb(label,cls,fn){ var b=h('button',{class:'sl-btn small '+(cls||''),type:'button',text:label}); b.addEventListener('click',fn); grid.appendChild(b); }
       gb('精简模式','',function(){ openCompactDialog(); });
+      gb('加速器','accent',function(){ openAccelWebSheet(); });
       gb('元素屏蔽','',function(){ startBlockForCurrent(); });
       gb('屏蔽管理','',function(){ openManagerSheet(); });
       gb('全屏显示','',function(){ toggleFullscreen(); });
       gb((state.navHidden?'显示底部导航':'隐藏底部导航'),'',function(){ state.navHidden=!state.navHidden; lsSet(K_NAV,!state.navHidden); document.body.classList.toggle('sl-nav-hidden',state.navHidden); toast(state.navHidden?'底部导航已隐藏':'底部导航已显示'); openSettingsSheet(); });
       gb('清除本地数据','danger',function(){ try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf('sl_web_v105_')===0) localStorage.removeItem(k); }); }catch(e){} closeSheet(); location.reload(); });
       body.appendChild(grid);
-      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:12px;text-align:center',text:'巳泷资源库网页版 10.5.0 · 与软件版同步'}));
+      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:12px;text-align:center',text:'巳泷资源库网页版 10.6.0 · 与软件版同步'}));
+    });
+  }
+
+  function openAccelWebSheet(){
+    openSheet('内置加速器',function(body){
+      var card=h('div',{style:'border:1px solid rgba(155,132,245,.55);border-radius:16px;padding:14px;background:linear-gradient(135deg,rgba(124,58,237,.22),rgba(23,16,42,.9));box-shadow:0 6px 18px rgba(0,0,0,.28)'});
+      card.appendChild(h('div',{style:'font-weight:700;font-size:15px;color:var(--sl-text,#f5f3ff);margin-bottom:6px',text:'Sing-box 内核 · awesome-vpn 节点源'}));
+      card.appendChild(h('div',{class:'sl-sheet-sub',style:'margin:0;line-height:1.65',text:'全局 VPN 加速在安卓 APP 内运行：内置 libbox 内核、自动优选、节点选择、订阅更新、自定义订阅与 TCP 测速。网页版受浏览器限制无法建立 VPN。'}));
+      var row=h('div',{class:'sl-grid',style:'margin-top:12px'});
+      var dl=h('a',{class:'sl-btn accent',href:'https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.0/SilongResource-10.6.0.apk',target:'_blank',rel:'noopener',text:'下载 10.6.0 APK'});
+      row.appendChild(dl);
+      var src=h('a',{class:'sl-btn',href:'https://github.com/awesome-vpn/awesome-vpn',target:'_blank',rel:'noopener',text:'节点源仓库'});
+      row.appendChild(src);
+      body.appendChild(card);
+      body.appendChild(row);
+      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:10px;text-align:center',text:'APP 路径：菜单 → 加速器，或 设置 → 内置加速器'}));
     });
   }
 

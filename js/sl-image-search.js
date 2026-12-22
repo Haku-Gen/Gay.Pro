@@ -1,4 +1,4 @@
-/* 巳泷资源库 10.5.0 · 站内以图搜图（本地向量库：IndexedDB 持久化 + 208 维图片视觉向量 + 余弦 KNN） */
+/* 巳泷资源库 10.6.0 · 站内以图搜图（本地向量库：IndexedDB 持久化 + 208 维图片视觉向量 + 余弦 KNN） */
 (function(){
   'use strict';
   if(window.__SL_IMGSEARCH__) return; window.__SL_IMGSEARCH__=true;
@@ -474,7 +474,7 @@
   try{ window.addEventListener('paste',function(e){ if(!document.querySelector('.smodal__image')) return; var items=(e.clipboardData&&e.clipboardData.items)||[]; for(var i=0;i<items.length;i++){ if(items[i].type&&/^image\//.test(items[i].type)){ var f=items[i].getAsFile(); if(f){ runFile(f); break; } } } }); }catch(e){}
 
   window.SLImageSearch={
-    version:'10.5.0', dim:DIM,
+    version:'10.6.0', dim:DIM,
     open:function(){ try{ SL.searchUI.openModal('image'); }catch(e){} injectPanel(); },
     ensureIndex:ensureIndex, searchBlob:runBlob, searchFile:runFile, searchUrl:runUrl,
     stats:function(){ return {status:state.status, items:state.items.length, vectors:state.vecs.size, sig:state.sig, error:state.error}; },
