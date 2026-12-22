@@ -1,0 +1,36 @@
+name: Update v10.6.0 release notes
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sl-notes-106.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Update release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -L --fail --retry 3 --max-time 120 -o /tmp/notes.txt "https://aka.doubaocdn.com/s/hezWz8IYoD"
+          gh release edit v10.6.0 --notes-file /tmp/notes.txt
+      - name: Remove workflow
+        if: always()
+        run: |
+          git fetch origin main
+          git checkout -B main origin/main
+          git rm -f .github/workflows/sl-notes-106.yml 2>/dev/null || true
+          git add -A
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Remove temporary release notes workflow"
+            git push origin HEAD:main || true
+          fi
