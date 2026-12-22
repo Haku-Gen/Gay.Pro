@@ -1,1 +1,1 @@
-{"version": "2026.12.23.1", "note": "巳泷酒馆升级：角色卡与用户人设、SillyTavern 角色卡导入导出、AI 辅助创建、自定义 API、多模态图片、Hugging Face 常用模型列表、本地 GGUF 快速缓存与加载百分比", "files": []}
+{"version": "2026.12.23.2", "note": "巳泷酒馆升级：常用模型支持类型切换与搜索、联网搜索 Hugging Face 并自动解析加载 GGUF、模型库新增自定义 API 入口、加载 ABORT 自动切换 CPU 兼容模式重试", "files": []}

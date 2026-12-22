@@ -880,8 +880,9 @@ textarea:focus-visible,
   margin-bottom: 12px;
 }
 
-.model-actions .btn { flex: 1 1 150px; }
-.model-actions .btn:last-child { flex: 0 0 auto; }
+.model-actions .btn { flex: 1 1 132px; }
+.model-actions #clearListBtn,
+.model-actions #clearCacheBtn { flex: 0 0 auto; }
 
 .dropzone {
   display: flex;
@@ -1594,6 +1595,41 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
 }
 .recommend-section .section-title { margin-top: 0; }
 .recommend-note { color: var(--muted); font-size: 10.5px; line-height: 1.65; margin-bottom: 10px; }
+.rec-toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 11px; }
+.rec-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rec-tab {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 1px 0 rgba(15, 17, 20, .08);
+  transition: background .15s ease, color .15s ease, border-color .15s ease, transform .1s ease;
+}
+.rec-tab:hover { border-color: var(--ink); background: var(--panel-3); }
+.rec-tab:active { transform: translateY(1px); }
+.rec-tab.is-active { background: var(--ink); color: var(--panel); border-color: var(--ink); box-shadow: none; }
+.rec-search { display: flex; gap: 7px; align-items: stretch; }
+.rec-search .text-input { flex: 1 1 auto; min-width: 0; }
+.rec-search .btn { flex: 0 0 auto; padding: 0 14px; }
+.rec-empty {
+  padding: 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.65;
+  text-align: center;
+}
+.rec-empty .btn { margin-top: 9px; }
+.rec-error { display: block; margin-top: 5px; color: var(--err); font-size: 10.5px; line-height: 1.55; }
 .recommend-list { display: flex; flex-direction: column; gap: 8px; }
 
 .rec-item {
@@ -1889,6 +1925,9 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
   .ai-assist-head { flex-direction: column; gap: 3px; }
 
   .recommend-section { padding: 10px; }
+  .rec-tabs { gap: 5px; }
+  .rec-tab { padding: 5px 10px; font-size: 10px; }
+  .rec-search .btn { padding: 0 12px; }
   .rec-item { padding: 9px; gap: 8px; }
   .rec-icon { width: 34px; height: 34px; font-size: 8px; }
   .rec-name { font-size: 11.5px; white-space: normal; line-height: 1.4; }

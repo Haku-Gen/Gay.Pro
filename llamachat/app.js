@@ -94,6 +94,7 @@ const RECOMMENDED_MODELS = [
     id: 'qwen35-2b-unc',
     name: 'Qwen3.5 2B Uncensored · Q4_K_M',
     icon: '2B',
+    cats: ['uncensored', 'multimodal', 'mobile'],
     badge: '多模态',
     quant: 'Q4_K_M',
     fit: '手机推荐',
@@ -108,6 +109,7 @@ const RECOMMENDED_MODELS = [
     id: 'qwen35-4b-unc',
     name: 'Qwen3.5 4B Uncensored · Q4_K_M',
     icon: '4B',
+    cats: ['uncensored', 'multimodal', 'mobile'],
     badge: '多模态',
     quant: 'Q4_K_M',
     fit: '中端设备',
@@ -122,6 +124,7 @@ const RECOMMENDED_MODELS = [
     id: 'qwen35-4b-heretic',
     name: 'Qwen3.5 4B Heretic · Q4_K_M',
     icon: '4B',
+    cats: ['uncensored', 'multimodal', 'mobile'],
     badge: '多模态',
     quant: 'Q4_K_M',
     fit: '中端设备',
@@ -136,6 +139,7 @@ const RECOMMENDED_MODELS = [
     id: 'qwen35-9b-unc',
     name: 'Qwen3.5 9B Uncensored · Q4_K_M',
     icon: '9B',
+    cats: ['uncensored', 'multimodal', 'desktop'],
     badge: '多模态',
     quant: 'Q4_K_M',
     fit: '电脑 / 8GB+',
@@ -150,6 +154,7 @@ const RECOMMENDED_MODELS = [
     id: 'qwen35-27b-unc',
     name: 'Qwen3.5 27B Instruct Uncensored · Q4_K_M',
     icon: '27B',
+    cats: ['uncensored', 'multimodal', 'desktop'],
     badge: '多模态',
     quant: 'Q4_K_M',
     fit: '电脑大内存',
@@ -164,6 +169,7 @@ const RECOMMENDED_MODELS = [
     id: 'smolvlm-256m',
     name: 'SmolVLM 256M Instruct · Q8_0',
     icon: '256M',
+    cats: ['multimodal', 'mobile'],
     badge: '轻量多模态',
     quant: 'Q8_0',
     fit: '测试 / 手机',
@@ -238,6 +244,7 @@ const els = {
   loadProgressSub: $('loadProgressSub'),
   scanDeviceBtn: $('scanDeviceBtn'),
   uploadModelBtn: $('uploadModelBtn'),
+  modelApiBtn: $('modelApiBtn'),
   clearListBtn: $('clearListBtn'),
   clearCacheBtn: $('clearCacheBtn'),
   fileInput: $('fileInput'),
@@ -245,6 +252,10 @@ const els = {
   dropzone: $('dropzone'),
   scanNote: $('scanNote'),
   recommendList: $('recommendList'),
+  recTabs: $('recTabs'),
+  recSearchInput: $('recSearchInput'),
+  recSearchBtn: $('recSearchBtn'),
+  recCountLabel: $('recCountLabel'),
   recentSection: $('recentSection'),
   recentCount: $('recentCount'),
   recentList: $('recentList'),
@@ -410,6 +421,15 @@ const state = {
   recommendLoadingId: '',
   recommendProgress: {},
   cachedRecommended: [],
+  recCategory: 'all',
+  recQuery: '',
+  recOnlineResults: [],
+  recOnlineLoading: false,
+  recOnlineError: '',
+  recOnlineQuery: '',
+  recOnlineSeq: 0,
+  hfResolvingId: '',
+  hfResolveError: {},
   auxBusy: false,
   auxAbort: null,
 };
@@ -1534,13 +1554,22 @@ async function disposeEngine() {
   }
 }
 
+function isAbortLikeError(err) {
+  const name = err && err.name ? String(err.name) : '';
+  const msg = err && err.message ? String(err.message) : String(err || '');
+  return name === 'AbortError' || /\(abort\)|aborted|abort\b/i.test(msg);
+}
+
 function explainModelError(err) {
   const msg = (err && err.message) ? String(err.message) : String(err || '未知错误');
   if (/quota|storage is full|quotaexceeded/i.test(msg)) {
     return '浏览器存储空间不足，无法缓存这个模型。请清理站点存储或换一个更小的模型。';
   }
   if (/memory|alloc|out of memory|oom|bad_alloc|rangeerror/i.test(msg)) {
-    return '内存不足：这个模型对当前设备太大了。建议换更小的 Q4 量化模型，或在参数里把上下文调到 1024。';
+    return '内存不足：这个模型对当前设备太大了，加载被中断。建议换更小的 Q4 量化模型，或在参数里把上下文调到 1024。';
+  }
+  if (isAbortLikeError(err)) {
+    return '模型加载被中断（ABORT）：通常是 WebGPU 或多线程初始化失败。已自动尝试 CPU 兼容模式；如果仍失败，请刷新页面、关闭其他占用内存的页面，或换更小的 Q4 模型。';
   }
   if (/gguf|magic|invalid|version/i.test(msg)) {
     return '模型加载失败：文件可能不是有效的 GGUF，或下载不完整。';
@@ -1554,7 +1583,7 @@ function explainModelError(err) {
   return `模型加载失败：${msg}`;
 }
 
-function buildLocalLoadParams() {
+function buildLocalLoadParams(overrides = {}) {
   const s = state.settings;
   const params = {
     n_ctx: Number(s.contextSize) || 2048,
@@ -1565,6 +1594,8 @@ function buildLocalLoadParams() {
     cache_type_v: s.cacheV || 'f16',
   };
   if (s.gpuLayers !== 'auto') params.n_gpu_layers = Number(s.gpuLayers) || 0;
+  if (overrides.cpuOnly) params.n_gpu_layers = 0;
+  if (overrides.singleThread) params.n_threads = 1;
   return params;
 }
 
@@ -1746,6 +1777,82 @@ async function finishLoadProgress(delay = 260) {
   if (delay > 0) await new Promise(r => setTimeout(r, delay));
 }
 
+async function loadModelGroupEngine(engine, group, safeMode) {
+  const blobs = group.files.map(f => f.file);
+  if (group.mmprojFile && group.mmprojFile.file) blobs.push(group.mmprojFile.file);
+  if (safeMode) {
+    startLoadProgressPulse(12, 'CPU 兼容模式加载中');
+    await engine.loadModel(blobs, buildLocalLoadParams({ cpuOnly: true, singleThread: true }));
+    return;
+  }
+  const params = buildLocalLoadParams();
+  if (canUseLocalFastCache(group)) {
+    const mainFile = group.files[0].file;
+    const mmFile = group.mmprojFile && group.mmprojFile.file ? group.mmprojFile.file : null;
+    const mainUrl = localUploadCacheUrl(mainFile, 'model', !!mmFile);
+    const mmUrl = mmFile ? localUploadCacheUrl(mmFile, 'mmproj', true) : '';
+    const cache = engine.cacheManager;
+    const total = mainFile.size + (mmFile ? mmFile.size : 0);
+    let done = 0;
+    let lastPct = -1;
+    try {
+      if (!cache || typeof cache.write !== 'function' || typeof cache.list !== 'function') {
+        throw new Error('当前运行环境不支持本地模型缓存');
+      }
+      els.modelCurrent.className = 'model-current loading';
+      els.modelCurrent.textContent = `正在检查本机模型缓存…`;
+      await pruneOtherUploadCache(cache, [mainUrl, mmUrl].filter(Boolean));
+      const updateCacheProgress = () => {
+        const ratio = total > 0 ? Math.min(1, done / total) : 1;
+        const displayed = Math.round(ratio * 70);
+        if (displayed === lastPct) return;
+        lastPct = displayed;
+        const sub = `${fmtSize(done)} / ${fmtSize(total)}`;
+        els.modelCurrent.className = 'model-current loading';
+        els.modelCurrent.textContent = `正在为本地模型建立快速读取缓存 · ${displayed}%（${sub}）`;
+        setLoadProgress('建立快速读取缓存', displayed, sub);
+      };
+      const hitMain = await cacheLocalModelFile(cache, mainFile, mainUrl, (loaded) => {
+        done = loaded;
+        updateCacheProgress();
+      });
+      done = mainFile.size;
+      if (mmFile) {
+        await cacheLocalModelFile(cache, mmFile, mmUrl, (loaded) => {
+          done = mainFile.size + loaded;
+          updateCacheProgress();
+        });
+        done = total;
+      }
+      updateCacheProgress();
+      els.modelCurrent.className = 'model-current loading';
+      els.modelCurrent.textContent = hitMain
+        ? `已命中本机缓存，正在快速加载 ${group.name}…`
+        : `缓存完成，正在加载 ${group.name}…`;
+      startLoadProgressPulse(72, hitMain ? '正在从本机缓存加载模型' : '正在加载模型权重');
+      await engine.loadModelFromUrl(
+        { url: mainUrl, mmprojUrl: mmUrl || undefined },
+        { ...params, useCache: true }
+      );
+    } catch (cacheErr) {
+      console.warn('本地模型快速缓存失败，改用直接读取', cacheErr);
+      try { await engine.exit(); } catch (e) {}
+      if (isAbortLikeError(cacheErr)) throw cacheErr;
+      const directEngine = makeEngine();
+      els.modelCurrent.className = 'model-current loading';
+      els.modelCurrent.textContent = `正在直接加载本地模型（未写入快速缓存）…`;
+      startLoadProgressPulse(12, '正在直接加载本地模型');
+      await directEngine.loadModel(blobs, params);
+      showToast('浏览器存储空间不足，已直接读取本地文件（加载会稍慢）', 3600);
+      return directEngine;
+    }
+    return engine;
+  }
+  startLoadProgressPulse(12, '正在加载本地模型');
+  await engine.loadModel(blobs, params);
+  return engine;
+}
+
 async function loadModelGroup(group) {
   if (!group || !group.files || !group.files.length || state.loading || state.generating) return;
   if (!group.complete) {
@@ -1758,73 +1865,35 @@ async function loadModelGroup(group) {
 
   try {
     await disposeEngine();
-    let engine = makeEngine();
-    const blobs = group.files.map(f => f.file);
-    if (group.mmprojFile && group.mmprojFile.file) blobs.push(group.mmprojFile.file);
-    const params = buildLocalLoadParams();
-
-    if (canUseLocalFastCache(group)) {
-      const mainFile = group.files[0].file;
-      const mmFile = group.mmprojFile && group.mmprojFile.file ? group.mmprojFile.file : null;
-      const mainUrl = localUploadCacheUrl(mainFile, 'model', !!mmFile);
-      const mmUrl = mmFile ? localUploadCacheUrl(mmFile, 'mmproj', true) : '';
-      const cache = engine.cacheManager;
-      const total = mainFile.size + (mmFile ? mmFile.size : 0);
-      let done = 0;
-      let lastPct = -1;
+    let engine = null;
+    let usedSafe = false;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const safe = attempt === 1;
+      engine = makeEngine();
       try {
-        if (!cache || typeof cache.write !== 'function' || typeof cache.list !== 'function') {
-          throw new Error('当前运行环境不支持本地模型缓存');
-        }
-        els.modelCurrent.className = 'model-current loading';
-        els.modelCurrent.textContent = `正在检查本机模型缓存…`;
-        await pruneOtherUploadCache(cache, [mainUrl, mmUrl].filter(Boolean));
-        const updateCacheProgress = () => {
-          const ratio = total > 0 ? Math.min(1, done / total) : 1;
-          const displayed = Math.round(ratio * 70);
-          if (displayed === lastPct) return;
-          lastPct = displayed;
-          const sub = `${fmtSize(done)} / ${fmtSize(total)}`;
+        if (safe) {
+          showToast('检测到加载中断，正在用 CPU 兼容模式重试…', 3200);
           els.modelCurrent.className = 'model-current loading';
-          els.modelCurrent.textContent = `正在为本地模型建立快速读取缓存 · ${displayed}%（${sub}）`;
-          setLoadProgress('建立快速读取缓存', displayed, sub);
-        };
-        const hitMain = await cacheLocalModelFile(cache, mainFile, mainUrl, (loaded) => {
-          done = loaded;
-          updateCacheProgress();
-        });
-        done = mainFile.size;
-        if (mmFile) {
-          await cacheLocalModelFile(cache, mmFile, mmUrl, (loaded) => {
-            done = mainFile.size + loaded;
-            updateCacheProgress();
-          });
-          done = total;
+          els.modelCurrent.textContent = `加载被中断，正在用 CPU 兼容模式重试 ${group.name}…`;
         }
-        updateCacheProgress();
-        els.modelCurrent.className = 'model-current loading';
-        els.modelCurrent.textContent = hitMain
-          ? `已命中本机缓存，正在快速加载 ${group.name}…`
-          : `缓存完成，正在加载 ${group.name}…`;
-        startLoadProgressPulse(72, hitMain ? '正在从本机缓存加载模型' : '正在加载模型权重');
-        await engine.loadModelFromUrl(
-          { url: mainUrl, mmprojUrl: mmUrl || undefined },
-          { ...params, useCache: true }
-        );
-      } catch (cacheErr) {
-        console.warn('本地模型快速缓存失败，改用直接读取', cacheErr);
+        const resultEngine = await loadModelGroupEngine(engine, group, safe);
+        if (resultEngine && resultEngine !== engine) engine = resultEngine;
+        usedSafe = safe;
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
         try { await engine.exit(); } catch (e) {}
-        engine = makeEngine();
-        els.modelCurrent.className = 'model-current loading';
-        els.modelCurrent.textContent = `正在直接加载本地模型（未写入快速缓存）…`;
-        startLoadProgressPulse(12, '正在直接加载本地模型');
-        await engine.loadModel(blobs, params);
-        showToast('浏览器存储空间不足，已直接读取本地文件（加载会稍慢）', 3600);
+        engine = null;
+        if (!safe && isAbortLikeError(err)) {
+          console.warn('本地模型加载出现 ABORT，切换 CPU 兼容模式重试', err);
+          continue;
+        }
+        throw err;
       }
-    } else {
-      startLoadProgressPulse(12, '正在加载本地模型');
-      await engine.loadModel(blobs, params);
     }
+    if (!engine) throw lastErr || new Error('模型加载失败');
 
     let info = {};
     try { info = engine.getLoadedContextInfo() || {}; } catch (e) {}
@@ -1853,11 +1922,11 @@ async function loadModelGroup(group) {
     updateHeaderUI();
     if (group.source === 'scan') saveRecentHandleGroup(group).catch(() => {});
     if (info && info.has_chat === false) {
-      showToast('模型已加载（无内置对话模板，将使用基础对话格式）', 3000);
+      showToast(`模型已加载（无内置对话模板，将使用基础对话格式）${usedSafe ? ' · CPU 兼容模式' : ''}`, 3000);
     } else if (supportsImage) {
-      showToast(`已加载 ${shortName(group.name, 24)} · 支持图片输入`, 3000);
+      showToast(`已加载 ${shortName(group.name, 24)} · 支持图片输入${usedSafe ? ' · CPU 兼容模式' : ''}`, 3200);
     } else {
-      showToast(`已加载 ${shortName(group.name, 24)}`);
+      showToast(`已加载 ${shortName(group.name, 24)}${usedSafe ? ' · CPU 兼容模式' : ''}`);
     }
     closeModal('model');
     els.input.focus();
@@ -1886,39 +1955,135 @@ function saveCachedRecommended() {
   lsSet(KEYS.cachedRecommended, JSON.stringify(Array.from(new Set(state.cachedRecommended))));
 }
 
+function fmtHfCount(n) {
+  n = Number(n) || 0;
+  if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(n);
+}
+
+function normalizeRecQuery(raw) {
+  let q = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!q) return '';
+  q = q.replace(/无审查|无限制|不审查|破限/g, ' uncensored ');
+  q = q.replace(/多模态|视觉/g, ' vision ');
+  q = q.replace(/手机|移动端/g, ' ');
+  q = q.replace(/\s+/g, ' ').trim();
+  return q;
+}
+
+function syncRecTabsUI() {
+  if (!els.recTabs) return;
+  els.recTabs.querySelectorAll('[data-rec-cat]').forEach(btn => {
+    const active = btn.dataset.recCat === state.recCategory;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+}
+
+function filteredRecommendedModels() {
+  const q = String(state.recQuery || '').trim().toLowerCase();
+  const cat = state.recCategory === 'all' ? 'all' : state.recCategory;
+  return RECOMMENDED_MODELS.filter(item => {
+    if (cat !== 'all' && !(item.cats || []).includes(cat)) return false;
+    if (!q) return true;
+    const hay = [item.name, item.desc, item.badge, item.quant, item.fit, item.repo, (item.cats || []).join(' ')].join(' ').toLowerCase();
+    return q.split(/\s+/).filter(Boolean).every(word => hay.includes(word));
+  });
+}
+
+function recommendedCardHtml(item, busy) {
+  const loaded = state.loaded && state.loaded.recommendId === item.id;
+  const loadingThis = state.recommendLoadingId === item.id;
+  const pct = state.recommendProgress[item.id];
+  const cached = state.cachedRecommended.includes(item.id);
+  const pctText = pct == null ? '准备中…' : `${Math.max(0, Math.min(100, Math.floor(pct)))}%`;
+  const statusText = loadingThis
+    ? (pct == null ? '准备下载…' : `${pctText}`)
+    : loaded ? '已加载' : cached ? '已缓存，可直接加载' : '';
+  return `<div class="rec-item${loadingThis ? ' is-loading' : ''}" data-rec-id="${escapeAttr(item.id)}">
+    <div class="rec-icon">${escapeHtml(item.icon)}</div>
+    <div class="rec-info">
+      <span class="rec-name" title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</span>
+      <div class="rec-meta">
+        <span class="rec-badge hot">${escapeHtml(item.badge)}</span>
+        <span class="rec-badge">${escapeHtml(item.quant)}</span>
+        <span class="rec-badge">${escapeHtml(item.fit)}</span>
+        <span class="rec-badge">${escapeHtml(item.sizeLabel)}</span>
+      </div>
+      <span class="rec-desc">${escapeHtml(item.desc)}</span>
+      ${loadingThis ? `<div class="rec-progress"><i id="recProg-${escapeAttr(item.id)}" style="width:${pct == null ? 0 : Math.max(0, Math.min(100, pct))}%"></i></div>` : ''}
+    </div>
+    <div class="rec-actions">
+      <button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-rec-load="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>
+        ${loadingThis ? '加载中…' : loaded ? '重新加载' : cached ? '加载' : '下载并加载'}
+      </button>
+      ${statusText ? `<span class="rec-status" data-rec-status="${escapeAttr(item.id)}">${escapeHtml(statusText)}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+function onlineCardHtml(repo, busy) {
+  const resolving = state.hfResolvingId === repo.repoId;
+  const err = state.hfResolveError[repo.repoId] || '';
+  const disabled = busy || !!state.hfResolvingId;
+  const owner = repo.repoId.includes('/') ? repo.repoId.split('/')[0] : 'Hugging Face';
+  return `<div class="rec-item${resolving ? ' is-loading' : ''}" data-hf-repo="${escapeAttr(repo.repoId)}">
+    <div class="rec-icon">HF</div>
+    <div class="rec-info">
+      <span class="rec-name" title="${escapeAttr(repo.repoId)}">${escapeHtml(repo.name)}</span>
+      <div class="rec-meta">
+        <span class="rec-badge hot">${escapeHtml(owner)}</span>
+        ${repo.uncensored ? '<span class="rec-badge">无审查</span>' : ''}
+        <span class="rec-badge">${fmtHfCount(repo.downloads)} 下载</span>
+        ${repo.likes ? `<span class="rec-badge">${fmtHfCount(repo.likes)} 喜欢</span>` : ''}
+      </div>
+      <span class="rec-desc">${escapeHtml(repo.hint)}</span>
+      ${err ? `<span class="rec-error">${escapeHtml(err)}</span>` : ''}
+    </div>
+    <div class="rec-actions">
+      <button class="btn btn--sm btn--primary" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${disabled ? 'disabled' : ''}>${resolving ? '解析中…' : '解析并加载'}</button>
+      ${resolving ? '<span class="rec-status">正在查找 Q4 权重…</span>' : ''}
+    </div>
+  </div>`;
+}
+
 function renderRecommended() {
   if (!els.recommendList) return;
-  const busy = state.loading || state.generating;
-  els.recommendList.innerHTML = RECOMMENDED_MODELS.map(item => {
-    const loaded = state.loaded && state.loaded.recommendId === item.id;
-    const loadingThis = state.recommendLoadingId === item.id;
-    const pct = state.recommendProgress[item.id];
-    const cached = state.cachedRecommended.includes(item.id);
-    const pctText = pct == null ? '准备中…' : `${Math.max(0, Math.min(100, Math.floor(pct)))}%`;
-    const statusText = loadingThis
-      ? (pct == null ? '准备下载…' : `${pctText}`)
-      : loaded ? '已加载' : cached ? '已缓存，可直接加载' : '';
-    return `<div class="rec-item${loadingThis ? ' is-loading' : ''}" data-rec-id="${escapeAttr(item.id)}">
-      <div class="rec-icon">${escapeHtml(item.icon)}</div>
-      <div class="rec-info">
-        <span class="rec-name">${escapeHtml(item.name)}</span>
-        <div class="rec-meta">
-          <span class="rec-badge hot">${escapeHtml(item.badge)}</span>
-          <span class="rec-badge">${escapeHtml(item.quant)}</span>
-          <span class="rec-badge">${escapeHtml(item.fit)}</span>
-          <span class="rec-badge">${escapeHtml(item.sizeLabel)}</span>
-        </div>
-        <span class="rec-desc">${escapeHtml(item.desc)}</span>
-        ${loadingThis ? `<div class="rec-progress"><i id="recProg-${escapeAttr(item.id)}" style="width:${pct == null ? 0 : Math.max(0, Math.min(100, pct))}%"></i></div>` : ''}
-      </div>
-      <div class="rec-actions">
-        <button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-rec-load="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>
-          ${loadingThis ? '加载中…' : loaded ? '重新加载' : cached ? '加载' : '下载并加载'}
-        </button>
-        ${statusText ? `<span class="rec-status" data-rec-status="${escapeAttr(item.id)}">${escapeHtml(statusText)}</span>` : ''}
-      </div>
-    </div>`;
-  }).join('');
+  syncRecTabsUI();
+  const busy = state.loading || state.generating || !!state.hfResolvingId;
+  const setLabel = (text) => { if (els.recCountLabel) els.recCountLabel.textContent = text; };
+
+  if (state.recCategory === 'hf') {
+    if (state.recOnlineLoading) {
+      setLabel('联网搜索 · 搜索中…');
+      els.recommendList.innerHTML = `<div class="rec-empty">正在 Hugging Face 搜索「${escapeHtml(state.recQuery || '热门无审查模型')}」…</div>`;
+      return;
+    }
+    if (state.recOnlineError) {
+      setLabel('联网搜索');
+      els.recommendList.innerHTML = `<div class="rec-empty">${escapeHtml(state.recOnlineError)}<br><button class="btn btn--sm" type="button" data-rec-retry>重新搜索</button></div>`;
+      return;
+    }
+    if (!state.recOnlineResults.length) {
+      setLabel('联网搜索');
+      els.recommendList.innerHTML = `<div class="rec-empty">输入模型名称、系列或关键词，点击「搜索」在 Hugging Face 上查找更多 GGUF 模型；留空搜索会显示热门无审查模型。</div>`;
+      return;
+    }
+    setLabel(`联网搜索 · ${state.recOnlineResults.length} 个`);
+    els.recommendList.innerHTML = state.recOnlineResults.map(repo => onlineCardHtml(repo, busy)).join('');
+    return;
+  }
+
+  const q = String(state.recQuery || '').trim();
+  const list = filteredRecommendedModels();
+  if (!list.length) {
+    setLabel('0 个');
+    els.recommendList.innerHTML = `<div class="rec-empty">当前类型下没有匹配「${escapeHtml(q)}」的常用模型。${q ? `<br><button class="btn btn--sm btn--primary" type="button" data-rec-search-hf="${escapeAttr(q)}">在 Hugging Face 联网搜索</button>` : ''}</div>`;
+    return;
+  }
+  setLabel(q ? `匹配 ${list.length} 个` : `共 ${list.length} 个`);
+  els.recommendList.innerHTML = list.map(item => recommendedCardHtml(item, busy)).join('');
 }
 
 let commonModelsTimer = null;
@@ -1932,7 +2097,227 @@ function showCommonModels() {
   sec.classList.add('is-attention');
   clearTimeout(commonModelsTimer);
   commonModelsTimer = setTimeout(() => sec.classList.remove('is-attention'), 2400);
-  updateScanNote('已定位到常用模型列表：点击右侧「下载并加载」即可下载并在本机运行 Hugging Face 无审查模型。');
+  updateScanNote('已定位到常用模型列表：可切换类型、搜索模型，点击右侧「下载并加载」即可在本机运行。');
+}
+
+function openApiConnectionFromModel() {
+  if (state.loading || state.generating) {
+    showToast('模型加载或生成中，请稍候再切换连接方式', 2800);
+    return;
+  }
+  closeModal('model');
+  openSettings('connection');
+  updateModeUI('api');
+  showToast('已打开自定义 API：填写 API 地址、密钥和模型名称后点击保存', 3600);
+  requestAnimationFrame(() => {
+    try {
+      els.setApiBase.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      els.setApiBase.focus({ preventScroll: true });
+    } catch (e) {
+      try { els.setApiBase.focus(); } catch (err) {}
+    }
+  });
+}
+
+let recOnlineAbort = null;
+
+async function runOnlineRecSearch(force = false) {
+  const raw = String(state.recQuery || '').trim();
+  if (state.recOnlineLoading) {
+    if (!force) return;
+    if (recOnlineAbort) { try { recOnlineAbort.abort(); } catch (e) {} }
+  }
+  if (!force && state.recOnlineQuery === raw && state.recOnlineResults.length) {
+    renderRecommended();
+    return;
+  }
+  const query = normalizeRecQuery(raw) || 'uncensored';
+  const seq = ++state.recOnlineSeq;
+  state.recCategory = 'hf';
+  state.recOnlineLoading = true;
+  state.recOnlineError = '';
+  state.recOnlineQuery = raw;
+  state.recOnlineResults = [];
+  state.hfResolveError = {};
+  renderRecommended();
+  const ctrl = new AbortController();
+  recOnlineAbort = ctrl;
+  const timer = setTimeout(() => ctrl.abort(), 18000);
+  try {
+    const params = new URLSearchParams({
+      search: query,
+      filter: 'gguf',
+      sort: 'downloads',
+      direction: '-1',
+      limit: '24',
+    });
+    const res = await fetch(`https://huggingface.co/api/models?${params.toString()}`, {
+      signal: ctrl.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Hugging Face 返回 ${res.status}`);
+    const data = await res.json();
+    if (seq !== state.recOnlineSeq) return;
+    const list = Array.isArray(data) ? data : [];
+    state.recOnlineResults = list
+      .filter(m => m && m.id && !m.private && !m.gated)
+      .map(m => {
+        const tags = Array.isArray(m.tags) ? m.tags.map(String) : [];
+        const uncensored = /uncensored|abliterat|heretic|uncensor/i.test(`${m.id} ${tags.join(' ')}`);
+        const repoName = m.id.split('/').slice(-1)[0].replace(/[-_]+/g, ' ').trim();
+        return {
+          repoId: m.id,
+          name: repoName,
+          downloads: Number(m.downloads) || 0,
+          likes: Number(m.likes) || 0,
+          tags,
+          uncensored,
+          hint: `仓库 ${m.id}；点击「解析并加载」自动挑选 Q4 量化权重，存在 mmproj 时自动搭配视觉编码器。`,
+        };
+      });
+    if (!state.recOnlineResults.length) {
+      state.recOnlineError = `没有找到与「${raw || '热门无审查'}」相关的 GGUF 模型，换个关键词再试。`;
+    }
+  } catch (e) {
+    if (seq !== state.recOnlineSeq) return;
+    if (e && e.name === 'AbortError') {
+      state.recOnlineError = '联网搜索超时，请检查网络后重试。';
+    } else {
+      state.recOnlineError = `联网搜索失败：${e && e.message ? e.message : '网络错误'}（需要能访问 huggingface.co）`;
+    }
+  } finally {
+    clearTimeout(timer);
+    if (seq === state.recOnlineSeq) {
+      recOnlineAbort = null;
+      state.recOnlineLoading = false;
+      renderRecommended();
+    }
+  }
+}
+
+function detectQuantLabel(name) {
+  const m = String(name || '').match(/(IQ\d[_A-Z0-9]*|Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32)/i);
+  return m ? m[1].toUpperCase() : 'GGUF';
+}
+
+function hfFileUrl(repoId, path) {
+  const repo = String(repoId).split('/').map(encodeURIComponent).join('/');
+  const file = String(path).split('/').map(encodeURIComponent).join('/');
+  return `https://huggingface.co/${repo}/resolve/main/${file}`;
+}
+
+async function resolveHfRepoItem(repoId) {
+  const repoPath = String(repoId).split('/').map(encodeURIComponent).join('/');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 18000);
+  let res;
+  try {
+    res = await fetch(`https://huggingface.co/api/models/${repoPath}/tree/main?recursive=true`, {
+      signal: ctrl.signal,
+      headers: { Accept: 'application/json' },
+    });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('读取仓库文件列表超时，请检查网络后重试');
+    throw new Error('读取仓库文件列表失败，请检查网络后重试');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw new Error('该仓库需要登录或没有访问权限');
+    throw new Error(`读取仓库文件列表失败（${res.status}）`);
+  }
+  const tree = await res.json();
+  const files = (Array.isArray(tree) ? tree : []).filter(f => f && f.type === 'file' && /\.gguf$/i.test(f.path || '') && Number(f.size) > 0);
+  if (!files.length) throw new Error('这个仓库没有可直接下载的 GGUF 文件（可能只有 safetensors）');
+  const mmprojFiles = files.filter(f => /mmproj/i.test(f.path));
+  const weightFiles = files.filter(f => !/mmproj/i.test(f.path));
+  if (!weightFiles.length) throw new Error('仓库里只有视觉投影文件，没有主模型 GGUF');
+
+  const shardRe = /^(.*)-(\d{5})-of-(\d{5})\.gguf$/i;
+  const groups = new Map();
+  for (const f of weightFiles) {
+    const m = f.path.match(shardRe);
+    if (m) {
+      const key = m[1];
+      let g = groups.get(key);
+      if (!g) { g = { key, files: [], total: Number(m[3]) }; groups.set(key, g); }
+      g.files.push(f);
+      g.total = Number(m[3]);
+    } else {
+      groups.set(f.path, { key: f.path, files: [f], total: 1 });
+    }
+  }
+  const allGroups = Array.from(groups.values());
+  const completeGroups = allGroups.filter(g => g.files.length === g.total);
+  const candidates = completeGroups.length ? completeGroups : allGroups;
+  const quantPref = ['Q4_K_M', 'Q4_K_S', 'Q4_0', 'Q5_K_M', 'Q5_K_S', 'Q3_K_M', 'Q5_0', 'Q2_K', 'Q6_K', 'Q8_0', 'F16', 'BF16'];
+  const score = (g) => {
+    const lower = g.key.toLowerCase();
+    let qi = quantPref.findIndex(q => lower.includes(q.toLowerCase()));
+    if (qi < 0) qi = quantPref.length + 2;
+    const incompletePenalty = g.files.length === g.total ? 0 : 100;
+    return incompletePenalty + qi;
+  };
+  candidates.sort((a, b) => score(a) - score(b) || a.key.length - b.key.length);
+  const chosen = candidates[0];
+  chosen.files.sort((a, b) => String(a.path).localeCompare(String(b.path), undefined, { numeric: true }));
+  const mainFile = chosen.files[0];
+  const mainDir = mainFile.path.split('/').slice(0, -1).join('/');
+  const quant = detectQuantLabel(chosen.key);
+
+  mmprojFiles.sort((a, b) => {
+    const da = a.path.split('/').slice(0, -1).join('/');
+    const db = b.path.split('/').slice(0, -1).join('/');
+    const dirScore = (d) => (d === mainDir ? 0 : 1);
+    const quantScore = (p) => {
+      const pq = detectQuantLabel(p.path).toLowerCase();
+      if (pq === quant.toLowerCase()) return 0;
+      if (/f16|bf16/i.test(p.path)) return 1;
+      if (/q8/i.test(p.path)) return 2;
+      return 3;
+    };
+    return dirScore(da) - dirScore(db) || quantScore(a) - quantScore(b) || Number(a.size) - Number(b.size);
+  });
+  const mmproj = mmprojFiles[0] || null;
+  const weightSize = chosen.files.reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+  const sizeBytes = weightSize + (mmproj ? Number(mmproj.size) || 0 : 0);
+  const repoName = String(repoId).split('/').slice(-1)[0].replace(/[-_]+/g, ' ').trim();
+  const splitCount = chosen.files.length;
+  const id = `hf-${String(repoId).replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}-${splitCount > 1 ? `split${splitCount}-` : ''}${quant.toLowerCase()}`;
+  return {
+    id,
+    name: `${repoName} · ${quant}${splitCount > 1 ? ` · ${splitCount} 分片` : ''}`,
+    icon: 'HF',
+    badge: mmproj ? '多模态' : 'GGUF',
+    quant,
+    fit: fmtSize(sizeBytes),
+    sizeLabel: `${fmtSize(sizeBytes)}${mmproj ? ' 含视觉' : ''}`,
+    sizeBytes,
+    desc: `Hugging Face 仓库 ${repoId}；自动选择 ${quant}${splitCount > 1 ? `（${splitCount} 个分片）` : ''}${mmproj ? '，并搭配视觉投影 ' + String(mmproj.path).split('/').pop() : '，未找到 mmproj 视觉投影'}。`,
+    repo: repoId,
+    url: hfFileUrl(repoId, mainFile.path),
+    mmprojUrl: mmproj ? hfFileUrl(repoId, mmproj.path) : undefined,
+    cats: ['hf'],
+    source: 'hf',
+  };
+}
+
+async function loadOnlineHfRepo(repoId) {
+  if (!repoId || state.loading || state.generating || state.hfResolvingId) return;
+  state.hfResolvingId = repoId;
+  delete state.hfResolveError[repoId];
+  renderRecommended();
+  try {
+    const item = await resolveHfRepoItem(repoId);
+    state.hfResolvingId = '';
+    renderRecommended();
+    await loadRecommendedModel(item);
+  } catch (e) {
+    state.hfResolvingId = '';
+    state.hfResolveError[repoId] = e && e.message ? e.message : '解析仓库失败';
+    renderRecommended();
+    showToast(state.hfResolveError[repoId], 3800);
+  }
 }
 
 async function loadRecommendedModel(item) {
@@ -1949,39 +2334,67 @@ async function loadRecommendedModel(item) {
 
   try {
     await disposeEngine();
-    const engine = makeEngine();
-    const params = buildLocalLoadParams();
+    let engine = null;
+    let usedSafe = false;
+    let lastErr = null;
     let lastPct = 0;
     let loadPulseStarted = false;
-    await engine.loadModelFromUrl(
-      { url: item.url, mmprojUrl: item.mmprojUrl || undefined },
-      {
-        ...params,
-        useCache: true,
-        retries: 3,
-        progressCallback: (p) => {
-          if (!p || !p.total) return;
-          const pct = Math.max(0, Math.min(100, (p.loaded / p.total) * 100));
-          lastPct = pct;
-          state.recommendProgress[item.id] = pct;
-          const fill = document.getElementById(`recProg-${item.id}`);
-          if (fill) fill.style.width = `${pct}%`;
-          const status = document.querySelector(`[data-rec-status="${item.id}"]`);
-          if (status) status.textContent = `${Math.floor(pct)}% · ${fmtSize(p.loaded)} / ${fmtSize(p.total)}`;
-          if (els.modelCurrent && state.loading) {
-            els.modelCurrent.textContent = `正在下载并加载 ${item.name} · ${Math.floor(pct)}%（${fmtSize(p.loaded)} / ${fmtSize(p.total)}）`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const safe = attempt === 1;
+      engine = makeEngine();
+      try {
+        const params = safe ? buildLocalLoadParams({ cpuOnly: true, singleThread: true }) : buildLocalLoadParams();
+        if (safe) {
+          loadPulseStarted = true;
+          els.modelCurrent.className = 'model-current loading';
+          els.modelCurrent.textContent = `加载被中断，正在用 CPU 兼容模式重试 ${item.name}…`;
+          startLoadProgressPulse(78, 'CPU 兼容模式加载中');
+          showToast('检测到加载中断，正在用 CPU 兼容模式重试…', 3200);
+        }
+        await engine.loadModelFromUrl(
+          { url: item.url, mmprojUrl: item.mmprojUrl || undefined },
+          {
+            ...params,
+            useCache: true,
+            retries: 3,
+            progressCallback: (p) => {
+              if (!p || !p.total) return;
+              const pct = Math.max(0, Math.min(100, (p.loaded / p.total) * 100));
+              lastPct = pct;
+              state.recommendProgress[item.id] = pct;
+              const fill = document.getElementById(`recProg-${item.id}`);
+              if (fill) fill.style.width = `${pct}%`;
+              const status = document.querySelector(`[data-rec-status="${item.id}"]`);
+              if (status) status.textContent = `${Math.floor(pct)}% · ${fmtSize(p.loaded)} / ${fmtSize(p.total)}`;
+              if (els.modelCurrent && state.loading) {
+                els.modelCurrent.textContent = `正在下载并加载 ${item.name} · ${Math.floor(pct)}%（${fmtSize(p.loaded)} / ${fmtSize(p.total)}）`;
+              }
+              if (!loadPulseStarted) {
+                if (pct >= 99.5) {
+                  loadPulseStarted = true;
+                  startLoadProgressPulse(78, '正在加载模型权重');
+                } else {
+                  setLoadProgress('下载模型文件', 1 + pct * 0.77, `${Math.floor(pct)}% · ${fmtSize(p.loaded)} / ${fmtSize(p.total)}`);
+                }
+              }
+            },
           }
-          if (!loadPulseStarted) {
-            if (pct >= 99.5) {
-              loadPulseStarted = true;
-              startLoadProgressPulse(78, '正在加载模型权重');
-            } else {
-              setLoadProgress('下载模型文件', 1 + pct * 0.77, `${Math.floor(pct)}% · ${fmtSize(p.loaded)} / ${fmtSize(p.total)}`);
-            }
-          }
-        },
+        );
+        usedSafe = safe;
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        try { await engine.exit(); } catch (e) {}
+        engine = null;
+        if (!safe && isAbortLikeError(err)) {
+          console.warn('推荐模型加载出现 ABORT，切换 CPU 兼容模式重试', err);
+          continue;
+        }
+        throw err;
       }
-    );
+    }
+    if (!engine) throw lastErr || new Error('模型加载失败');
     let info = {};
     try { info = engine.getLoadedContextInfo() || {}; } catch (e) {}
     try {
@@ -2014,8 +2427,8 @@ async function loadRecommendedModel(item) {
     setLoadingUI(false);
     updateHeaderUI();
     const toastMsg = supportsImage
-      ? `已加载 ${shortName(item.name, 22)} · 支持图片输入`
-      : `已加载 ${shortName(item.name, 22)}${item.mmprojUrl ? '（未检测到视觉输入，将按文本使用）' : ''}`;
+      ? `已加载 ${shortName(item.name, 22)} · 支持图片输入${usedSafe ? ' · CPU 兼容模式' : ''}`
+      : `已加载 ${shortName(item.name, 22)}${item.mmprojUrl ? '（未检测到视觉输入，将按文本使用）' : ''}${usedSafe ? ' · CPU 兼容模式' : ''}`;
     showToast(toastMsg, 3200);
     closeModal('model');
     els.input.focus();
@@ -3898,12 +4311,47 @@ function bindEvents() {
   /* 模型库 */
   els.uploadModelBtn.addEventListener('click', () => els.fileInput.click());
   els.scanDeviceBtn.addEventListener('click', showCommonModels);
+  els.modelApiBtn.addEventListener('click', openApiConnectionFromModel);
+  let recSearchTimer = null;
+  els.recTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-rec-cat]');
+    if (!btn) return;
+    state.recCategory = btn.dataset.recCat || 'all';
+    clearTimeout(recSearchTimer);
+    if (state.recCategory === 'hf') {
+      runOnlineRecSearch(false);
+    } else {
+      renderRecommended();
+    }
+  });
+  els.recSearchInput.addEventListener('input', () => {
+    state.recQuery = els.recSearchInput.value.trim();
+    clearTimeout(recSearchTimer);
+    if (state.recCategory === 'hf') {
+      recSearchTimer = setTimeout(() => runOnlineRecSearch(true), 650);
+    } else {
+      renderRecommended();
+    }
+  });
+  const triggerRecSearch = () => {
+    state.recQuery = els.recSearchInput.value.trim();
+    clearTimeout(recSearchTimer);
+    if (!state.recQuery && state.recCategory !== 'hf') {
+      renderRecommended();
+      return;
+    }
+    runOnlineRecSearch(true);
+  };
+  els.recSearchBtn.addEventListener('click', triggerRecSearch);
+  els.recSearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); triggerRecSearch(); }
+  });
   els.clearListBtn.addEventListener('click', () => {
     if (state.loading) return;
     state.discovered.clear();
     els.modelFilter.value = '';
     renderModelList();
-    updateScanNote('列表已清空。点击「常用模型列表」挑一个常用模型，或「上传 GGUF 文件」重新添加本地模型。');
+    updateScanNote('列表已清空。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」填写自己的 API。');
     showToast('模型列表已清空');
   });
   els.clearCacheBtn.addEventListener('click', async () => {
@@ -3960,6 +4408,23 @@ function bindEvents() {
     if (group) loadModelGroup(group);
   });
   els.recommendList.addEventListener('click', (e) => {
+    const hfBtn = e.target.closest('[data-hf-load]');
+    if (hfBtn) {
+      loadOnlineHfRepo(hfBtn.dataset.hfLoad);
+      return;
+    }
+    const retryBtn = e.target.closest('[data-rec-retry]');
+    if (retryBtn) {
+      runOnlineRecSearch(true);
+      return;
+    }
+    const searchHfBtn = e.target.closest('[data-rec-search-hf]');
+    if (searchHfBtn) {
+      state.recQuery = searchHfBtn.dataset.recSearchHf || state.recQuery;
+      if (els.recSearchInput) els.recSearchInput.value = state.recQuery;
+      runOnlineRecSearch(true);
+      return;
+    }
     const btn = e.target.closest('[data-rec-load]');
     if (!btn) return;
     const item = RECOMMENDED_MODELS.find(x => x.id === btn.dataset.recLoad);
@@ -4279,7 +4744,7 @@ async function init() {
   await initData();
   renderAllChat();
   updateComposerState();
-  updateScanNote('模型只在本机浏览器读取与运行，不会上传到服务器。点击「常用模型列表」查看 Hugging Face 无审查模型，或「上传 GGUF 文件」选择本地模型。');
+  updateScanNote('模型只在本机浏览器读取与运行，不会上传到服务器。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」直接填写自己的 API 地址、密钥和模型名称。');
   refreshRecent();
 
   if (typeof WebAssembly !== 'object') {

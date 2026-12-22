@@ -163,6 +163,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
           上传 GGUF 文件
         </button>
+        <button class="btn" id="modelApiBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          自定义 API
+        </button>
         <button class="btn" id="clearListBtn" type="button">清空列表</button>
         <button class="btn" id="clearCacheBtn" type="button" title="删除浏览器里缓存的模型文件，不会删除设备中的原文件">清理模型缓存</button>
       </div>
@@ -174,11 +178,25 @@
         <span>或点击选择文件；分片模型请一次选中全部分片</span>
       </div>
 
-      <div class="scan-note" id="scanNote">模型只在本机浏览器读取与运行，不会上传到服务器。点击「常用模型列表」查看 Hugging Face 无审查模型，或「上传 GGUF 文件」选择本地模型。</div>
+      <div class="scan-note" id="scanNote">模型只在本机浏览器读取与运行，不会上传到服务器。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」直接填写自己的 API 地址、密钥和模型名称。</div>
 
       <div class="recommend-section" id="recommendSection">
-        <div class="section-title"><span>常用模型 · Hugging Face</span><span class="muted">无审查 / 多模态</span></div>
-        <div class="recommend-note">点击右侧「下载并加载」即可下载到浏览器本机运行，首次会缓存（OPFS），下次直接加载。带「多模态」标记的模型会自动搭配 mmproj 视觉编码器，可以在聊天里发送图片。</div>
+        <div class="section-title"><span>常用模型 · Hugging Face</span><span class="muted" id="recCountLabel">无审查 / 多模态</span></div>
+        <div class="recommend-note">点击右侧「下载并加载」即可下载到浏览器本机运行，首次会缓存（OPFS），下次直接加载。切换类型或搜索更多 GGUF 模型；多模态模型会自动搭配 mmproj 视觉编码器。</div>
+        <div class="rec-toolbar">
+          <div class="rec-tabs" id="recTabs" role="tablist" aria-label="模型类型">
+            <button class="rec-tab is-active" type="button" role="tab" aria-selected="true" data-rec-cat="all">全部</button>
+            <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="uncensored">无审查</button>
+            <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="multimodal">多模态</button>
+            <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="mobile">手机可跑</button>
+            <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="desktop">电脑推荐</button>
+            <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="hf">联网搜索</button>
+          </div>
+          <div class="rec-search">
+            <input class="text-input" id="recSearchInput" type="search" placeholder="搜索模型名称、量化、关键词…" autocomplete="off" aria-label="搜索模型">
+            <button class="btn btn--sm" id="recSearchBtn" type="button" title="在 Hugging Face 联网搜索更多 GGUF 模型">搜索</button>
+          </div>
+        </div>
         <div class="recommend-list" id="recommendList"></div>
       </div>
 
