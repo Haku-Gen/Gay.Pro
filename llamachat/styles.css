@@ -494,9 +494,9 @@ textarea:focus-visible,
   max-width: min(82%, 680px);
   padding: 11px 15px;
   border-radius: 16px 16px 5px 16px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  border: 1px solid var(--accent);
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   white-space: pre-wrap;
   word-break: break-word;
@@ -2162,6 +2162,7 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
   color: var(--muted);
   background: var(--panel-2);
 }
+.msg--user .msg-file-badge { background: var(--panel-3); }
 @media (max-width: 390px) {
   .rec-status { max-width: none; }
   .session-item { flex-wrap: wrap; }
