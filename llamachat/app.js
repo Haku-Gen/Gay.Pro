@@ -430,6 +430,7 @@ const state = {
   recOnlineSeq: 0,
   hfResolvingId: '',
   hfResolveError: {},
+  hfApiHost: '',
   auxBusy: false,
   auxAbort: null,
 };
@@ -2121,6 +2122,46 @@ function openApiConnectionFromModel() {
 
 let recOnlineAbort = null;
 
+function hfApiHosts() {
+  const primary = 'https://huggingface.co';
+  const mirror = 'https://hf-mirror.com';
+  return state.hfApiHost === mirror ? [mirror, primary] : [primary, mirror];
+}
+
+async function fetchHfJson(path, timeoutMs = 16000, outerSignal = null) {
+  let lastErr = null;
+  for (const host of hfApiHosts()) {
+    const ctrl = new AbortController();
+    const onOuterAbort = () => { try { ctrl.abort(); } catch (e) {} };
+    if (outerSignal) {
+      if (outerSignal.aborted) ctrl.abort();
+      else outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+    try {
+      const res = await fetch(host + path, {
+        signal: ctrl.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) throw new Error('该仓库需要登录或没有访问权限');
+        lastErr = new Error(`服务器返回 ${res.status}`);
+        continue;
+      }
+      const data = await res.json();
+      state.hfApiHost = host;
+      return { data, host };
+    } catch (e) {
+      if (outerSignal && outerSignal.aborted) throw e;
+      lastErr = e && e.name === 'AbortError' ? new Error('请求超时') : (e || new Error('网络错误'));
+    } finally {
+      clearTimeout(timer);
+      if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
+    }
+  }
+  throw lastErr || new Error('网络错误');
+}
+
 async function runOnlineRecSearch(force = false) {
   const raw = String(state.recQuery || '').trim();
   if (state.recOnlineLoading) {
@@ -2142,7 +2183,6 @@ async function runOnlineRecSearch(force = false) {
   renderRecommended();
   const ctrl = new AbortController();
   recOnlineAbort = ctrl;
-  const timer = setTimeout(() => ctrl.abort(), 18000);
   try {
     const params = new URLSearchParams({
       search: query,
@@ -2151,12 +2191,7 @@ async function runOnlineRecSearch(force = false) {
       direction: '-1',
       limit: '24',
     });
-    const res = await fetch(`https://huggingface.co/api/models?${params.toString()}`, {
-      signal: ctrl.signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) throw new Error(`Hugging Face 返回 ${res.status}`);
-    const data = await res.json();
+    const { data } = await fetchHfJson(`/api/models?${params.toString()}`, 16000, ctrl.signal);
     if (seq !== state.recOnlineSeq) return;
     const list = Array.isArray(data) ? data : [];
     state.recOnlineResults = list
@@ -2183,10 +2218,9 @@ async function runOnlineRecSearch(force = false) {
     if (e && e.name === 'AbortError') {
       state.recOnlineError = '联网搜索超时，请检查网络后重试。';
     } else {
-      state.recOnlineError = `联网搜索失败：${e && e.message ? e.message : '网络错误'}（需要能访问 huggingface.co）`;
+      state.recOnlineError = `联网搜索失败：${e && e.message ? e.message : '网络错误'}（需要能访问 huggingface.co 或镜像 hf-mirror.com）`;
     }
   } finally {
-    clearTimeout(timer);
     if (seq === state.recOnlineSeq) {
       recOnlineAbort = null;
       state.recOnlineLoading = false;
@@ -2200,33 +2234,23 @@ function detectQuantLabel(name) {
   return m ? m[1].toUpperCase() : 'GGUF';
 }
 
-function hfFileUrl(repoId, path) {
+function hfFileUrl(repoId, path, host = 'https://huggingface.co') {
   const repo = String(repoId).split('/').map(encodeURIComponent).join('/');
   const file = String(path).split('/').map(encodeURIComponent).join('/');
-  return `https://huggingface.co/${repo}/resolve/main/${file}`;
+  return `${host}/${repo}/resolve/main/${file}`;
 }
 
 async function resolveHfRepoItem(repoId) {
   const repoPath = String(repoId).split('/').map(encodeURIComponent).join('/');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 18000);
-  let res;
+  let tree;
+  let host;
   try {
-    res = await fetch(`https://huggingface.co/api/models/${repoPath}/tree/main?recursive=true`, {
-      signal: ctrl.signal,
-      headers: { Accept: 'application/json' },
-    });
+    const result = await fetchHfJson(`/api/models/${repoPath}/tree/main?recursive=true`, 18000);
+    tree = result.data;
+    host = result.host;
   } catch (e) {
-    if (e && e.name === 'AbortError') throw new Error('读取仓库文件列表超时，请检查网络后重试');
-    throw new Error('读取仓库文件列表失败，请检查网络后重试');
-  } finally {
-    clearTimeout(timer);
+    throw new Error(e && e.message ? e.message : '读取仓库文件列表失败，请检查网络后重试');
   }
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) throw new Error('该仓库需要登录或没有访问权限');
-    throw new Error(`读取仓库文件列表失败（${res.status}）`);
-  }
-  const tree = await res.json();
   const files = (Array.isArray(tree) ? tree : []).filter(f => f && f.type === 'file' && /\.gguf$/i.test(f.path || '') && Number(f.size) > 0);
   if (!files.length) throw new Error('这个仓库没有可直接下载的 GGUF 文件（可能只有 safetensors）');
   const mmprojFiles = files.filter(f => /mmproj/i.test(f.path));
@@ -2299,6 +2323,7 @@ async function resolveHfRepoItem(repoId) {
     mmprojUrl: mmproj ? hfFileUrl(repoId, mmproj.path) : undefined,
     cats: ['hf'],
     source: 'hf',
+    apiViaMirror: !!host && host.includes('hf-mirror.com'),
   };
 }
 
@@ -2441,10 +2466,13 @@ async function loadRecommendedModel(item) {
     state.recommendLoadingId = '';
     state.recommendProgress[item.id] = undefined;
     setLoadingUI(false);
-    const msg = explainModelError(err);
+    let msg = explainModelError(err);
+    if (item && item.apiViaMirror && /failed to fetch|networkerror|load failed/i.test(String(err && err.message || ''))) {
+      msg = '模型下载失败：当前网络无法直连 huggingface.co（刚才的搜索使用了 hf-mirror 镜像）。请开启 VPN/加速器后再点一次「解析并加载」，或改用「上传 GGUF 文件」加载本地模型。';
+    }
     els.modelCurrent.className = 'model-current error';
     els.modelCurrent.textContent = msg;
-    showToast(msg, 4200);
+    showToast(msg, 4600);
     updateHeaderUI();
   }
   renderAllChat();
