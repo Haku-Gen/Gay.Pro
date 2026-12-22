@@ -1,0 +1,40 @@
+name: Sync web 10.6.0 to main
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sl-web-106-sync.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and apply web files
+        run: |
+          set -e
+          curl -L --fail --retry 3 --max-time 120 -o /tmp/web.zip "https://aka.doubaocdn.com/s/k93lUUqxbx"
+          unzip -o /tmp/web.zip -d .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html README.md update_config.xml js/sl-webapp.css js/sl-webapp.js js/sl-frame-tools.js js/sl-image-search.js
+          git commit -m "Web 10.6.0: built-in accelerator entry, download link, version bump" || true
+          git push origin HEAD:main
+      - name: Remove temporary workflow
+        if: always()
+        run: |
+          git fetch origin main
+          git checkout -B main origin/main
+          git rm -f .github/workflows/sl-web-106-sync.yml 2>/dev/null || true
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove temporary web sync workflow 10.6.0"
+            git push origin HEAD:main || true
+          fi
