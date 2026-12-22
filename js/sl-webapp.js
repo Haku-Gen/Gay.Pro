@@ -1,11 +1,11 @@
-/* 巳泷资源库网页版 10.6.0 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 / 内置加速器入口 */
+/* 巳泷资源库网页版 10.6.1 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 / 内置加速器入口 */
 (function(){
   'use strict';
   if(window.__SL_WEBAPP__) return;
   window.__SL_WEBAPP__=true;
 
   var BASE=new URL('./', location.href).href;
-  var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.6.0', BASE).href;
+  var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.6.1', BASE).href;
   var IS_APP=!!(window.Android || window.SilongBlock || window.SilongCors || /SilongResource|silong\.gay/i.test(navigator.userAgent||''));
   var NATIVE_OPEN=window.open ? window.open.bind(window) : null;
   var PREFIX='sl_web_v105_';
@@ -613,7 +613,7 @@
     startMainPicker();
   }
   // 主页选择器
-  var mp={active:false,multi:true,parentFirst:true,picked:[],host:null,sh:null,modeBtn:null,pfBtn:null,countEl:null,okBtn:null,parentBtn:null,hl:null,hlPrev:null,lastPick:0,lpTimer:null,downEl:null,sx:0,sy:0,suppressUntil:0};
+  var mp={active:false,multi:true,parentFirst:true,picked:[],host:null,sh:null,modeBtn:null,pfBtn:null,countEl:null,okBtn:null,parentBtn:null,hl:null,liveFrame:null,fxRoot:null,fxRaf:0,lastPick:0,lpTimer:null,downEl:null,sx:0,sy:0,suppressUntil:0};
   function mpInUi(target,ev){
     try{
       if(ev&&ev.composedPath){ var p=ev.composedPath(); for(var i=0;i<p.length;i++){ if(p[i]===mp.host || (p[i].classList && (p[i].classList.contains('sl-app-nav')||p[i].classList.contains('sl-sheet-mask')||p[i].id==='sl-fs-exit'||p[i].id==='sl-web-jm-bar'))) return true; } }
@@ -621,12 +621,158 @@
       return !!(target.closest && target.closest('#sl-web-picker-host,.sl-app-nav,.sl-sheet-mask,#sl-fs-exit,#sl-web-jm-bar,#sl-web-toast'));
     }catch(e){ return false; }
   }
-  function mpSaveOut(el){ try{ if(el&&el.style&&!el.__slwPrev) el.__slwPrev={o:el.style.getPropertyValue('outline'),op:el.style.getPropertyPriority('outline'),b:el.style.getPropertyValue('box-shadow'),bp:el.style.getPropertyPriority('box-shadow')}; }catch(e){} }
-  function mpRestoreOut(el){ try{ if(!el||!el.style||!el.__slwPrev) return; var v=el.__slwPrev; if(v.o) el.style.setProperty('outline',v.o,v.op||''); else el.style.removeProperty('outline'); if(v.b) el.style.setProperty('box-shadow',v.b,v.bp||''); else el.style.removeProperty('box-shadow'); el.__slwPrev=null; }catch(e){} }
-  function mpMark(el,on){ try{ if(!el||!el.style) return; if(on){ mpSaveOut(el); el.style.setProperty('outline','3px solid #c4b5fd','important'); el.style.setProperty('box-shadow','0 0 0 3px rgba(124,58,237,.42), 0 0 18px rgba(167,139,250,.62)','important'); el.__slwChosen=true; } else { mpRestoreOut(el); el.__slwChosen=false; } }catch(e){} }
-  function mpClearHl(){ try{ if(mp.hl&&!mp.hl.__slwChosen){ if(mp.hlPrev&&mp.hlPrev.o) mp.hl.style.setProperty('outline',mp.hlPrev.o,mp.hlPrev.op||''); else mp.hl.style.removeProperty('outline'); } }catch(e){} mp.hl=null; mp.hlPrev=null; }
-  function mpLiveHl(el){ try{ if(mp.hl===el) return; mpClearHl(); if(!el||!el.style||el.nodeType!==1||el.__slwChosen) return; mp.hl=el; mp.hlPrev={o:el.style.getPropertyValue('outline'),op:el.style.getPropertyPriority('outline')}; el.style.setProperty('outline','2px dashed #fbbf24','important'); }catch(e){} }
+  function mpEnsureFxRoot(){
+    try{
+      if(mp.fxRoot && mp.fxRoot.parentNode) return mp.fxRoot;
+      var r=document.createElement('div'); r.id='sl-web-pick-fx';
+      r.style.cssText='all:initial!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;pointer-events:none!important;z-index:2147483644!important;overflow:hidden!important;';
+      (document.documentElement||document.body).appendChild(r); mp.fxRoot=r;
+      if(!mp.fxRaf) mp.fxRaf=requestAnimationFrame(mpTickFx);
+      return r;
+    }catch(e){ return null; }
+  }
+  function mpMakeFrame(el, selected){
+    try{
+      var root=mpEnsureFxRoot(); if(!root) return null;
+      var f=document.createElement('div'); var radius='0px';
+      try{ var cs=window.getComputedStyle(el); if(cs&&cs.borderRadius) radius=cs.borderRadius; }catch(e){}
+      if(selected){
+        f.style.cssText='position:fixed!important;left:0;top:0;box-sizing:border-box!important;pointer-events:none!important;border:3px solid #c4b5fd!important;border-radius:'+radius+'!important;box-shadow:0 0 0 1px rgba(237,233,254,.9),0 0 0 4px rgba(124,58,237,.42),0 0 20px rgba(167,139,250,.68)!important;background:rgba(167,139,250,.07)!important;backdrop-filter:blur(3px) saturate(1.15)!important;-webkit-backdrop-filter:blur(3px) saturate(1.15)!important;will-change:transform,width,height!important;z-index:2!important;';
+      }else{
+        f.style.cssText='position:fixed!important;left:0;top:0;box-sizing:border-box!important;pointer-events:none!important;border:2px dashed #fbbf24!important;border-radius:'+radius+'!important;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 0 12px rgba(251,191,36,.45)!important;background:rgba(251,191,36,.04)!important;backdrop-filter:blur(1.5px)!important;-webkit-backdrop-filter:blur(1.5px)!important;will-change:transform,width,height!important;z-index:1!important;';
+      }
+      root.appendChild(f); return f;
+    }catch(e){ return null; }
+  }
+  function mpPositionFrame(f, el){
+    try{
+      if(!f||!el) return;
+      if(!document.documentElement.contains(el)){ f.style.display='none'; return; }
+      var r=el.getBoundingClientRect();
+      var vw=window.innerWidth||document.documentElement.clientWidth||0, vh=window.innerHeight||document.documentElement.clientHeight||0;
+      if(r.width<1||r.height<1||r.bottom<0||r.right<0||r.top>vh||r.left>vw){ f.style.display='none'; return; }
+      f.style.display='block';
+      f.style.transform='translate3d('+r.left+'px,'+r.top+'px,0)';
+      f.style.width=r.width+'px'; f.style.height=r.height+'px';
+    }catch(e){}
+  }
+  function mpTickFx(){
+    mp.fxRaf=0;
+    try{
+      if(!mp.active) return;
+      for(var i=0;i<mp.picked.length;i++){
+        var it=mp.picked[i];
+        if(it && it.el && it.el.__slwFrame) mpPositionFrame(it.el.__slwFrame, it.el);
+      }
+      if(mp.hl && mp.liveFrame) mpPositionFrame(mp.liveFrame, mp.hl);
+      if(mp.active) mp.fxRaf=requestAnimationFrame(mpTickFx);
+    }catch(e){}
+  }
+  function mpRemoveFrame(el){
+    try{ if(el && el.__slwFrame){ if(el.__slwFrame.parentNode) el.__slwFrame.parentNode.removeChild(el.__slwFrame); el.__slwFrame=null; } }catch(e){}
+  }
+  function mpMark(el,on){
+    try{
+      if(!el) return;
+      if(on){
+        if(!el.__slwFrame) el.__slwFrame=mpMakeFrame(el,true);
+        el.__slwChosen=true;
+        if(el.__slwFrame) mpPositionFrame(el.__slwFrame, el);
+      }else{
+        mpRemoveFrame(el); el.__slwChosen=false;
+      }
+    }catch(e){}
+  }
+  function mpClearHl(){
+    try{
+      mp.hl=null;
+      if(mp.liveFrame && mp.liveFrame.parentNode) mp.liveFrame.parentNode.removeChild(mp.liveFrame);
+      mp.liveFrame=null;
+    }catch(e){}
+  }
+  function mpLiveHl(el){
+    try{
+      if(mp.hl===el) return;
+      mpClearHl();
+      if(!el||el.nodeType!==1||el.__slwChosen) return;
+      mp.hl=el; mp.liveFrame=mpMakeFrame(el,false);
+      if(mp.liveFrame) mpPositionFrame(mp.liveFrame, el);
+    }catch(e){}
+  }
   function mpClearPicked(){ for(var i=0;i<mp.picked.length;i++){ try{ mpMark(mp.picked[i].el,false); }catch(e){} } mp.picked=[]; }
+  function mpCollectColors(el){
+    var out=[];
+    function add(c){
+      try{
+        if(!c) return; c=String(c).replace(/\s+/g,' ').trim();
+        if(!c || c==='transparent' || /rgba?\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)/i.test(c)) return;
+        if(out.indexOf(c)<0) out.push(c);
+      }catch(e){}
+    }
+    try{
+      var list=[el];
+      try{ var subs=el.querySelectorAll('*'); for(var k=0;k<subs.length&&k<70;k++) list.push(subs[k]); }catch(e){}
+      for(var i=0;i<list.length;i++){
+        try{
+          var cs=window.getComputedStyle(list[i]); if(!cs) continue;
+          add(cs.backgroundColor); add(cs.color); add(cs.borderTopColor); add(cs.borderBottomColor);
+          var bi=cs.backgroundImage;
+          if(bi&&bi!=='none'){ var mm=bi.match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/g); if(mm) for(var j=0;j<mm.length;j++) add(mm[j]); }
+          if(out.length>=12) break;
+        }catch(e){}
+      }
+    }catch(e){}
+    if(!out.length) out=['#a78bfa','#7c3aed','#ede9fe','#ffffff'];
+    return out.slice(0,12);
+  }
+  function mpStartDissolve(items){
+    try{
+      if(!items||!items.length) return;
+      var vw=window.innerWidth||document.documentElement.clientWidth||0, vh=window.innerHeight||document.documentElement.clientHeight||0;
+      if(vw<10||vh<10) return;
+      var dpr=Math.min(2, window.devicePixelRatio||1);
+      var cv=document.createElement('canvas'); cv.id='sl-web-dissolve-canvas';
+      cv.width=Math.floor(vw*dpr); cv.height=Math.floor(vh*dpr);
+      cv.style.cssText='all:initial!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;pointer-events:none!important;z-index:2147483645!important;';
+      (document.documentElement||document.body).appendChild(cv);
+      var ctx=cv.getContext('2d'); if(!ctx){ if(cv.parentNode) cv.parentNode.removeChild(cv); return; }
+      ctx.scale(dpr,dpr);
+      var parts=[];
+      for(var i=0;i<items.length;i++){
+        var it=items[i], r=it.rect; if(!r||r.width<2||r.height<2) continue;
+        var area=Math.min(140000, Math.max(1, r.width*r.height));
+        var n=Math.round(area/520); if(n<55) n=55; if(n>260) n=260;
+        var cols=it.colors&&it.colors.length?it.colors:['#a78bfa','#7c3aed','#ede9fe','#ffffff'];
+        var cx=r.left+r.width/2, cy=r.top+r.height/2;
+        for(var k=0;k<n && parts.length<900;k++){
+          var px=r.left+Math.random()*r.width, py=r.top+Math.random()*r.height;
+          var dx=px-cx, dy=py-cy; var len=Math.sqrt(dx*dx+dy*dy)||1; var sp=0.35+Math.random()*1.7;
+          parts.push({x:px,y:py,vx:dx/len*sp+(Math.random()-.5)*0.9,vy:dy/len*sp*0.6-(0.35+Math.random()*1.25),g:0.012+Math.random()*0.025,size:1.6+Math.random()*4.2,color:cols[(Math.random()*cols.length)|0],life:0.45+Math.random()*0.5,age:0,wob:Math.random()*6.28});
+        }
+      }
+      if(!parts.length){ if(cv.parentNode) cv.parentNode.removeChild(cv); return; }
+      var t0=(window.performance&&performance.now)?performance.now():Date.now(), last=t0;
+      function frame(now){
+        try{
+          var ts=(now&&now>0)?now:((window.performance&&performance.now)?performance.now():Date.now());
+          var dt=Math.max(0.3, Math.min(2.2, (ts-last)/16.67)); last=ts;
+          var elapsed=(ts-t0)/1000; ctx.clearRect(0,0,vw,vh); var alive=false;
+          for(var i=0;i<parts.length;i++){
+            var p=parts[i]; if(p.age>=p.life) continue; alive=true;
+            p.age+=dt/60; p.vy+=p.g*dt; p.vx*=0.988;
+            p.x+=(p.vx+Math.sin(elapsed*8+p.wob)*0.35)*dt; p.y+=p.vy*dt; p.vy-=0.018*dt;
+            var k=Math.max(0,1-p.age/p.life), alpha=Math.pow(k,1.15), rad=Math.max(0.6,p.size*(0.55+0.45*k));
+            ctx.globalAlpha=alpha*0.92; ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,rad,0,6.28318); ctx.fill();
+            if(p.size>3.2){ ctx.globalAlpha=alpha*0.28; ctx.beginPath(); ctx.arc(p.x,p.y,rad*2.1,0,6.28318); ctx.fill(); }
+          }
+          ctx.globalAlpha=1;
+          if(alive||elapsed<0.25) requestAnimationFrame(frame);
+          else { try{ if(cv.parentNode) cv.parentNode.removeChild(cv); }catch(e){} }
+        }catch(e){ try{ if(cv.parentNode) cv.parentNode.removeChild(cv); }catch(e2){} }
+      }
+      requestAnimationFrame(frame);
+    }catch(e){}
+  }
   function mpSelector(el){
     try{
       if(!el||el.nodeType!==1) return '';
@@ -704,17 +850,26 @@
   function mpConfirm(){
     try{
       mpRender(); if(!mp.picked.length){ mpToast('请先点击要屏蔽的页面元素'); return; }
-      var sels=[]; for(var i=0;i<mp.picked.length;i++){ var s=mpSelector(mp.picked[i].el)||mp.picked[i].sel; if(s) sels.push(s); }
+      var sels=[], blooms=[];
+      for(var i=0;i<mp.picked.length;i++){
+        var s=mpSelector(mp.picked[i].el)||mp.picked[i].sel;
+        if(s){ sels.push(s); try{ var rr=mp.picked[i].el.getBoundingClientRect(); blooms.push({rect:{left:rr.left,top:rr.top,width:rr.width,height:rr.height},colors:mpCollectColors(mp.picked[i].el)}); }catch(e){} }
+      }
       if(!sels.length){ mpToast('没有可屏蔽的元素'); return; }
       var n=sels.length;
-      applyMainBlocksImmediate(sels);
       cleanupMainPicker();
+      mpStartDissolve(blooms);
+      applyMainBlocksImmediate(sels);
       toast('已屏蔽 '+n+' 个元素 · 已保存并自动补位');
     }catch(e){}
   }
   function cleanupMainPicker(){
     try{
-      mp.active=false; state.mainPickerActive=false; if(mp.lpTimer){ clearTimeout(mp.lpTimer); mp.lpTimer=null; } mp.downEl=null; mpClearHl(); mpClearPicked();
+      mp.active=false; state.mainPickerActive=false; if(mp.lpTimer){ clearTimeout(mp.lpTimer); mp.lpTimer=null; } mp.downEl=null;
+      if(mp.fxRaf){ try{ cancelAnimationFrame(mp.fxRaf); }catch(e){} mp.fxRaf=0; }
+      mpClearHl(); mpClearPicked();
+      try{ if(mp.fxRoot&&mp.fxRoot.parentNode) mp.fxRoot.parentNode.removeChild(mp.fxRoot); }catch(e){}
+      mp.fxRoot=null; mp.liveFrame=null;
       document.removeEventListener('click',mpOnClick,true);
       document.removeEventListener('touchstart',mpTouchStart,true);
       document.removeEventListener('touchmove',mpTouchMove,true);
@@ -931,7 +1086,7 @@
         addBtn('收藏当前页','small',function(){ addFavoriteCurrent(); });
         addBtn('元素屏蔽','small',function(){ startBlockForCurrent(); });
         addBtn('屏蔽管理','small',function(){ openManagerSheet(); });
-        addBtn('加速器','small accent',function(){ openAccelWebSheet(); });
+        addBtn('开启VPN','small accent',function(){ openAccelWebSheet(); });
         addBtn('精简模式','small',function(){ openCompactDialog(); });
         var extB=h('button',{class:'sl-btn small',type:'button',text:'外部打开'}); extB.addEventListener('click',function(){ var u=state.embed?state.embed.url:''; if(u) openExternalTab(u); }); grid.appendChild(extB);
       }else{
@@ -939,7 +1094,7 @@
         addBtn('精简模式','small',function(){ openCompactDialog(); });
         addBtn('元素屏蔽','small',function(){ startBlockForCurrent(); });
         addBtn('屏蔽管理','small',function(){ openManagerSheet(); });
-        addBtn('加速器','small accent',function(){ openAccelWebSheet(); });
+        addBtn('开启VPN','small accent',function(){ openAccelWebSheet(); });
         addBtn('全屏','small',function(){ toggleFullscreen(); });
         addBtn('收藏','small',function(){ openFavSheet(); });
       }
@@ -971,30 +1126,30 @@
       var grid=h('div',{class:'sl-grid',style:'margin-top:12px'});
       function gb(label,cls,fn){ var b=h('button',{class:'sl-btn small '+(cls||''),type:'button',text:label}); b.addEventListener('click',fn); grid.appendChild(b); }
       gb('精简模式','',function(){ openCompactDialog(); });
-      gb('加速器','accent',function(){ openAccelWebSheet(); });
+      gb('开启VPN','accent',function(){ openAccelWebSheet(); });
       gb('元素屏蔽','',function(){ startBlockForCurrent(); });
       gb('屏蔽管理','',function(){ openManagerSheet(); });
       gb('全屏显示','',function(){ toggleFullscreen(); });
       gb((state.navHidden?'显示底部导航':'隐藏底部导航'),'',function(){ state.navHidden=!state.navHidden; lsSet(K_NAV,!state.navHidden); document.body.classList.toggle('sl-nav-hidden',state.navHidden); toast(state.navHidden?'底部导航已隐藏':'底部导航已显示'); openSettingsSheet(); });
       gb('清除本地数据','danger',function(){ try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf('sl_web_v105_')===0) localStorage.removeItem(k); }); }catch(e){} closeSheet(); location.reload(); });
       body.appendChild(grid);
-      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:12px;text-align:center',text:'巳泷资源库网页版 10.6.0 · 与软件版同步'}));
+      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:12px;text-align:center',text:'巳泷资源库网页版 10.6.1 · 全设备自适应'}));
     });
   }
 
   function openAccelWebSheet(){
-    openSheet('内置加速器',function(body){
+    openSheet('开启VPN',function(body){
       var card=h('div',{style:'border:1px solid rgba(155,132,245,.55);border-radius:16px;padding:14px;background:linear-gradient(135deg,rgba(124,58,237,.22),rgba(23,16,42,.9));box-shadow:0 6px 18px rgba(0,0,0,.28)'});
       card.appendChild(h('div',{style:'font-weight:700;font-size:15px;color:var(--sl-text,#f5f3ff);margin-bottom:6px',text:'Sing-box 内核 · awesome-vpn 节点源'}));
-      card.appendChild(h('div',{class:'sl-sheet-sub',style:'margin:0;line-height:1.65',text:'全局 VPN 加速在安卓 APP 内运行：内置 libbox 内核、自动优选、节点选择、订阅更新、自定义订阅与 TCP 测速。网页版受浏览器限制无法建立 VPN。'}));
+      card.appendChild(h('div',{class:'sl-sheet-sub',style:'margin:0;line-height:1.65',text:'安卓 APP 内运行：全局 VPN 加速，支持自动优选、节点选择、订阅更新、自定义订阅与 TCP 测速；标签页窗口可单独开启加速，开启后自动走独立通道，其余窗口直连。网页版受浏览器限制无法建立 VPN。'}));
       var row=h('div',{class:'sl-grid',style:'margin-top:12px'});
-      var dl=h('a',{class:'sl-btn accent',href:'https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.0/SilongResource-10.6.0.apk',target:'_blank',rel:'noopener',text:'下载 10.6.0 APK'});
+      var dl=h('a',{class:'sl-btn accent',href:'https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.1/SilongResource-10.6.1.apk',target:'_blank',rel:'noopener',text:'下载 10.6.1 APK'});
       row.appendChild(dl);
       var src=h('a',{class:'sl-btn',href:'https://github.com/awesome-vpn/awesome-vpn',target:'_blank',rel:'noopener',text:'节点源仓库'});
       row.appendChild(src);
       body.appendChild(card);
       body.appendChild(row);
-      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:10px;text-align:center',text:'APP 路径：菜单 → 加速器，或 设置 → 内置加速器'}));
+      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:10px;text-align:center',text:'APP 路径：菜单 → 开启VPN，或 设置 → 开启VPN'}));
     });
   }
 
