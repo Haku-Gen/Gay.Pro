@@ -1,11 +1,11 @@
-/* 巳泷资源库网页版 10.6.2 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 / 内置加速器入口 */
+/* 巳泷资源库网页版 10.6.3 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 / 内置加速器入口 */
 (function(){
   'use strict';
   if(window.__SL_WEBAPP__) return;
   window.__SL_WEBAPP__=true;
 
   var BASE=new URL('./', location.href).href;
-  var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.6.2', BASE).href;
+  var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.6.3', BASE).href;
   var IS_APP=!!(window.Android || window.SilongBlock || window.SilongCors || /SilongResource|silong\.gay/i.test(navigator.userAgent||''));
   var NATIVE_OPEN=window.open ? window.open.bind(window) : null;
   var PREFIX='sl_web_v105_';
@@ -1133,7 +1133,7 @@
       gb((state.navHidden?'显示底部导航':'隐藏底部导航'),'',function(){ state.navHidden=!state.navHidden; lsSet(K_NAV,!state.navHidden); document.body.classList.toggle('sl-nav-hidden',state.navHidden); toast(state.navHidden?'底部导航已隐藏':'底部导航已显示'); openSettingsSheet(); });
       gb('清除本地数据','danger',function(){ try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf('sl_web_v105_')===0) localStorage.removeItem(k); }); }catch(e){} closeSheet(); location.reload(); });
       body.appendChild(grid);
-      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:12px;text-align:center',text:'巳泷资源库网页版 10.6.2 · 全设备自适应'}));
+      body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:12px;text-align:center',text:'巳泷资源库网页版 10.6.3 · 全设备自适应'}));
     });
   }
 
@@ -1141,9 +1141,9 @@
     openSheet('开启VPN',function(body){
       var card=h('div',{style:'border:1px solid rgba(155,132,245,.55);border-radius:16px;padding:14px;background:linear-gradient(135deg,rgba(124,58,237,.22),rgba(23,16,42,.9));box-shadow:0 6px 18px rgba(0,0,0,.28)'});
       card.appendChild(h('div',{style:'font-weight:700;font-size:15px;color:var(--sl-text,#f5f3ff);margin-bottom:6px',text:'Sing-box 内核 · awesome-vpn 节点源'}));
-      card.appendChild(h('div',{class:'sl-sheet-sub',style:'margin:0;line-height:1.65',text:'安卓 APP 内运行：全局 VPN 加速，支持自动优选、节点选择、订阅更新、自定义订阅与 TCP 测速；标签页窗口可单独开启加速，开启后自动走独立通道，其余窗口直连。网页版受浏览器限制无法建立 VPN。'}));
+      card.appendChild(h('div',{class:'sl-sheet-sub',style:'margin:0;line-height:1.65',text:'安卓 APP 内运行：全局 VPN 加速 / 分应用分流（扫描本机应用勾选），支持自动优选、节点选择、订阅更新、自定义订阅与 TCP 测速；标签页窗口可单独开启加速，开启后自动走独立通道，其余窗口直连。网页版受浏览器限制无法建立 VPN。'}));
       var row=h('div',{class:'sl-grid',style:'margin-top:12px'});
-      var dl=h('a',{class:'sl-btn accent',href:'https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.2/SilongResource-10.6.2.apk',target:'_blank',rel:'noopener',text:'下载 10.6.2 APK'});
+      var dl=h('a',{class:'sl-btn accent',href:'https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.3/SilongResource-10.6.3.apk',target:'_blank',rel:'noopener',text:'下载 10.6.3 APK'});
       row.appendChild(dl);
       var src=h('a',{class:'sl-btn',href:'https://github.com/awesome-vpn/awesome-vpn',target:'_blank',rel:'noopener',text:'节点源仓库'});
       row.appendChild(src);
