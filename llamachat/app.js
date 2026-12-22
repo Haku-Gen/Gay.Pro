@@ -6405,7 +6405,7 @@ const TERMINAL_VERSION = '2026.12.23.8';
 
 function terminalCommandFor(os) {
   if (os === 'windows') {
-    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm 'https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=${TERMINAL_VERSION}' | iex"`;
+    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; iex ((New-Object Net.WebClient).DownloadString('https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=${TERMINAL_VERSION}'))"`;
   }
   return `curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=${TERMINAL_VERSION}" | bash`;
 }

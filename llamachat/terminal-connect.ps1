@@ -1,5 +1,5 @@
 ﻿# 巳泷酒馆 · Windows 终端直连脚本
-# 用法：powershell -NoProfile -ExecutionPolicy Bypass -Command "irm 'https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=2026.12.23.8' | iex"
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; iex ((New-Object Net.WebClient).DownloadString('https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=2026.12.23.8'))"
 $ErrorActionPreference = 'Continue'
 $PageBase = 'https://haku-gen.github.io/Gay.Pro/llamachat'
 $Version = '2026.12.23.8'
@@ -28,13 +28,13 @@ foreach ($name in @('python', 'python3')) {
 }
 if (-not $py) {
   Write-Host '未找到 Python 3。请先安装：winget install Python.Python.3.12，然后重新打开终端运行本命令。'
-  exit 1
+  return
 }
 
 if (Test-Http "http://127.0.0.1:$BridgePort/health") {
   Write-Host "终端桥接已经在运行：http://127.0.0.1:$BridgePort/v1"
   Write-Host '回到巳泷酒馆网页即可连接。'
-  exit 0
+  return
 }
 
 function Find-Model {
@@ -66,7 +66,7 @@ try {
       if (-not $model) {
         Write-Host '找到了 llama-server，但没有找到 GGUF 模型。请指定模型后重试：'
         Write-Host "  `$env:MODEL='C:\路径\模型.gguf'; irm '$PageBase/terminal-connect.ps1?v=$Version' | iex"
-        exit 1
+        return
       }
       $ctx = if ($env:CTX) { $env:CTX } else { '4096' }
       $threads = if ($env:THREADS) { $env:THREADS } else { '4' }
@@ -83,7 +83,7 @@ try {
       }
       if (-not $ok) {
         Write-Host 'llama-server 启动失败或超时。请确认模型路径和 llama-server 可执行文件正确。'
-        exit 1
+        return
       }
       Write-Host 'llama-server 已就绪。'
     } elseif (Get-Command 'ollama' -ErrorAction SilentlyContinue) {
@@ -96,12 +96,12 @@ try {
         }
       }
       if (-not (Test-Http 'http://127.0.0.1:11434/api/tags')) {
-        Write-Host 'Ollama 启动失败。'; exit 1
+        Write-Host 'Ollama 启动失败。'; return
       }
       $models = & ollama list 2>$null | Select-Object -Skip 1 | Where-Object { $_.Trim() } | Select-Object -First 1
       if (-not $models) {
         Write-Host 'Ollama 已启动但还没有模型，请先运行：ollama pull qwen2.5:1.5b'
-        exit 1
+        return
       }
       $Target = 'http://127.0.0.1:11434'
       Write-Host '使用 Ollama 本地模型。'
@@ -109,7 +109,7 @@ try {
       Write-Host '未找到本地模型服务。请先准备以下任意一种：'
       Write-Host '  1) llama.cpp 的 llama-server 和一个 .gguf 模型（推荐）'
       Write-Host '  2) Ollama（先 ollama pull qwen2.5:1.5b）'
-      exit 1
+      return
     }
   }
 
