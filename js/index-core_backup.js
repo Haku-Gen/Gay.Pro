@@ -85,9 +85,9 @@
      用户要求格式：https://haku-gen.github.io/xqy1.jpg（图片上传到仓库根或 xqy/ 目录均可，见 xqyUrlFor 兜底） */
   var XQY_BASE = 'https://haku-gen.github.io/';
   var XQY_ALTS = [
-    'https://haku-gen.github.io/gei/xqy/',
+    'https://haku-gen.github.io/Gay.Pro/xqy/',
     'https://haku-gen.github.io/xqy/',
-    'https://haku-gen.github.io/gei/'
+    'https://haku-gen.github.io/Gay.Pro/'
   ];
 
   /* ---------------- CSS 门控 ----------------
@@ -728,7 +728,7 @@
   }
 
   // 最近更新板块：直接拉取仓库 zjgx.html 解析最新资源（不依赖页面其他区块，避免重复展示）
-  var RECENT_URL = 'https://haku-gen.github.io/gei/zjgx.html';
+  var RECENT_URL = 'https://haku-gen.github.io/Gay.Pro/zjgx.html';
   function renderRecentContent() {
     var id = 'recent-update';
     var body = $('sl-body-' + id);

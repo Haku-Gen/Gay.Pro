@@ -1277,7 +1277,7 @@
   }
   function pvShareUrl(it) {
     var q = "slvideo=1&api=" + encodeURIComponent(it.api || "") + "&id=" + encodeURIComponent(it.id || "") + "&title=" + encodeURIComponent(it.title || "");
-    return "https://haku-gen.github.io/gei/index.html?" + q;
+    return "https://haku-gen.github.io/Gay.Pro/index.html?" + q;
   }
   function pvCopy(text) {
     function fallback() {

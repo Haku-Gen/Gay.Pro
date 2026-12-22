@@ -31,7 +31,7 @@
                 <p>🔧 <strong>修复 v9.7.0「返回体积太小，下载不了」误拦截：</strong>移除 50KB 体积阈值，不再因为短视频/GIF 或代理返回的探测长度异常而拒绝下载；改为只校验真实媒体文件头、完整长度与视频轨。</p>
                 <p>✅ <strong>分段下载整文件校验：</strong>多线程分片先完整合并到缓存临时文件，验证为可播放视频后再写入相册，既不会保存残缺/纯音频文件，也不会误伤正常小视频。</p>
                 <p>🎬 <strong>保留 v9.7.0 修复：</strong>单流断点续传、失效直链自动清缓存重解析重试、工具下载统一走极速引擎、过滤 X 纯音频 HLS 变体。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.7.1/HakuGen-Hub-9.7.1-universal.apk" class="download-btn">点击下载 v9.7.1 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.7.1/HakuGen-Hub-9.7.1-universal.apk" class="download-btn">点击下载 v9.7.1 通用版</a>
             </div>
         </div>
         <!-- 上一版 v9.7.0 -->
@@ -43,7 +43,7 @@
                 <p>⚡ <strong>工具解析下载改走极速引擎：</strong>「全网视频解析」的下载按钮不再交给系统 DownloadManager，统一走应用内多线程 / 断点续传 / 失效直链自动清缓存重解析引擎；遇到 401/403/404/410/500/502/503 或下载不完整会自动重新解析并重试。</p>
                 <p>🐦 <strong>推特解析纠偏：</strong>过滤 X 的纯音频 HLS 变体（/pl/mp4a/、audio），只保留带画面的视频流与渐进式 MP4；下载结果保存前直接探测轨道，发现只有音频轨立即拒绝保存。</p>
                 <p>🔗 <strong>保留上版能力：</strong>twitterxz.com 同款解析通道、ClearURLs 追踪参数清理（默认开启）、开源去广告规则（默认开启）、Readability 阅读模式。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.7.0/HakuGen-Hub-9.7.0-universal.apk" class="download-btn">点击下载 v9.7.0 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.7.0/HakuGen-Hub-9.7.0-universal.apk" class="download-btn">点击下载 v9.7.0 通用版</a>
             </div>
         </div>
         <!-- 上一版 v9.6.0 -->
@@ -54,7 +54,7 @@
                 <p>🐦 <strong>推特/X 解析新增 twitterxz.com 同款解析通道：</strong>实测 twitterxz.com 的解析页能直接返回 X 全部清晰度 MP4 直链；本版把它接入推特多源解析内核作为强力兜底（x.com/any/status/推文ID），与 yt-dlp 式 GraphQL / syndication、cobalt、FxEmbed/FixTweet、vxtwitter 等并行竞速，自动选最高画质。</p>
                 <p>🔗 <strong>新增 ClearURLs 式链接追踪参数清理（默认开启）：</strong>自动移除 utm_*、fbclid、gclid、spm、share_token 等跟踪参数，网页跳转更干净；可在 设置 → 隐私与屏蔽 → 广告屏蔽 中随时关闭。</p>
                 <p>🧩 <strong>开源能力汇总：</strong>uBlock Origin / AdGuard / EasyList 去广告规则、Privacy Badger 同源追踪拦截（EasyPrivacy）、Mozilla Readability 阅读模式、Violentmonkey 用户脚本、Stylus 自定义样式、Dark Reader 夜间模式、沉浸式翻译、ClearURLs 等能力均已原生融合。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.6.0/HakuGen-Hub-9.6.0-universal.apk" class="download-btn">点击下载 v9.6.0 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.6.0/HakuGen-Hub-9.6.0-universal.apk" class="download-btn">点击下载 v9.6.0 通用版</a>
             </div>
         </div>
         <!-- 上一版 v9.5.0 -->
@@ -65,7 +65,7 @@
                 <p>📥 <strong>右下角爬取页排序：</strong>点开右下角下载浮标后的已读取媒体列表，默认「最新↓」——最新爬取到的排在最上面；右上角可自由切换「最新↓ / 最早↑ / 原序」，选择会记住。</p>
                 <p>🛡 <strong>开源去广告引擎（默认开启）：</strong>融合 uBlock Origin / AdGuard / EasyList 生态，首次启动后台自动同步 EasyList + EasyPrivacy + AdGuard Base 开源规则，每 3 天自动更新；网络层按域名直接拦掉广告与追踪请求，配合页面元素清理与弹窗拦截，广告根本加载不出来。设置 → 隐私与屏蔽 → 广告屏蔽 可一键关闭或手动同步规则。</p>
                 <p>📖 <strong>阅读模式升级（Readability 思路）：</strong>融合 Mozilla Readability / Arc90 正文评分算法，按段落长度、标点密度、article/main 语义、class/id 提示和链接密度自动选出真正正文容器，再走原有清理 / 视频链接展开 / 两列排版流程，正文更干净准确。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.5.0/HakuGen-Hub-9.5.0-universal.apk" class="download-btn">点击下载 v9.5.0 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.5.0/HakuGen-Hub-9.5.0-universal.apk" class="download-btn">点击下载 v9.5.0 通用版</a>
             </div>
         </div>
         <!-- 上一版 v9.4.0 -->
@@ -78,7 +78,7 @@
                 <p>⚡ <strong>强力下载 3.0：</strong>保留 Mister 多线程 Range 分段、HLS 并发合并、断点续传；新增过期直链自动重解析重试（403/401/410/404/非媒体响应时自动从推特或页面重新取链再下），适配更多网络环境。</p>
                 <p>📥 <strong>下载管理排序：</strong>右下角下载展开页默认最新记录在最上面，新增排序按钮可自由切换「时间最新在前 / 时间最早在前 / 名称 A→Z / 名称 Z→A」并持久化保存。</p>
                 <p>🎨 <strong>标签管理重排：</strong>标题栏、页签、提示条与卡片统一尺寸和间距；标签卡片改为「缩略图 + 角标 + 打开/编辑/删除」紧凑布局；历史浏览与收藏改为一行一条的紧凑列表，更规整不臃肿。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.4.0/HakuGen-Hub-9.4.0-universal.apk" class="download-btn">点击下载 v9.4.0 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.4.0/HakuGen-Hub-9.4.0-universal.apk" class="download-btn">点击下载 v9.4.0 通用版</a>
             </div>
         </div>
         <!-- 上一版 v9.3.0 -->
@@ -91,7 +91,7 @@
                 <p>🐦 <strong>推特视频解析增强：</strong>保留 yt-dlp 式 GraphQL / syndication / 嵌入页解析、cobalt、FxTwitter、vxtwitter 多源，并新增 fixvx 镜像，自动过滤占位图与无效直链，下载后仍可一键转换为通用 MP4。</p>
                 <p>🎨 <strong>设置重新归类：</strong>设置面板分为浏览与外观 / 下载与网络 / 阅读与朗读 / 隐私与屏蔽 / 系统与维护五大类，顶部加快速定位条；下载管理新增线程数切换。</p>
                 <p>🐦 <strong>其它：</strong>ChatLLM 仍可从主界面功能卡片、资源管家独立窗口、设置面板进入，已改为相对路径构建，仓库直链与本地镜像都能正常加载。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.3.0/HakuGen-Hub-9.3.0-universal.apk" class="download-btn">点击下载 v9.3.0 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.3.0/HakuGen-Hub-9.3.0-universal.apk" class="download-btn">点击下载 v9.3.0 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.2.4 -->
@@ -102,7 +102,7 @@
                 <p>🧠 <strong>找回原始 ChatLLM Web 工作台：</strong>主界面功能卡片、资源管家独立窗口按钮、设置面板 DSH-GO 旁均可打开这套黑色极简英文聊天界面；页面随 App 本地打包，默认走浏览器本地推理，无需手动填写 API Key，会话保存在本机浏览器存储中。</p>
                 <p>🔗 <strong>接入原始开源静态界面：</strong>按子路径挂载本地静态资源，补齐清单与字体/图标/模型页面资源类型；入口可从资源库主页或资源管家进入，打开后在独立标签页中使用。</p>
                 <p>🛠️ <strong>保留 v9.2.3 全部能力：</strong>媒体嗅探总开关在标签页管理顶部且默认关闭、阅读模式视频与小说绑定、历史收藏并入标签页、下载按钮开关与分类图标、相册保存修复等全部保留。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.4/HakuGen-Hub-9.2.4-universal.apk" class="download-btn">点击下载 v9.2.4 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.2.4/HakuGen-Hub-9.2.4-universal.apk" class="download-btn">点击下载 v9.2.4 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.2.3 -->
@@ -113,7 +113,7 @@
                 <p>🧠 <strong>补回「Llama Chat」本地大模型聊天界面：</strong>资源库主界面新增「Llama Chat」功能卡片，资源管家「本地 GGUF 模型」区新增「独立窗口打开聊天界面」按钮，旧版「工具与设置」常用入口与新版设置面板 DSH-GO 旁均提供「本地大模型」入口；可上传 .gguf 本地模型或填写自己的兼容接口，支持 TTS 朗读与自动朗读，资源管家内也可继续本地模型聊天。</p>
                 <p>🎚️ <strong>媒体嗅探总开关移入标签页管理：</strong>总开关从设置移到「标签页管理」顶部，默认关闭；只有手动开启后才读取当前页面已加载的图片 / 视频并显示右下角聚合下载按钮，关闭后完全停止嗅探并隐藏所有下载与附着按钮，用户可按需自由开关。</p>
                 <p>🛠️ <strong>保留 v9.2.2 全部能力：</strong>独立全屏本地大模型聊天页（纯中文、深紫夜色视觉统一）、自定义上传多个 .gguf 模型、上下文与线程设置、自定义兼容 API、流式输出与历史记录、TTS 朗读；保留 v9.2.1 相册保存修复及 v9.2.0 阅读模式全部能力。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.2.2 -->
@@ -125,7 +125,7 @@
                 <p>📦 <strong>自定义上传本地模型：</strong>支持从手机存储上传任意 .gguf 本地模型文件，可保存多个模型并切换加载/卸载、删除；支持设置上下文长度（2048 / 4096 / 8192）与推理线程（2 / 4 / 6 / 8），加载后完全离线流式对话，支持停止生成与保存最近对话。</p>
                 <p>🔌 <strong>自定义接口与 TTS 朗读：</strong>设置弹窗内可填写自己的兼容接口地址、密钥和模型名称并一键启用，也可随时切回本地模型；每条回复下方带「朗读」按钮，并支持开启自动朗读回复，沿用系统朗读设置里的音色与语速，在线语音失败自动降级系统语音。</p>
                 <p>🖼️ <strong>保留 v9.2.1 全部能力：</strong>下载文件默认保存到系统相册 DCIM/SiLong 并触发媒体扫描、失败自动降级 Download；阅读模式视频三步自动绑定、小说双翻页绑定/滑动翻页/自动翻页/独立朗读等全部保留。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.2.1 -->
@@ -135,7 +135,7 @@
             <div class="notice-content">
                 <p>🖼️ <strong>修复下载后找不到文件、不进相册：</strong>默认保存位置改为系统相册媒体库：视频与图片直接写入 DCIM/SiLong（相册中会出现「SiLong」相册），音频写入 Music/SiLong；写入后自动清除 IS_PENDING 并触发媒体扫描，确保文件立即出现在系统相册与视频列表中。若部分机型限制 DCIM 写入，会自动降级到 Download，保证文件一定落地不丢失。</p>
                 <p>🎬 <strong>保留 v9.2.0 全部能力：</strong>阅读模式视频三步自动绑定与自动展开、小说上一页/下一页双绑定、左右/上下滑动翻页、自动翻页（默认 5 秒，最低 1 秒无上限）、阅读模式独立朗读开关、Twitter/X 多路解析、标签页独立加速分流等。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.2.0 -->
@@ -148,7 +148,7 @@
                 <p>⏱️ <strong>自动翻页：</strong>阅读模式新增「自动翻页」开关，默认每 5 秒翻一页，间隔可自由设置，最低 1 秒、无上限；支持随时关闭或更新间隔。</p>
                 <p>🔊 <strong>朗读迁移到阅读模式：</strong>朗读不再使用悬浮窗，阅读模式顶部新增独立「朗读 / 停止朗读」按钮，点击自动调用 TTS 逐段朗读全文；语速与音色沿用设置里的朗读配置，Edge 合成失败时自动降级系统语音。</p>
                 <p>🛠️ <strong>保留 v9.1.0 全部能力：</strong>Twitter/X 多路解析与极速下载、标签页独立加速分流、阅读模式视频独立详情页、页面内下载按钮开关、复合图标与低透明度、BT 磁力解析直存、二次确认及下载后转 MP4 提示等。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
             </div>
         </div>
         <!-- 历史版本 v9.1.0 -->
@@ -164,7 +164,7 @@
                 <p>🎨 <strong>下载按钮图标与透明度优化：</strong>页面内附着下载按钮和右下角浮标进一步降低透明度、更不挡画面；附着按钮按媒体类型区分——图片/动图显示图片图标、视频显示摄像机图标、音频显示音符图标、BT 磁力/种子显示磁力图标，右上角统一叠加缩小版下载图标组成复合按钮。识别到 BT 磁力或 .torrent 种子链接后显示解析，解析成功后弹窗展示基础信息与文件列表；.torrent 种子文件也支持直接在线保存。</p>
                 <p>🛠️ <strong>保留全部已有能力：</strong>视频下载播放提醒与二次确认、下载后询问转通用 MP4、历史浏览/收藏并入标签页、标签页与设置滑动修复、选中屏蔽支持单选/多选与任意元素/类型（含广告模式）、返回误回主页修复、悬浮下载按钮防抖等。</p>
                 <p>📌 下载提醒：视频需在播放状态下才可完整读取，推荐先点开播放几秒再下载以确保清晰度；封面图分辨率通常较低。</p>
-                <a href="https://github.com/Haku-Gen/gei/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
+                <a href="https://github.com/Haku-Gen/Gay.Pro/releases/download/v9.2.3/HakuGen-Hub-9.2.3-universal.apk" class="download-btn">点击下载 v9.2.3 通用版</a>
             </div>
         </div>
         <!-- 旧版v8.0.2 -->
