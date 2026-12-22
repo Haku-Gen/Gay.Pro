@@ -36,6 +36,9 @@
       <button class="icon-btn" id="charactersBtn" type="button" title="角色库" aria-label="角色库">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       </button>
+      <button class="icon-btn" id="bgmToggleBtn" type="button" title="播放 / 暂停背景音乐" aria-label="播放或暂停背景音乐" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </button>
       <button class="icon-btn" id="themeBtn" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">
         <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
       </button>
@@ -55,6 +58,7 @@
     </button>
     <div class="strip-actions">
       <button class="btn btn--sm" id="charEditBtn" type="button">编辑角色</button>
+      <button class="btn btn--sm" id="sessionsBtn" type="button">会话</button>
       <button class="btn btn--sm" id="charLibraryBtn" type="button">角色库</button>
       <button class="persona-btn" id="personaBtn" type="button" title="用户人设与头像" aria-label="用户人设与头像">
         <span class="persona-avatar" id="personaAvatar"></span>
@@ -113,8 +117,8 @@
         <div class="composer" id="composer">
           <textarea id="input" rows="1" placeholder="连接模型后开始聊天…" disabled></textarea>
           <div class="composer-actions">
-            <button class="btn btn--ghost btn--sm" id="attachBtn" type="button" title="附带图片（需要多模态模型或支持视觉的 API）">图片</button>
-            <input type="file" id="chatImageInput" accept="image/*" hidden>
+            <button class="btn btn--ghost btn--sm" id="attachBtn" type="button" title="上传任意类型文件发给 AI">文件</button>
+            <input type="file" id="chatImageInput" hidden>
             <button class="btn btn--ghost btn--sm" id="settingsBtn" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
               参数
@@ -188,6 +192,7 @@
             <button class="rec-tab is-active" type="button" role="tab" aria-selected="true" data-rec-cat="all">全部</button>
             <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="uncensored">无审查</button>
             <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="multimodal">多模态</button>
+            <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="lite">低配首选</button>
             <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="mobile">手机可跑</button>
             <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="desktop">电脑推荐</button>
             <button class="rec-tab" type="button" role="tab" aria-selected="false" data-rec-cat="hf">联网搜索</button>
@@ -234,6 +239,8 @@
         <button class="seg-tab is-active" data-stab="connection" type="button" role="tab">连接</button>
         <button class="seg-tab" data-stab="params" type="button" role="tab">生成参数</button>
         <button class="seg-tab" data-stab="appearance" type="button" role="tab">外观</button>
+        <button class="seg-tab" data-stab="voice" type="button" role="tab">语音</button>
+        <button class="seg-tab" data-stab="backup" type="button" role="tab">备份</button>
       </div>
 
       <section class="stab-panel" data-sp="connection">
@@ -276,6 +283,7 @@
             <div class="field">
               <label for="setMaxTokens">单次最多生成（tokens）</label>
               <select id="setMaxTokens">
+                <option value="0" selected>无上限（由 AI 自行判断）</option>
                 <option value="128">128</option>
                 <option value="256">256</option>
                 <option value="512">512</option>
@@ -404,6 +412,10 @@
           <textarea id="setSystem" rows="3" placeholder="告诉模型如何回答…"></textarea>
           <span class="field-hint">角色卡的设定会叠加在这里；角色卡的专属系统提示词会覆盖全局提示词。</span>
         </div>
+        <div class="sub-panel">
+          <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启）</span></label>
+          <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话，避免超出上下文；可手动关闭，关闭后按原始历史发送。</span>
+        </div>
         <div class="param-grid">
           <div class="field">
             <label for="setTemp">温度（temperature）<output id="tempOut">0.70</output></label>
@@ -492,6 +504,98 @@
         <div class="model-actions">
           <button class="btn" id="openPersonaFromSettings" type="button">用户人设与头像</button>
         </div>
+        <div class="appearance-block" style="margin-top:12px">
+          <div class="section-title"><span>背景音乐</span><span class="muted" id="bgmStateLabel">未设置</span></div>
+          <label class="check-line" for="setBgmEnabled"><input id="setBgmEnabled" type="checkbox"> <span>启用背景音乐（循环播放）</span></label>
+          <div class="field">
+            <label for="setBgmUrl">音乐源链接</label>
+            <div class="input-with-btn">
+              <input id="setBgmUrl" class="text-input" type="url" placeholder="https://example.com/music.mp3" autocomplete="off" spellcheck="false">
+              <button class="btn btn--sm" id="applyBgmUrlBtn" type="button">使用链接</button>
+            </div>
+          </div>
+          <div class="model-actions">
+            <button class="btn" id="uploadBgmBtn" type="button">上传音乐文件</button>
+            <button class="btn" id="clearBgmBtn" type="button">清除背景音乐</button>
+            <input type="file" id="bgmFileInput" accept="audio/*" hidden>
+          </div>
+          <div class="field">
+            <label for="setBgmVolume">音量 <output id="bgmVolumeOut">35%</output></label>
+            <input id="setBgmVolume" type="range" min="0" max="100" step="5" value="35">
+          </div>
+          <p class="settings-note">支持音乐链接或本地音频文件（MP3 / M4A / OGG / WAV 等）；本地文件会保存到浏览器本机。首次自动播放可能需要点击页面任意位置授权。</p>
+        </div>
+      </section>
+
+      <section class="stab-panel" data-sp="voice" hidden>
+        <div class="sub-panel">
+          <div class="section-title"><span>聊天朗读 TTS</span><span class="muted">离线语音 / 自定义 API</span></div>
+          <div class="field">
+            <label for="setTtsMode">朗读方式</label>
+            <select id="setTtsMode">
+              <option value="off">关闭（不显示朗读）</option>
+              <option value="offline">离线语音包（系统本地语音）</option>
+              <option value="api">自定义 TTS API（OpenAI 兼容 /audio/speech）</option>
+            </select>
+          </div>
+          <div id="ttsOfflinePanel">
+            <div class="field">
+              <label for="setTtsVoice">离线语音包</label>
+              <select id="setTtsVoice"></select>
+              <span class="field-hint" id="ttsVoiceHint">使用设备本地语音包，无需联网；列表由系统提供。</span>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="setTtsRate">语速 <output id="ttsRateOut">1.0</output></label>
+                <input id="setTtsRate" type="range" min="0.5" max="2" step="0.1" value="1">
+              </div>
+              <div class="field">
+                <label for="setTtsPitch">音调 <output id="ttsPitchOut">1.0</output></label>
+                <input id="setTtsPitch" type="range" min="0.5" max="2" step="0.1" value="1">
+              </div>
+            </div>
+          </div>
+          <div id="ttsApiPanel" hidden>
+            <div class="field">
+              <label for="setTtsApiBase">TTS API 地址</label>
+              <input id="setTtsApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+              <span class="field-hint">兼容 /audio/speech 接口；末尾不需要写 /audio/speech</span>
+            </div>
+            <div class="field">
+              <label for="setTtsApiKey">TTS API 密钥</label>
+              <input id="setTtsApiKey" class="text-input" type="password" placeholder="留空则复用「连接」里的 API 密钥" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="setTtsApiModel">TTS 模型</label>
+                <input id="setTtsApiModel" class="text-input" placeholder="tts-1 / gpt-4o-mini-tts" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="setTtsApiVoice">音色</label>
+                <input id="setTtsApiVoice" class="text-input" placeholder="alloy / nova / shimmer" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <p class="settings-note">点击聊天消息上的「朗读」后调用接口生成音频并播放；模型、音色按接口支持填写。</p>
+          </div>
+          <div class="model-actions">
+            <button class="btn" id="ttsTestBtn" type="button">试听当前语音</button>
+            <button class="btn" id="ttsStopBtn" type="button">停止朗读</button>
+          </div>
+          <p class="settings-note">先点「保存设置」再试听。离线模式走浏览器/系统本地语音包；API 模式可填任意 OpenAI 兼容 TTS 服务。</p>
+        </div>
+      </section>
+
+      <section class="stab-panel" data-sp="backup" hidden>
+        <div class="appearance-block">
+          <div class="section-title"><span>本地备份与恢复</span><span class="muted">不包含模型文件</span></div>
+          <p class="settings-note">导出内容：全部聊天记录、角色卡与背景图、用户人设与头像、全局背景、主题、API 地址与密钥、生成参数。模型文件（GGUF）不会写入备份，换设备或换浏览器后重新上传或下载即可。</p>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="exportBackupBtn" type="button">下载备份数据</button>
+            <button class="btn" id="importBackupBtn" type="button">导入备份恢复</button>
+            <input type="file" id="backupImportInput" accept=".json,application/json" hidden>
+          </div>
+          <p class="settings-note" id="backupStatusText">导入会覆盖当前设备上的聊天、角色、设置与背景数据，模型文件保留不动。备份文件内含 API 密钥，请妥善保管。</p>
+        </div>
       </section>
 
       <div class="settings-actions">
@@ -500,6 +604,31 @@
         <button class="btn" id="resetSettingsBtn" type="button">恢复默认</button>
         <button class="btn btn--primary" id="saveSettingsBtn" type="button">保存设置</button>
       </div>
+    </div>
+  </section>
+</div>
+
+<!-- 历史会话 -->
+<div class="modal" id="sessionsModal" hidden>
+  <div class="modal-backdrop" data-close="sessions"></div>
+  <section class="modal-card sessions-card" role="dialog" aria-modal="true" aria-labelledby="sessionsModalTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">CHAT SESSIONS</span>
+        <h2 id="sessionsModalTitle">历史会话</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="sessions" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="library-top">
+        <button class="btn btn--primary" id="sessionsNewBtn" type="button">当前角色新建对话</button>
+        <span class="muted library-count" id="sessionsCount">0 个会话</span>
+      </div>
+      <p class="settings-note">这里汇总所有角色卡的历史会话与分支会话，点击「打开」即可回到之前的聊天继续对话。</p>
+      <div class="session-list" id="sessionsList"></div>
+      <div class="model-empty" id="sessionsEmpty" hidden>还没有历史会话。</div>
     </div>
   </section>
 </div>

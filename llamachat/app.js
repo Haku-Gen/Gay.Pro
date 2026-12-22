@@ -10,8 +10,14 @@ const KEYS = {
   theme: 'llama_chat_theme_v1',
   activeCharacter: 'llama_chat_active_char_v1',
   activePersona: 'llama_chat_active_persona_v1',
+  activeSessions: 'llama_chat_active_sessions_v1',
   cachedRecommended: 'llama_chat_cached_recommended_v1',
+  downloadedModels: 'llama_chat_downloaded_models_v1',
+  uploadedModels: 'llama_chat_uploaded_models_v1',
 };
+
+const OPFS_DOWNLOAD_DIR = 'sillang_model_downloads';
+const OPFS_UPLOAD_DIR = 'sillang_uploaded_models';
 
 const DB_NAME = 'llama_chat_fs_v1';
 const STORE_NAME = 'models';
@@ -66,8 +72,22 @@ const DEFAULT_SETTINGS = {
   freqPenalty: 0,
   presencePenalty: 0,
   penaltyLastN: 64,
-  maxTokens: 512,
+  maxTokens: 0,
   contextSize: 2048,
+  contextCompress: true,
+  ttsMode: 'off',
+  ttsVoice: '',
+  ttsRate: 1,
+  ttsPitch: 1,
+  ttsApiBase: '',
+  ttsApiKey: '',
+  ttsApiModel: 'tts-1',
+  ttsApiVoice: 'alloy',
+  bgmEnabled: false,
+  bgmUrl: '',
+  bgmUseFile: false,
+  bgmVolume: 35,
+  bgmName: '',
   threads: clampThreads(navigator.hardwareConcurrency || 4),
   gpuLayers: 'auto',
   nBatch: 256,
@@ -90,6 +110,34 @@ const MOON_ICON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>';
 const LOGO_SVG = '<svg viewBox="0 0 512 512" aria-hidden="true"><g transform="translate(5.325 -2.048) scale(0.8192)"><path d="M600 392L504.249 558L504.137 557.929C487.252 584.069 458.193 600 426.864 600H120L240 392H600Z" fill="currentColor"/><path d="M240 392H0L199.602 46.0254C216.032 17.5463 246.411 3.25756e-05 279.29 0H466.154L240 392Z" fill="currentColor"/></g></svg>';
 
 const RECOMMENDED_MODELS = [
+  {
+    id: 'minicpm5-1b-heretic',
+    name: 'MiniCPM5 1B Heretic · Q4_K_M',
+    icon: '1B',
+    cats: ['uncensored', 'mobile', 'lite'],
+    badge: '低配首选',
+    quant: 'Q4_K_M',
+    fit: '低配首选 · 快速回复',
+    sizeLabel: '0.69 GB',
+    sizeBytes: 688067200,
+    desc: '1B 轻量 Heretic 无审查版，体积约 0.69 GB，回复快、占用低；低性能手机 / 平板的首选本地模型。',
+    repo: 'saidutta69/MiniCPM5-1B-heretic',
+    url: 'https://huggingface.co/saidutta69/MiniCPM5-1B-heretic/resolve/main/MiniCPM5-1B-heretic-Q4_K_M.gguf',
+  },
+  {
+    id: 'minicpm5-1b-thinking-heretic',
+    name: 'MiniCPM5 1B Thinking Heretic · Q4_K_M',
+    icon: '1B',
+    cats: ['uncensored', 'mobile', 'lite'],
+    badge: '低配首选',
+    quant: 'Q4_K_M',
+    fit: '低配首选 · 快速回复',
+    sizeLabel: '0.69 GB',
+    sizeBytes: 688066528,
+    desc: '1B 轻量 Thinking Heretic 无审查版，带思考风格微调，约 0.69 GB；低配设备想要快速回复时优先选它。',
+    repo: 'saidutta69/MiniCPM5-1B-Claude-Opus-Fable5-V2-Thinking-heretic',
+    url: 'https://huggingface.co/saidutta69/MiniCPM5-1B-Claude-Opus-Fable5-V2-Thinking-heretic/resolve/main/MiniCPM5-1B-Claude-Opus-Fable5-V2-Thinking-heretic-Q4_K_M.gguf',
+  },
   {
     id: 'qwen35-2b-unc',
     name: 'Qwen3.5 2B Uncensored · Q4_K_M',
@@ -418,9 +466,27 @@ const state = {
   formGlobal: { ...DEFAULT_GLOBAL },
   settingsTab: 'connection',
   pendingImage: null,
+  pendingFile: null,
+  importingBackup: false,
+  sessions: [],
+  activeSessionId: '',
+  sessionsAll: [],
+  speakingIndex: -1,
+  ttsAudio: null,
+  ttsAudioUrl: '',
+  bgmAudio: null,
+  bgmObjectUrl: '',
+  bgmBlobName: '',
+  bgmFileBlob: null,
   recommendLoadingId: '',
   recommendProgress: {},
   cachedRecommended: [],
+  downloads: new Map(),
+  downloaded: {},
+  downloadAborts: new Map(),
+  downloadErrors: {},
+  uploadedManifest: [],
+  savingUploads: false,
   recCategory: 'all',
   recQuery: '',
   recOnlineResults: [],
@@ -525,6 +591,306 @@ function downloadBlob(blob, filename) {
 }
 
 /* ============================================================
+ * 聊天朗读 TTS（离线语音包 / 自定义 API）
+ * ============================================================ */
+
+function stopSpeaking() {
+  state.speakingIndex = -1;
+  if (state.ttsAudio) {
+    try { state.ttsAudio.pause(); } catch (e) {}
+    state.ttsAudio = null;
+  }
+  if (state.ttsAudioUrl) {
+    try { URL.revokeObjectURL(state.ttsAudioUrl); } catch (e) {}
+    state.ttsAudioUrl = '';
+  }
+  try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+  refreshSpeakButtons();
+}
+
+function refreshSpeakButtons() {
+  document.querySelectorAll('[data-speak-index]').forEach(btn => {
+    const idx = Number(btn.getAttribute('data-speak-index'));
+    const active = state.speakingIndex === idx;
+    btn.classList.toggle('is-speaking', active);
+    btn.textContent = active ? '停止朗读' : '朗读';
+  });
+}
+
+function cleanTextForSpeech(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' 代码块 ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[#*_>`~\[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function loadOfflineVoices() {
+  const sel = $('setTtsVoice');
+  const hint = $('ttsVoiceHint');
+  if (!sel) return;
+  if (!('speechSynthesis' in window)) {
+    sel.innerHTML = '<option value="">当前浏览器不支持系统语音</option>';
+    if (hint) hint.textContent = '当前浏览器不支持离线语音朗读；请改用自定义 TTS API。';
+    return;
+  }
+  const voices = window.speechSynthesis.getVoices() || [];
+  const cur = sel.value || state.settings.ttsVoice || '';
+  sel.innerHTML = '<option value="">系统默认语音</option>' + voices.map((v, i) => {
+    const uri = v.voiceURI || v.name || String(i);
+    return `<option value="${escapeAttr(uri)}">${escapeHtml(v.name)} · ${escapeHtml(v.lang)}${v.localService ? ' · 离线' : ''}</option>`;
+  }).join('');
+  if (cur && Array.from(sel.options).some(o => o.value === cur)) sel.value = cur;
+  if (hint) hint.textContent = voices.length
+    ? `检测到 ${voices.length} 个系统语音${voices.some(v => v.localService) ? '（含本地离线语音包）' : '（部分语音可能需要系统联网）'}`
+    : '当前浏览器暂未返回语音列表；请更新 Chrome / Edge，或改用 TTS API。';
+}
+
+function updateTtsPanels() {
+  const modeEl = $('setTtsMode');
+  const mode = modeEl ? modeEl.value : 'off';
+  const offline = $('ttsOfflinePanel');
+  const api = $('ttsApiPanel');
+  if (offline) offline.hidden = mode !== 'offline';
+  if (api) api.hidden = mode !== 'api';
+}
+
+function speakWithOfflineTts(text, index) {
+  if (!('speechSynthesis' in window)) {
+    showToast('当前浏览器不支持离线语音朗读，请改用 TTS API', 3600);
+    return;
+  }
+  const voices = window.speechSynthesis.getVoices() || [];
+  const u = new SpeechSynthesisUtterance(text);
+  const voiceURI = String(state.settings.ttsVoice || '');
+  const voice = voices.find(v => (v.voiceURI || v.name) === voiceURI);
+  const zh = voices.find(v => /^zh/i.test(v.lang));
+  if (voice) u.voice = voice;
+  else if (zh) u.voice = zh;
+  u.lang = (voice && voice.lang) || (zh && zh.lang) || 'zh-CN';
+  u.rate = Number(state.settings.ttsRate) || 1;
+  u.pitch = Number(state.settings.ttsPitch) || 1;
+  u.onend = () => { if (state.speakingIndex === index) { state.speakingIndex = -1; refreshSpeakButtons(); } };
+  u.onerror = () => { if (state.speakingIndex === index) { state.speakingIndex = -1; refreshSpeakButtons(); } };
+  window.speechSynthesis.speak(u);
+}
+
+async function speakWithTtsApi(text, index) {
+  const s = state.settings;
+  const base = normalizeApiBase(s.ttsApiBase || s.apiBase);
+  if (!base) throw new Error('请先在设置 → 语音里填写 TTS API 地址');
+  const key = String(s.ttsApiKey || s.apiKey || '').trim();
+  const headers = { 'Content-Type': 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  let res;
+  try {
+    res = await fetch(`${base}/audio/speech`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: s.ttsApiModel || 'tts-1',
+        input: text.slice(0, 4000),
+        voice: s.ttsApiVoice || 'alloy',
+        response_format: 'mp3',
+      }),
+    });
+  } catch (e) {
+    throw new Error('请求 TTS API 失败：可能是跨域（CORS）或网络不可达');
+  }
+  if (!res.ok) {
+    const detail = await readApiErrorText(res);
+    throw new Error(friendlyApiError(res.status, detail));
+  }
+  const blob = await res.blob();
+  if (!blob.size) throw new Error('TTS API 返回空音频');
+  if (state.speakingIndex !== index) return;
+  const url = URL.createObjectURL(blob);
+  state.ttsAudioUrl = url;
+  const audio = new Audio(url);
+  state.ttsAudio = audio;
+  audio.onended = () => { if (state.speakingIndex === index) stopSpeaking(); };
+  audio.onerror = () => { if (state.speakingIndex === index) { stopSpeaking(); showToast('音频播放失败', 3000); } };
+  await audio.play();
+}
+
+async function speakTextForMessage(index) {
+  if (state.speakingIndex === index) { stopSpeaking(); return; }
+  const msg = state.messages[index];
+  if (!msg) return;
+  const text = cleanTextForSpeech(msg.content);
+  if (!text) { showToast('这条消息没有可朗读的文字'); return; }
+  const mode = state.settings.ttsMode || 'off';
+  if (mode === 'off') {
+    showToast('请先在设置 → 语音里选择离线语音包或配置 TTS API', 3400);
+    return;
+  }
+  stopSpeaking();
+  state.speakingIndex = index;
+  refreshSpeakButtons();
+  try {
+    if (mode === 'api') await speakWithTtsApi(text, index);
+    else speakWithOfflineTts(text, index);
+  } catch (e) {
+    if (state.speakingIndex === index) stopSpeaking();
+    showToast(`朗读失败：${e && e.message ? e.message : e}`, 3800);
+  }
+}
+
+function testTtsVoice() {
+  const modeEl = $('setTtsMode');
+  const mode = modeEl ? modeEl.value : 'off';
+  if (mode === 'off') { showToast('请先选择朗读方式（离线语音包或 TTS API）', 3000); return; }
+  const sample = '你好，我是巳泷酒馆的朗读语音，这是当前音色试听。';
+  stopSpeaking();
+  state.speakingIndex = -2;
+  if (mode === 'api') {
+    const prev = state.settings;
+    const testSettings = {
+      ...prev,
+      ttsMode: 'api',
+      ttsApiBase: ($('setTtsApiBase') && $('setTtsApiBase').value.trim()) || prev.ttsApiBase,
+      ttsApiKey: ($('setTtsApiKey') && $('setTtsApiKey').value.trim()) || prev.ttsApiKey,
+      ttsApiModel: ($('setTtsApiModel') && $('setTtsApiModel').value.trim()) || prev.ttsApiModel,
+      ttsApiVoice: ($('setTtsApiVoice') && $('setTtsApiVoice').value.trim()) || prev.ttsApiVoice,
+    };
+    state.settings = testSettings;
+    speakWithTtsApi(sample, -2).catch(e => { state.settings = prev; stopSpeaking(); showToast(`试听失败：${e && e.message ? e.message : e}`, 3800); }).then(() => { state.settings = prev; });
+    return;
+  }
+  const prev = state.settings;
+  state.settings = {
+    ...prev,
+    ttsMode: 'offline',
+    ttsVoice: ($('setTtsVoice') && $('setTtsVoice').value) || prev.ttsVoice,
+    ttsRate: clampNumber($('setTtsRate') && $('setTtsRate').value, 0.5, 2, prev.ttsRate),
+    ttsPitch: clampNumber($('setTtsPitch') && $('setTtsPitch').value, 0.5, 2, prev.ttsPitch),
+  };
+  speakWithOfflineTts(sample, -2);
+  setTimeout(() => { state.settings = prev; }, 300);
+}
+
+/* ============================================================
+ * 背景音乐
+ * ============================================================ */
+
+async function loadBgmFromStore() {
+  const rec = await tvGet('meta', 'bgm');
+  if (rec && rec.value && rec.value.blob instanceof Blob) {
+    state.bgmFileBlob = rec.value.blob;
+    state.bgmBlobName = rec.value.name || '背景音乐';
+  } else {
+    state.bgmFileBlob = null;
+    state.bgmBlobName = '';
+  }
+}
+
+function updateBgmToggleUI() {
+  const btn = $('bgmToggleBtn');
+  if (!btn) return;
+  const playing = !!(state.bgmAudio && state.bgmAudio.src && !state.bgmAudio.paused);
+  btn.classList.toggle('is-active', playing);
+  btn.title = playing ? '暂停背景音乐' : '播放背景音乐';
+}
+
+function updateBgmLabel() {
+  const s = state.settings;
+  const label = $('bgmStateLabel');
+  if (!label) return;
+  const hasFile = !!(s.bgmUseFile && (state.bgmFileBlob || state.bgmObjectUrl));
+  const hasUrl = !!String(s.bgmUrl || '').trim();
+  if (hasFile) label.textContent = `本地文件：${state.bgmBlobName || s.bgmName || '背景音乐'}`;
+  else if (hasUrl) label.textContent = s.bgmEnabled ? '链接音乐 · 已启用' : '链接音乐 · 未启用';
+  else label.textContent = '未设置';
+}
+
+async function applyBgm() {
+  const s = state.settings;
+  let src = '';
+  if (s.bgmUseFile && state.bgmFileBlob) {
+    if (!state.bgmObjectUrl) state.bgmObjectUrl = URL.createObjectURL(state.bgmFileBlob);
+    src = state.bgmObjectUrl;
+  } else if (s.bgmUrl) {
+    src = s.bgmUrl;
+  }
+  const toggle = $('bgmToggleBtn');
+  if (toggle) toggle.hidden = !src || !s.bgmEnabled;
+  if (!state.bgmAudio) {
+    state.bgmAudio = new Audio();
+    state.bgmAudio.loop = true;
+    state.bgmAudio.preload = 'auto';
+    state.bgmAudio.addEventListener('play', updateBgmToggleUI);
+    state.bgmAudio.addEventListener('pause', updateBgmToggleUI);
+  }
+  const audio = state.bgmAudio;
+  const oldSrc = audio.getAttribute('data-src') || '';
+  if (oldSrc !== src) {
+    audio.setAttribute('data-src', src);
+    if (src) audio.src = src;
+    else audio.removeAttribute('src');
+  }
+  audio.volume = Math.max(0, Math.min(1, Number(s.bgmVolume) / 100));
+  if (!s.bgmEnabled || !src) {
+    try { audio.pause(); } catch (e) {}
+    updateBgmLabel();
+    updateBgmToggleUI();
+    return;
+  }
+  try { await audio.play(); } catch (e) {}
+  updateBgmLabel();
+  updateBgmToggleUI();
+}
+
+function toggleBgmPlayback() {
+  if (!state.bgmAudio || !state.bgmAudio.src) {
+    showToast('请先在设置 → 外观里配置背景音乐', 3000);
+    return;
+  }
+  if (state.bgmAudio.paused) state.bgmAudio.play().catch(() => showToast('播放失败，请检查音乐链接或文件', 3000));
+  else state.bgmAudio.pause();
+  setTimeout(updateBgmToggleUI, 80);
+}
+
+async function handleBgmFile(file) {
+  if (!file) return;
+  if (!/^audio\//i.test(file.type || '') && !/\.(mp3|m4a|aac|ogg|wav|flac|opus)$/i.test(file.name || '')) {
+    showToast('请选择音频文件（MP3 / M4A / OGG / WAV 等）', 3200);
+    return;
+  }
+  if (file.size > 40 * 1024 * 1024) {
+    showToast('音频文件超过 40MB，建议使用较小的音乐文件或填写音乐链接', 3600);
+    return;
+  }
+  state.bgmFileBlob = file;
+  state.bgmBlobName = file.name || '背景音乐';
+  state.settings.bgmUseFile = true;
+  state.settings.bgmName = state.bgmBlobName;
+  if (state.bgmObjectUrl) { try { URL.revokeObjectURL(state.bgmObjectUrl); } catch (e) {} state.bgmObjectUrl = ''; }
+  const ok = await tvPut('meta', { key: 'bgm', value: { blob: file, name: state.bgmBlobName, type: file.type || '' } });
+  if (!ok) { showToast('背景音乐保存失败（可能存储空间不足）', 3600); return; }
+  const urlInput = $('setBgmUrl');
+  if (urlInput) urlInput.value = '';
+  updateBgmLabel();
+  showToast('背景音乐文件已保存到本机，点击「保存设置」后按开关启用', 3400);
+}
+
+async function clearBgmAll() {
+  state.bgmFileBlob = null;
+  state.bgmBlobName = '';
+  state.settings.bgmUseFile = false;
+  state.settings.bgmUrl = '';
+  state.settings.bgmName = '';
+  state.settings.bgmEnabled = false;
+  writeSettings();
+  await tvDelete('meta', 'bgm');
+  if (state.bgmObjectUrl) { try { URL.revokeObjectURL(state.bgmObjectUrl); } catch (e) {} state.bgmObjectUrl = ''; }
+  const urlInput = $('setBgmUrl'); if (urlInput) urlInput.value = '';
+  const en = $('setBgmEnabled'); if (en) en.checked = false;
+  await applyBgm();
+  showToast('已清除背景音乐', 2400);
+}
+
+/* ============================================================
  * 设置
  * ============================================================ */
 
@@ -541,10 +907,24 @@ function loadSettings() {
   s.freqPenalty = clampNumber(s.freqPenalty, 0, 2, DEFAULT_SETTINGS.freqPenalty);
   s.presencePenalty = clampNumber(s.presencePenalty, 0, 2, DEFAULT_SETTINGS.presencePenalty);
   s.penaltyLastN = Math.round(clampNumber(s.penaltyLastN, 0, 512, DEFAULT_SETTINGS.penaltyLastN));
-  s.maxTokens = [128, 256, 512, 1024, 2048, 4096, 8192].includes(Number(s.maxTokens))
+  s.maxTokens = [0, 128, 256, 512, 1024, 2048, 4096, 8192].includes(Number(s.maxTokens))
     ? Number(s.maxTokens) : DEFAULT_SETTINGS.maxTokens;
   s.contextSize = [1024, 2048, 4096, 8192, 16384].includes(Number(s.contextSize))
     ? Number(s.contextSize) : DEFAULT_SETTINGS.contextSize;
+  s.contextCompress = !(s.contextCompress === false || String(s.contextCompress) === 'false');
+  s.ttsMode = ['off', 'offline', 'api'].includes(String(s.ttsMode)) ? String(s.ttsMode) : 'off';
+  s.ttsVoice = String(s.ttsVoice || '');
+  s.ttsRate = clampNumber(s.ttsRate, 0.5, 2, 1);
+  s.ttsPitch = clampNumber(s.ttsPitch, 0.5, 2, 1);
+  s.ttsApiBase = String(s.ttsApiBase || '').trim();
+  s.ttsApiKey = String(s.ttsApiKey || '');
+  s.ttsApiModel = String(s.ttsApiModel || 'tts-1').trim() || 'tts-1';
+  s.ttsApiVoice = String(s.ttsApiVoice || 'alloy').trim() || 'alloy';
+  s.bgmEnabled = s.bgmEnabled === true || String(s.bgmEnabled) === 'true';
+  s.bgmUrl = String(s.bgmUrl || '').trim();
+  s.bgmUseFile = s.bgmUseFile === true || String(s.bgmUseFile) === 'true';
+  s.bgmVolume = Math.round(clampNumber(s.bgmVolume, 0, 100, 35));
+  s.bgmName = String(s.bgmName || '');
   s.threads = clampThreads(s.threads);
   if (!['auto', '0', '8', '16', '24', '32'].includes(String(s.gpuLayers))) s.gpuLayers = 'auto';
   s.nBatch = [128, 256, 512, 1024].includes(Number(s.nBatch)) ? Number(s.nBatch) : DEFAULT_SETTINGS.nBatch;
@@ -567,6 +947,161 @@ function writeSettings() {
   lsSet(KEYS.settings, JSON.stringify(state.settings));
 }
 
+
+/* ============================================================
+ * 备份与恢复（不包含模型文件）
+ * ============================================================ */
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBlob(dataUrl) {
+  const s = String(dataUrl || '');
+  const comma = s.indexOf(',');
+  const head = comma >= 0 ? s.slice(0, comma) : '';
+  const mime = (head.match(/^data:([^;]+)/) || [])[1] || 'application/octet-stream';
+  const b64 = comma >= 0 ? s.slice(comma + 1) : s;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+async function collectBackupPayload() {
+  const [characters, personas, chats, metaRaw, sessionsRaw] = await Promise.all([
+    tvGetAll('characters'),
+    tvGetAll('personas'),
+    tvGetAll('chats'),
+    tvGetAll('meta'),
+    tvGetAll('sessions'),
+  ]);
+  const meta = [];
+  for (const m of metaRaw) {
+    if (m && m.key === 'bgm' && m.value && m.value.blob instanceof Blob) {
+      try {
+        const dataUrl = await blobToDataUrl(m.value.blob);
+        meta.push({ key: 'bgm', value: { name: m.value.name || '背景音乐', type: m.value.type || m.value.blob.type || '', dataUrl } });
+      } catch (e) {}
+      continue;
+    }
+    meta.push(m);
+  }
+  return {
+    app: 'sillang-tavern',
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    settings: state.settings,
+    theme: lsGet(KEYS.theme, 'light'),
+    activeCharacterId: lsGet(KEYS.activeCharacter, 'default'),
+    activePersonaId: lsGet(KEYS.activePersona, ''),
+    activeSessions: lsGet(KEYS.activeSessions, '{}'),
+    legacyMessages: lsGet(KEYS.legacyMessages, ''),
+    tavern: { characters, personas, chats, meta, sessions: sessionsRaw },
+  };
+}
+
+async function exportBackupData() {
+  const btn = document.getElementById('exportBackupBtn');
+  const statusEl = document.getElementById('backupStatusText');
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = '正在打包…'; }
+    const payload = await collectBackupPayload();
+    const json = JSON.stringify(payload);
+    const blob = new Blob([json], { type: 'application/json' });
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    downloadBlob(blob, `sillang-tavern-backup-${stamp}.json`);
+    if (statusEl) statusEl.textContent = `已导出备份（${fmtSize(blob.size)}）：包含聊天记录、角色、设置与背景图，不包含模型文件。`;
+    showToast(`备份已导出（${fmtSize(blob.size)}），模型文件未包含`, 3600);
+  } catch (e) {
+    showToast(`备份导出失败：${e && e.message ? e.message : e}`, 3800);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '下载备份数据'; }
+  }
+}
+
+async function importBackupFile(file) {
+  if (!file) return;
+  let data;
+  try {
+    const text = await file.text();
+    data = JSON.parse(text);
+  } catch (e) {
+    showToast('备份文件不是有效的 JSON，无法导入', 3600);
+    return;
+  }
+  if (!data || data.app !== 'sillang-tavern' || !data.tavern || !Array.isArray(data.tavern.characters)) {
+    showToast('备份文件格式不正确，不是巳泷酒馆的备份', 3800);
+    return;
+  }
+  let when = '';
+  try { when = new Date(data.exportedAt || Date.now()).toLocaleString(); } catch (e) {}
+  if (!window.confirm(`导入备份${when ? `（${when}）` : ''}会覆盖当前设备上的全部角色、聊天记录、设置与背景图，模型文件保留不动。是否继续？`)) return;
+
+  const btn = document.getElementById('importBackupBtn');
+  const statusEl = document.getElementById('backupStatusText');
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = '正在导入…'; }
+    if (statusEl) statusEl.textContent = '正在写入备份数据…';
+    const characters = data.tavern.characters.map(c => normalizeCharacter(c));
+    const personas = Array.isArray(data.tavern.personas) ? data.tavern.personas.map(p => normalizePersona(p)) : [];
+    const chats = Array.isArray(data.tavern.chats) ? data.tavern.chats.filter(c => c && c.charId) : [];
+    const metaRaw = Array.isArray(data.tavern.meta) ? data.tavern.meta.filter(m => m && m.key) : [];
+    const sessions = Array.isArray(data.tavern.sessions) ? data.tavern.sessions.filter(s => s && s.id && s.charId) : [];
+    const meta = [];
+    for (const m of metaRaw) {
+      if (m.key === 'bgm' && m.value && typeof m.value.dataUrl === 'string') {
+        meta.push({ key: 'bgm', value: { name: m.value.name || '背景音乐', type: m.value.type || '', blob: dataUrlToBlob(m.value.dataUrl) } });
+      } else {
+        meta.push(m);
+      }
+    }
+
+    await tvClearStore('characters');
+    await tvClearStore('personas');
+    await tvClearStore('chats');
+    await tvClearStore('meta');
+    await tvClearStore('sessions');
+    for (const c of characters) { if (!(await tvPut('characters', c))) throw new Error('写入角色数据失败（可能存储空间不足）'); }
+    for (const p of personas) { if (!(await tvPut('personas', p))) throw new Error('写入人设数据失败（可能存储空间不足）'); }
+    for (const c of chats) { if (!(await tvPut('chats', c))) throw new Error('写入聊天记录失败（可能存储空间不足）'); }
+    for (const m of meta) { if (!(await tvPut('meta', m))) throw new Error('写入全局设置失败（可能存储空间不足）'); }
+    for (const sess of sessions) {
+      const rec = normalizeSessionRecord(sess);
+      if (!rec) continue;
+      if (!(await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(rec.messages) }))) throw new Error('写入历史会话失败（可能存储空间不足）');
+    }
+
+    const settings = { ...DEFAULT_SETTINGS, ...(data.settings && typeof data.settings === 'object' ? data.settings : {}) };
+    lsSet(KEYS.settings, JSON.stringify(settings));
+    if (data.theme === 'dark' || data.theme === 'light') lsSet(KEYS.theme, data.theme);
+    if (data.activeCharacterId) lsSet(KEYS.activeCharacter, String(data.activeCharacterId));
+    if (data.activePersonaId) lsSet(KEYS.activePersona, String(data.activePersonaId));
+    if (typeof data.activeSessions === 'string' && data.activeSessions) lsSet(KEYS.activeSessions, data.activeSessions);
+    else lsDel(KEYS.activeSessions);
+    if (typeof data.legacyMessages === 'string' && data.legacyMessages) lsSet(KEYS.legacyMessages, data.legacyMessages);
+    else lsDel(KEYS.legacyMessages);
+
+    state.settings = loadSettings();
+    state.importingBackup = true;
+    if (statusEl) statusEl.textContent = `导入完成：${characters.length} 个角色、${chats.length} 份聊天记录，正在刷新界面…`;
+    showToast(`导入完成：${characters.length} 个角色、${chats.length} 份聊天记录，正在刷新…`, 2600);
+    try { sessionStorage.setItem('sillang_import_done', '1'); } catch (e) {}
+    setTimeout(() => window.location.reload(), 700);
+  } catch (e) {
+    state.importingBackup = false;
+    if (btn) { btn.disabled = false; btn.textContent = '导入备份恢复'; }
+    if (statusEl) statusEl.textContent = `导入失败：${e && e.message ? e.message : e}`;
+    showToast(`导入失败：${e && e.message ? e.message : e}`, 4200);
+  }
+}
+
 /* ============================================================
  * IndexedDB：酒馆角色 / 人设 / 聊天 / 全局设置
  * ============================================================ */
@@ -577,13 +1112,14 @@ function openTavernDb() {
   if (!('indexedDB' in window)) return Promise.reject(new Error('当前浏览器不支持 IndexedDB'));
   if (!tavernDbPromise) {
     tavernDbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(TAVERN_DB, 1);
+      const req = indexedDB.open(TAVERN_DB, 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('characters')) db.createObjectStore('characters', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('personas')) db.createObjectStore('personas', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
         if (!db.objectStoreNames.contains('chats')) db.createObjectStore('chats', { keyPath: 'charId' });
+        if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error || new Error('IndexedDB 打开失败'));
@@ -643,6 +1179,17 @@ async function tvDelete(store, key) {
       tx.onerror = () => reject(tx.error);
     });
   } catch (e) {}
+}
+
+async function tvClearStore(store) {
+  const db = await openTavernDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('清空数据失败'));
+    tx.onabort = () => reject(tx.error || new Error('清空数据被中止'));
+  });
 }
 
 /* ============================================================
@@ -717,6 +1264,10 @@ function normalizeMessage(m) {
     error: m.error || undefined,
     image: typeof m.image === 'string' ? m.image : undefined,
     imageName: m.imageName ? String(m.imageName) : undefined,
+    fileName: m.fileName ? String(m.fileName) : undefined,
+    fileType: m.fileType ? String(m.fileType) : undefined,
+    fileSize: Number(m.fileSize) || undefined,
+    fileText: typeof m.fileText === 'string' ? m.fileText : undefined,
     swipes: swipes && swipes.length > 1 ? swipes : undefined,
     swipeIndex: swipes && swipes.length > 1 ? swipeIndex : undefined,
     isGreeting: m.isGreeting === true ? true : undefined,
@@ -765,6 +1316,10 @@ function trimMessagesForStorage(messages) {
       if (m.error) out.error = m.error;
       if (m.image) out.image = m.image;
       if (m.imageName) out.imageName = m.imageName;
+      if (m.fileName) out.fileName = m.fileName;
+      if (m.fileType) out.fileType = m.fileType;
+      if (m.fileSize) out.fileSize = m.fileSize;
+      if (m.fileText) out.fileText = m.fileText;
       if (m.swipes && m.swipes.length > 1) {
         out.swipes = m.swipes;
         out.swipeIndex = m.swipeIndex || 0;
@@ -780,8 +1335,9 @@ async function saveChatFor(charId, messages) {
 }
 
 function saveMessages() {
-  if (!state.activeCharacterId) return;
-  saveChatFor(state.activeCharacterId, state.messages).catch(() => {});
+  if (state.importingBackup) return;
+  if (!state.activeCharacterId || !state.activeSessionId) return;
+  saveActiveSession().catch(() => {});
 }
 
 function loadLegacyMessages() {
@@ -816,6 +1372,286 @@ async function loadChatFor(charId) {
   if (!initial.length && char) initial = makeGreetingMessages(char);
   state.messages = initial;
   if (initial.length) saveChatFor(charId, initial);
+}
+
+/* ============================================================
+ * 多会话 / 分支 / 历史记录
+ * ============================================================ */
+
+function getActiveSessionMap() {
+  const m = lsGetJson(KEYS.activeSessions, {});
+  return m && typeof m === 'object' ? m : {};
+}
+
+function setActiveSessionMap(charId, sessionId) {
+  if (!charId || !sessionId) return;
+  const m = getActiveSessionMap();
+  m[charId] = sessionId;
+  try { lsSet(KEYS.activeSessions, JSON.stringify(m)); } catch (e) {}
+}
+
+function normalizeSessionRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const charId = String(raw.charId || 'default');
+  const messages = (Array.isArray(raw.messages) ? raw.messages : []).map(normalizeMessage).filter(Boolean);
+  return {
+    id: String(raw.id || uid('sess')),
+    charId,
+    title: String(raw.title || ''),
+    messages,
+    createdAt: Number(raw.createdAt) || Date.now(),
+    updatedAt: Number(raw.updatedAt) || Date.now(),
+    branchOf: raw.branchOf ? String(raw.branchOf) : undefined,
+  };
+}
+
+function sessionDisplayTitle(rec) {
+  if (!rec) return '新对话';
+  const t = String(rec.title || '').trim();
+  if (t) return t;
+  const firstUser = (rec.messages || []).find(m => m && m.role === 'user' && ((m.content || '').trim() || m.image || m.fileName));
+  if (firstUser) return ((firstUser.content || '').replace(/\s+/g, ' ').trim() || firstUser.fileName || '文件消息').slice(0, 24);
+  const firstAny = (rec.messages || []).find(m => m && ((m.content || '').trim() || m.fileName));
+  if (firstAny) return (firstAny.content || firstAny.fileName || '新对话').replace(/\s+/g, ' ').trim().slice(0, 24);
+  return '新对话';
+}
+
+function fmtSessionTime(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (sameDay) return `今天 ${hm}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+
+async function saveActiveSession() {
+  const charId = state.activeCharacterId;
+  const sid = state.activeSessionId;
+  if (!charId || !sid) return;
+  let rec = state.sessions.find(s => s.id === sid);
+  const now = Date.now();
+  if (!rec) {
+    rec = { id: sid, charId, title: '', messages: [], createdAt: now, updatedAt: now };
+    state.sessions.push(rec);
+  }
+  rec.charId = charId;
+  rec.messages = state.messages.map(m => normalizeMessage(m)).filter(Boolean);
+  if (!String(rec.title || '').trim()) rec.title = sessionDisplayTitle({ messages: rec.messages });
+  rec.updatedAt = now;
+  await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(rec.messages) });
+  await saveChatFor(charId, state.messages);
+}
+
+async function loadSessionsForCharacter(charId) {
+  const all = await tvGetAll('sessions');
+  let list = all.filter(s => s && s.charId === charId).map(normalizeSessionRecord).filter(Boolean);
+  if (!list.length) {
+    const char = state.characters.find(c => c.id === charId) || activeCharacter();
+    const legacy = await tvGet('chats', charId);
+    const legacyMsgs = legacy && Array.isArray(legacy.messages) ? legacy.messages.map(normalizeMessage).filter(Boolean) : [];
+    const msgs = legacyMsgs.length ? legacyMsgs : makeGreetingMessages(char);
+    const now = Date.now();
+    const rec = {
+      id: uid('sess'), charId, title: sessionDisplayTitle({ messages: msgs }),
+      messages: msgs, createdAt: now, updatedAt: (legacy && legacy.updatedAt) || now,
+    };
+    list = [rec];
+    await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(msgs) });
+  }
+  list.sort((a, b) => b.updatedAt - a.updatedAt);
+  state.sessions = list;
+  const map = getActiveSessionMap();
+  let saved = map[charId];
+  if (!list.some(s => s.id === saved)) saved = list[0].id;
+  state.activeSessionId = saved;
+  setActiveSessionMap(charId, saved);
+  const active = list.find(s => s.id === saved) || list[0];
+  state.messages = (active.messages || []).map(normalizeMessage).filter(Boolean);
+}
+
+async function createNewSessionForActiveChar(opts = {}) {
+  const char = activeCharacter();
+  const now = Date.now();
+  const greeting = makeGreetingMessages(char);
+  const rec = {
+    id: uid('sess'), charId: char.id, title: String(opts.title || '').trim(),
+    messages: greeting, createdAt: now, updatedAt: now,
+  };
+  state.sessions.push(rec);
+  state.activeSessionId = rec.id;
+  setActiveSessionMap(char.id, rec.id);
+  state.messages = greeting;
+  await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(greeting) });
+  saveMessages();
+  renderAllChat();
+  updateComposerState();
+  return rec;
+}
+
+async function switchSession(sessionId, charId) {
+  if (!sessionId) return;
+  if (state.generating) { showToast('正在生成回答，请先停止生成'); return; }
+  if (charId && charId !== state.activeCharacterId) {
+    await saveActiveSession().catch(() => {});
+    if (!state.characters.some(c => c.id === charId)) return;
+    state.activeCharacterId = charId;
+    lsSet(KEYS.activeCharacter, charId);
+    await loadSessionsForCharacter(charId);
+    const rec = state.sessions.find(s => s.id === sessionId);
+    if (!rec) { closeModal('sessions'); renderAllChat(); updateComposerState(); return; }
+    state.activeSessionId = rec.id;
+    setActiveSessionMap(charId, rec.id);
+    state.messages = (rec.messages || []).map(normalizeMessage).filter(Boolean);
+    closeModal('sessions');
+    renderAllChat();
+    updateComposerState();
+    showToast(`已打开会话：${sessionDisplayTitle(rec)}`, 2600);
+    return;
+  }
+  const rec = state.sessions.find(s => s.id === sessionId);
+  if (!rec) return;
+  await saveActiveSession().catch(() => {});
+  state.activeSessionId = rec.id;
+  setActiveSessionMap(state.activeCharacterId, rec.id);
+  state.messages = (rec.messages || []).map(normalizeMessage).filter(Boolean);
+  closeModal('sessions');
+  renderAllChat();
+  updateComposerState();
+  showToast(`已打开会话：${sessionDisplayTitle(rec)}`, 2600);
+}
+
+async function collectAllSessionsWithLegacy() {
+  const stored = (await tvGetAll('sessions')).map(normalizeSessionRecord).filter(Boolean);
+  const map = new Map(stored.map(s => [s.id, s]));
+  for (const s of state.sessions) {
+    const copy = { ...s, messages: trimMessagesForStorage(s.messages) };
+    if (s.id === state.activeSessionId) copy.updatedAt = Date.now();
+    map.set(s.id, normalizeSessionRecord(copy));
+  }
+  for (const c of state.characters) {
+    if (Array.from(map.values()).some(s => s.charId === c.id)) continue;
+    const legacy = await tvGet('chats', c.id);
+    if (legacy && Array.isArray(legacy.messages) && legacy.messages.length) {
+      const msgs = legacy.messages.map(normalizeMessage).filter(Boolean);
+      const rec = {
+        id: uid('sess'), charId: c.id, title: sessionDisplayTitle({ messages: msgs }),
+        messages: msgs, createdAt: legacy.updatedAt || Date.now(), updatedAt: legacy.updatedAt || Date.now(),
+      };
+      await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(msgs) });
+      map.set(rec.id, rec);
+    }
+  }
+  const list = Array.from(map.values()).filter(Boolean);
+  list.sort((a, b) => b.updatedAt - a.updatedAt);
+  state.sessionsAll = list;
+  return list;
+}
+
+function renderSessionsList() {
+  const listEl = $('sessionsList');
+  const emptyEl = $('sessionsEmpty');
+  const countEl = $('sessionsCount');
+  const list = state.sessionsAll || [];
+  if (countEl) countEl.textContent = `${list.length} 个会话`;
+  if (!listEl) return;
+  if (!list.length) {
+    listEl.innerHTML = '';
+    if (emptyEl) emptyEl.hidden = false;
+    return;
+  }
+  if (emptyEl) emptyEl.hidden = true;
+  listEl.innerHTML = list.map(s => {
+    const char = state.characters.find(c => c.id === s.charId) || activeCharacter();
+    const msgs = s.messages || [];
+    const active = s.charId === state.activeCharacterId && s.id === state.activeSessionId;
+    const last = [...msgs].reverse().find(m => (m.content || '').trim() || m.fileName || m.image);
+    let preview = '还没有消息';
+    if (last) {
+      const txt = (last.content || '').replace(/\s+/g, ' ').trim();
+      preview = txt ? txt.slice(0, 96) : (last.fileName ? `[文件] ${last.fileName}` : '[图片]');
+    }
+    return `<div class="session-item${active ? ' is-active' : ''}" data-session-id="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">
+      <div class="session-avatar">${avatarInner(char, char.id === 'default' ? 'logo' : 'text')}</div>
+      <div class="session-info">
+        <div class="session-title">${escapeHtml(sessionDisplayTitle(s))}${active ? ' · 当前' : ''}</div>
+        <div class="session-meta"><span>${escapeHtml(char.name)}</span><span>${msgs.length} 条消息</span><span>${fmtSessionTime(s.updatedAt)}</span>${s.branchOf ? '<span>分支</span>' : ''}</div>
+        <div class="session-preview">${escapeHtml(preview)}</div>
+      </div>
+      <div class="session-actions">
+        <button class="btn btn--sm btn--primary" type="button" data-session-open="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">打开</button>
+        <button class="btn btn--sm" type="button" data-session-delete="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function openSessionsModal() {
+  await saveActiveSession().catch(() => {});
+  await collectAllSessionsWithLegacy();
+  renderSessionsList();
+  const modal = $('sessionsModal');
+  if (modal) modal.hidden = false;
+}
+
+async function refreshSessionsModal() {
+  await collectAllSessionsWithLegacy();
+  renderSessionsList();
+}
+
+async function deleteSessionById(sessionId, charId) {
+  const rec = (state.sessionsAll || []).find(s => s.id === sessionId)
+    || state.sessions.find(s => s.id === sessionId);
+  if (!rec) return;
+  if (!window.confirm(`删除会话「${sessionDisplayTitle(rec)}」及其中的聊天记录？`)) return;
+  const targetCharId = charId || rec.charId;
+  await tvDelete('sessions', sessionId);
+  if (targetCharId === state.activeCharacterId) {
+    state.sessions = state.sessions.filter(s => s.id !== sessionId);
+    if (state.activeSessionId === sessionId) {
+      if (!state.sessions.length) {
+        await createNewSessionForActiveChar();
+      } else {
+        const next = [...state.sessions].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        state.activeSessionId = next.id;
+        setActiveSessionMap(targetCharId, next.id);
+        state.messages = (next.messages || []).map(normalizeMessage).filter(Boolean);
+        saveMessages();
+      }
+    }
+    renderAllChat();
+    updateComposerState();
+  }
+  await refreshSessionsModal();
+  showToast('会话已删除', 2200);
+}
+
+async function branchChatFrom(index) {
+  if (state.generating) { showToast('正在生成回答，请先停止生成'); return; }
+  const msg = state.messages[index];
+  if (!msg) return;
+  await saveActiveSession().catch(() => {});
+  const copy = state.messages.slice(0, index + 1).map(m => ({
+    ...normalizeMessage(m),
+    ...(m.swipes && m.swipes.length > 1 ? { swipes: [...m.swipes], swipeIndex: m.swipeIndex || 0 } : {}),
+  })).filter(Boolean);
+  try { stopSpeaking(); } catch (e) {}
+  const now = Date.now();
+  const baseTitle = sessionDisplayTitle({ messages: state.messages }).slice(0, 14);
+  const rec = {
+    id: uid('sess'), charId: state.activeCharacterId, title: `分支 · ${baseTitle}`,
+    messages: copy, createdAt: now, updatedAt: now, branchOf: state.activeSessionId,
+  };
+  state.sessions.push(rec);
+  state.activeSessionId = rec.id;
+  setActiveSessionMap(state.activeCharacterId, rec.id);
+  state.messages = copy.map(normalizeMessage).filter(Boolean);
+  await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(copy) });
+  saveMessages();
+  renderAllChat();
+  updateComposerState();
+  updateHeaderUI();
+  showToast(`已创建分支会话（${copy.length} 条消息），在「会话」里可随时切回原对话`, 3400);
 }
 
 /* ============================================================
@@ -1032,6 +1868,20 @@ function renderEmptyState() {
   els.emptyLibraryBtn.dataset.persona = persona.id;
 }
 
+function messageActionButtons(msg, index) {
+  const hasText = !!String(msg.content || '').trim();
+  const speaking = state.speakingIndex === index;
+  return `${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
+    <button class="copy-btn" type="button" data-copy-index="${index}">复制</button>
+    <button class="copy-btn" type="button" data-branch-index="${index}">分支</button>`;
+}
+
+function messageFileBadge(msg) {
+  if (!msg.fileName) return '';
+  const size = msg.fileSize ? ` · ${fmtSize(msg.fileSize)}` : '';
+  return `<div class="msg-file-badge">文件：${escapeHtml(msg.fileName)}${size}</div>`;
+}
+
 function messageRow(msg, index) {
   if (msg.role === 'user') {
     const persona = activePersona();
@@ -1039,9 +1889,12 @@ function messageRow(msg, index) {
     const imageHtml = hasImg
       ? `<div class="msg-images"><img src="${escapeAttr(msg.image)}" alt="${escapeAttr(msg.imageName || '用户发送的图片')}"></div>`
       : '';
+    const fileHtml = messageFileBadge(msg);
     const textHtml = msg.content ? `<div class="msg-text">${escapeHtml(msg.content)}</div>` : '';
     return `<div class="msg msg--user" data-index="${index}">
-      <div class="msg-bubble${hasImg ? ' has-image' : ''}">${imageHtml}${textHtml}</div>
+      <div class="msg-bubble${hasImg ? ' has-image' : ''}">${imageHtml}${fileHtml}${textHtml}
+        <div class="msg-footer">${messageActionButtons(msg, index)}</div>
+      </div>
       <div class="msg-avatar${persona.avatar ? ' has-img' : ''}">${avatarInner(persona, 'text')}</div>
     </div>`;
   }
@@ -1065,7 +1918,7 @@ function messageRow(msg, index) {
       <div class="msg-content">${renderMarkdown(msg.content)}</div>
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">
-        <button class="copy-btn" type="button" data-copy-index="${index}">复制</button>
+        ${messageActionButtons(msg, index)}
       </div>
     </div>
   </div>`;
@@ -1525,15 +2378,20 @@ function handleUploadedFiles(fileList) {
     source: 'upload',
   }));
   const groups = collectModelGroups(items);
+  for (const g of groups) g.skipFastCache = true;
   addDiscovered(groups);
   els.modelFilter.value = '';
   renderModelList();
   const hasMmproj = groups.some(g => g.mmprojFile);
-  updateScanNote(`已读取 ${groups.length} 个模型（${ggufs.length} 个 GGUF 文件）${hasMmproj ? '，已自动为模型搭配视觉编码器 mmproj（支持图片输入）' : ''}，点击「加载」即可开始聊天。`);
+  updateScanNote(`已读取 ${groups.length} 个模型（${ggufs.length} 个 GGUF 文件）${hasMmproj ? '，已自动为模型搭配视觉编码器 mmproj（支持图片输入）' : ''}，点击「加载」即可开始聊天；模型会保存到本地，刷新或重启后仍可直接加载。`);
   if (!groups.length) {
     showToast('只发现 mmproj 视觉编码器文件；请同时选择主模型，或使用推荐下载');
     return;
   }
+  persistUploadedGroups(groups).catch(err => {
+    console.warn('持久化上传模型失败', err);
+    showToast('模型已读取，但保存到本地失败，刷新后需要重新上传', 4000);
+  });
   if (groups.length === 1 && groups[0].complete) {
     loadModelGroup(groups[0]);
   } else if (groups.some(g => !g.complete)) {
@@ -1666,8 +2524,234 @@ function updateHeaderUI() {
 
 const LOCAL_UPLOAD_CACHE_ORIGIN = 'https://sillang.local/upload/';
 
+function canUseOpfs() {
+  return !!(navigator.storage && typeof navigator.storage.getDirectory === 'function');
+}
+
+async function getOpfsDir(name, create = true) {
+  if (!canUseOpfs()) throw new Error('当前浏览器不支持本地文件存储');
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle(name, { create });
+}
+
+function safeOpfsName(name) {
+  return String(name || 'file.bin').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140) || 'file.bin';
+}
+
+function baseFileName(pathOrUrl) {
+  try {
+    const s = String(pathOrUrl || '');
+    if (/^https?:\/\//i.test(s)) {
+      const u = new URL(s);
+      const parts = u.pathname.split('/').filter(Boolean);
+      return decodeURIComponent(parts[parts.length - 1] || 'model.gguf');
+    }
+    return decodeURIComponent(s.split('?')[0].split('/').filter(Boolean).pop() || 'model.gguf');
+  } catch (e) {
+    return String(pathOrUrl || 'model.gguf').split('/').pop().split('?')[0] || 'model.gguf';
+  }
+}
+
+async function ensurePersistentStorage() {
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      let already = false;
+      if (typeof navigator.storage.persisted === 'function') already = await navigator.storage.persisted();
+      if (!already) await navigator.storage.persist();
+    }
+  } catch (e) {}
+}
+
+async function clearOpfsDir(name) {
+  if (!canUseOpfs()) return;
+  try {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry(name, { recursive: true });
+  } catch (e) {}
+}
+
+function loadUploadedManifest() {
+  const arr = lsGetJson(KEYS.uploadedModels, []);
+  state.uploadedManifest = Array.isArray(arr)
+    ? arr.filter(r => r && r.id && Array.isArray(r.files) && r.files.length)
+    : [];
+}
+
+function saveUploadedManifest() {
+  try { lsSet(KEYS.uploadedModels, JSON.stringify(state.uploadedManifest)); } catch (e) {}
+}
+
+async function copyFileToOpfs(dir, file, opfsName) {
+  try { await dir.removeEntry(opfsName); } catch (e) {}
+  const handle = await dir.getFileHandle(opfsName, { create: true });
+  let writable = null;
+  try {
+    writable = await handle.createWritable();
+    if (typeof file.stream === 'function') {
+      const reader = file.stream().getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await writable.write(value);
+      }
+    } else {
+      await writable.write(file);
+    }
+    await writable.close();
+    writable = null;
+    const stored = await handle.getFile();
+    if (!stored.size || stored.size !== file.size) throw new Error('保存后的文件不完整');
+    return stored;
+  } catch (e) {
+    try { if (writable) await writable.abort(); } catch (_) {}
+    try { await dir.removeEntry(opfsName); } catch (_) {}
+    throw e;
+  }
+}
+
+async function persistUploadedGroups(groups) {
+  const list = (groups || []).filter(g => g && g.files && g.files.length && !(g.split && !g.complete));
+  if (!list.length) return 0;
+  let dir;
+  try {
+    dir = await getOpfsDir(OPFS_UPLOAD_DIR, true);
+  } catch (e) {
+    showToast('当前浏览器不支持本地持久化，刷新后需要重新上传模型', 4200);
+    return 0;
+  }
+  const existingFingerprints = new Set(state.uploadedManifest.map(r => r.fingerprint).filter(Boolean));
+  let persistedCount = 0;
+  for (const g of list) {
+    const fingerprint = [
+      ...g.files.map(f => `${f.file.name}:${f.file.size}:${f.file.lastModified || 0}`),
+      ...(g.mmprojFile && g.mmprojFile.file ? [`${g.mmprojFile.file.name}:${g.mmprojFile.file.size}:${g.mmprojFile.file.lastModified || 0}`] : []),
+    ].join('|');
+    if (existingFingerprints.has(fingerprint)) continue;
+    const recId = uid('up');
+    const files = [];
+    let ok = true;
+    const ordered = [...g.files].sort((a, b) => a.index - b.index);
+    for (let i = 0; i < ordered.length; i++) {
+      const f = ordered[i].file;
+      const opfsName = `${safeOpfsName(recId)}__m${i}__${safeOpfsName(f.name).slice(-70)}`;
+      try {
+        const stored = await copyFileToOpfs(dir, f, opfsName);
+        files.push({ role: 'model', opfsName, origName: f.name, index: ordered[i].index, size: stored.size });
+      } catch (e) {
+        console.warn('保存上传模型分片失败', e);
+        ok = false;
+        break;
+      }
+    }
+    if (ok && g.mmprojFile && g.mmprojFile.file) {
+      const f = g.mmprojFile.file;
+      const opfsName = `${safeOpfsName(recId)}__mmproj__${safeOpfsName(f.name).slice(-70)}`;
+      try {
+        const stored = await copyFileToOpfs(dir, f, opfsName);
+        files.push({ role: 'mmproj', opfsName, origName: f.name, size: stored.size });
+      } catch (e) {
+        console.warn('保存上传模型视觉编码器失败', e);
+        ok = false;
+      }
+    }
+    if (!ok) {
+      for (const rf of files) {
+        try { await dir.removeEntry(rf.opfsName); } catch (e) {}
+      }
+      showToast(`模型「${shortName(g.name, 18)}」保存到本地失败，刷新后需要重新上传`, 4200);
+      continue;
+    }
+    const modelCount = files.filter(x => x.role === 'model').length;
+    const rec = {
+      id: recId,
+      name: g.name,
+      path: g.path || g.name,
+      createdAt: Date.now(),
+      size: files.reduce((sum, f) => sum + (Number(f.size) || 0), 0),
+      complete: true,
+      split: modelCount > 1,
+      totalShards: modelCount,
+      fingerprint,
+      files,
+    };
+    state.uploadedManifest.push(rec);
+    existingFingerprints.add(fingerprint);
+    saveUploadedManifest();
+    persistedCount++;
+  }
+  if (persistedCount > 0) {
+    showToast(`已把 ${persistedCount} 个模型保存到本地，刷新或重新打开后仍可直接加载`, 3400);
+  }
+  return persistedCount;
+}
+
+async function restorePersistedUploads() {
+  loadUploadedManifest();
+  if (!state.uploadedManifest.length) return 0;
+  let dir;
+  try {
+    dir = await getOpfsDir(OPFS_UPLOAD_DIR, false);
+  } catch (e) {
+    state.uploadedManifest = [];
+    saveUploadedManifest();
+    return 0;
+  }
+  let restored = 0;
+  const kept = [];
+  for (const rec of state.uploadedManifest) {
+    try {
+      const modelEntries = [...rec.files].filter(f => f.role !== 'mmproj').sort((a, b) => (a.index || 0) - (b.index || 0));
+      const modelFiles = [];
+      let mmprojFile = null;
+      let total = 0;
+      for (const f of modelEntries) {
+        const fh = await dir.getFileHandle(f.opfsName);
+        const file = await fh.getFile();
+        if (!file.size) throw new Error('empty');
+        modelFiles.push({ file, index: f.index ?? modelFiles.length });
+        total += file.size;
+      }
+      const mmEntry = rec.files.find(f => f.role === 'mmproj');
+      if (mmEntry) {
+        const fh = await dir.getFileHandle(mmEntry.opfsName);
+        const file = await fh.getFile();
+        if (!file.size) throw new Error('empty');
+        mmprojFile = { file, path: mmEntry.origName || mmEntry.opfsName };
+        total += file.size;
+      }
+      if (!modelFiles.length) throw new Error('empty');
+      const group = {
+        id: `uploaded:${rec.id}`,
+        name: rec.name,
+        path: rec.path || rec.name,
+        files: modelFiles,
+        mmprojFile,
+        handles: [],
+        totalShards: rec.totalShards || modelFiles.length,
+        complete: true,
+        size: total,
+        source: 'upload-persisted',
+        split: modelFiles.length > 1,
+        skipFastCache: true,
+        persisted: true,
+        uploadId: rec.id,
+      };
+      state.discovered.set(group.id, group);
+      kept.push(rec);
+      restored++;
+    } catch (e) {
+      console.warn('恢复上传模型失败', rec && rec.name, e);
+    }
+  }
+  if (kept.length !== state.uploadedManifest.length) {
+    state.uploadedManifest = kept;
+    saveUploadedManifest();
+  }
+  return restored;
+}
+
 function canUseLocalFastCache(group) {
-  return !!(group && !group.split && group.files && group.files.length === 1 &&
+  return !!(group && !group.skipFastCache && !group.split && group.files && group.files.length === 1 &&
     group.files[0].file && typeof group.files[0].file.slice === 'function' &&
     navigator.storage && typeof navigator.storage.getDirectory === 'function');
 }
@@ -1915,7 +2999,7 @@ async function loadModelGroup(group) {
       size: group.size,
       info,
       multimodal: supportsImage,
-      recommendId: '',
+      recommendId: group.recommendId || '',
     };
     await finishLoadProgress(280);
     hideLoadProgress();
@@ -1944,6 +3028,7 @@ async function loadModelGroup(group) {
     showToast(msg, 3800);
     updateHeaderUI();
   }
+  renderRecommended();
   renderAllChat();
 }
 
@@ -1954,6 +3039,331 @@ function loadCachedRecommended() {
 
 function saveCachedRecommended() {
   lsSet(KEYS.cachedRecommended, JSON.stringify(Array.from(new Set(state.cachedRecommended))));
+}
+
+function loadDownloadedManifest() {
+  const arr = lsGetJson(KEYS.downloadedModels, []);
+  state.downloaded = {};
+  if (Array.isArray(arr)) {
+    for (const rec of arr) {
+      if (rec && rec.id && Array.isArray(rec.files) && rec.files.length) state.downloaded[rec.id] = rec;
+    }
+  }
+}
+
+function saveDownloadedManifest() {
+  try { lsSet(KEYS.downloadedModels, JSON.stringify(Object.values(state.downloaded))); } catch (e) {}
+}
+
+function findDownloadedByRepo(repo) {
+  if (!repo) return null;
+  return Object.values(state.downloaded).find(rec => rec && rec.repo === repo) || null;
+}
+
+function findActiveDownloadByRepo(repo) {
+  if (!repo) return null;
+  for (const entry of state.downloads.values()) {
+    if (entry && entry.repo === repo) return entry;
+  }
+  return null;
+}
+
+function itemDownloadFiles(item) {
+  if (Array.isArray(item.downloadFiles) && item.downloadFiles.length) return item.downloadFiles;
+  const files = [];
+  if (item.url) files.push({ role: 'model', name: baseFileName(item.url), url: item.url });
+  if (item.mmprojUrl) files.push({ role: 'mmproj', name: baseFileName(item.mmprojUrl), url: item.mmprojUrl });
+  return files;
+}
+
+function downloadSourceUrls(url, preferMirror = false) {
+  const u = String(url || '');
+  let intl = u;
+  let mirror = u;
+  if (u.includes('hf-mirror.com')) {
+    intl = u.replace('https://hf-mirror.com', 'https://huggingface.co');
+    mirror = u;
+  } else if (u.includes('huggingface.co')) {
+    intl = u;
+    mirror = u.replace('https://huggingface.co', 'https://hf-mirror.com');
+  } else {
+    return [u];
+  }
+  return preferMirror ? [mirror, intl] : [intl, mirror];
+}
+
+function makeBackgroundOpfsName(id, index, name) {
+  return `${safeOpfsName(id).slice(0, 78)}__${index}__${safeOpfsName(name).slice(-70)}`;
+}
+
+function downloadStatusText(entry) {
+  const pct = Math.floor(entry.pct || 0);
+  const src = entry.sourceLabel ? ` · ${entry.sourceLabel}` : '';
+  if (!entry.total) return `后台下载 ${fmtSize(entry.loaded || 0)}${src}`;
+  return `后台下载 ${pct}% · ${fmtSize(entry.loaded || 0)} / ${fmtSize(entry.total)}${src}`;
+}
+
+function updateDownloadCardProgress(entry) {
+  if (!entry) return;
+  const total = Number(entry.total) || 0;
+  const pct = total > 0 ? Math.max(0, Math.min(100, (Number(entry.loaded) || 0) / total * 100)) : 0;
+  entry.pct = pct;
+  document.querySelectorAll('[data-download-progress]').forEach(el => {
+    if (el.getAttribute('data-download-progress') === entry.id) el.style.width = `${pct}%`;
+  });
+  document.querySelectorAll('[data-rec-status]').forEach(el => {
+    if (el.getAttribute('data-rec-status') === entry.id) el.textContent = downloadStatusText(entry);
+  });
+}
+
+function explainDownloadError(err) {
+  const msg = err && err.message ? String(err.message) : String(err || '');
+  if (/Abort/i.test(msg)) return '已取消下载';
+  if (/quota|storage is full|quotaexceeded/i.test(msg)) return '本地存储空间不足，请清理浏览器空间后重试';
+  if (!msg || /failed to fetch|networkerror|network error|load failed/i.test(msg)) {
+    return '国际源 huggingface.co 和国内镜像 hf-mirror.com 都下载失败，请检查网络或开启 VPN/加速器后重试';
+  }
+  return `下载失败：${msg}`;
+}
+
+async function downloadFileToOpfs(dir, url, opfsName, opts = {}) {
+  try { await dir.removeEntry(opfsName); } catch (e) {}
+  const handle = await dir.getFileHandle(opfsName, { create: true });
+  let writable = null;
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      signal: opts.signal,
+      headers: { Accept: '*/*' },
+    });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const contentLength = Number(res.headers.get('content-length')) || 0;
+    if (opts.onStart) opts.onStart(contentLength);
+    writable = await handle.createWritable();
+    const reader = res.body.getReader();
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (opts.signal && opts.signal.aborted) {
+        try { await reader.cancel(); } catch (e) {}
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      await writable.write(value);
+      loaded += value.byteLength;
+      if (opts.onBytes) opts.onBytes(loaded, contentLength);
+    }
+    await writable.close();
+    writable = null;
+    const stored = await handle.getFile();
+    if (!stored.size) throw new Error('下载文件为空');
+    return stored;
+  } catch (err) {
+    try { if (writable) await writable.abort(); } catch (e) {}
+    try { await dir.removeEntry(opfsName); } catch (e) {}
+    throw err;
+  }
+}
+
+async function runBackgroundDownload(entry, ctrl) {
+  const item = entry.item;
+  const preferMirror = !!(item.apiViaMirror || (state.hfApiHost && state.hfApiHost.includes('hf-mirror.com')));
+  let dir;
+  try {
+    dir = await getOpfsDir(OPFS_DOWNLOAD_DIR, true);
+  } catch (e) {
+    throw new Error('当前浏览器不支持本地文件存储');
+  }
+  const storedFiles = [];
+  let loadedBefore = 0;
+  let usedMirror = false;
+  try {
+    for (let idx = 0; idx < entry.files.length; idx++) {
+      if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      const f = entry.files[idx];
+      const opfsName = makeBackgroundOpfsName(entry.id, idx, f.name);
+      const urls = downloadSourceUrls(f.url, preferMirror);
+      let stored = null;
+      let lastErr = null;
+      for (let si = 0; si < urls.length; si++) {
+        if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        const srcUrl = urls[si];
+        const isMirror = srcUrl.includes('hf-mirror.com');
+        entry.sourceLabel = isMirror ? '国内镜像' : '国际源';
+        entry.loaded = loadedBefore;
+        updateDownloadCardProgress(entry);
+        try {
+          stored = await downloadFileToOpfs(dir, srcUrl, opfsName, {
+            signal: ctrl.signal,
+            onStart: (contentLength) => {
+              if (!entry.total && contentLength > 0) entry.total = loadedBefore + contentLength;
+              updateDownloadCardProgress(entry);
+            },
+            onBytes: (loaded) => {
+              entry.loaded = loadedBefore + loaded;
+              updateDownloadCardProgress(entry);
+            },
+          });
+          usedMirror = isMirror;
+          break;
+        } catch (err) {
+          if (ctrl.signal.aborted || (err && err.name === 'AbortError')) throw new DOMException('Aborted', 'AbortError');
+          console.warn(`后台下载源失败（${isMirror ? '国内镜像' : '国际源'}）：${srcUrl}`, err);
+          lastErr = err;
+          entry.loaded = loadedBefore;
+          updateDownloadCardProgress(entry);
+        }
+      }
+      if (!stored) throw lastErr || new Error('所有下载源均失败');
+      storedFiles.push({ role: f.role, name: f.name, opfsName, size: stored.size });
+      loadedBefore += stored.size;
+      entry.loaded = loadedBefore;
+      if (!entry.total) entry.total = loadedBefore;
+      updateDownloadCardProgress(entry);
+    }
+    const record = {
+      id: entry.id,
+      name: entry.name,
+      repo: entry.repo || item.repo || '',
+      sizeBytes: loadedBefore,
+      files: storedFiles,
+      source: usedMirror ? 'mirror' : 'huggingface',
+      createdAt: Date.now(),
+      recommendId: entry.id,
+      mmprojUrl: item.mmprojUrl || '',
+    };
+    state.downloaded[entry.id] = record;
+    saveDownloadedManifest();
+    delete state.downloadErrors[entry.id];
+    state.downloads.delete(entry.id);
+    state.downloadAborts.delete(entry.id);
+    renderRecommended();
+    showToast(`后台下载完成：${shortName(entry.name, 22)}，点击「加载」即可使用，不影响当前模型`, 4200);
+  } catch (err) {
+    const aborted = ctrl.signal.aborted || (err && err.name === 'AbortError');
+    for (let i = 0; i < entry.files.length; i++) {
+      try { await dir.removeEntry(makeBackgroundOpfsName(entry.id, i, entry.files[i].name)); } catch (e) {}
+    }
+    state.downloads.delete(entry.id);
+    state.downloadAborts.delete(entry.id);
+    if (aborted) {
+      showToast('已取消后台下载', 2400);
+    } else {
+      const msg = explainDownloadError(err);
+      state.downloadErrors[entry.id] = msg;
+      showToast(`后台下载失败：${msg}`, 4600);
+    }
+    renderRecommended();
+  }
+}
+
+function startBackgroundDownload(item) {
+  if (!item) return;
+  const existing = state.downloads.get(item.id);
+  if (existing && existing.status === 'downloading') {
+    showToast('这个模型正在后台下载中');
+    return;
+  }
+  const files = itemDownloadFiles(item);
+  if (!files.length) {
+    showToast('这个模型没有可下载的文件');
+    return;
+  }
+  delete state.downloadErrors[item.id];
+  const entry = {
+    id: item.id,
+    item,
+    repo: item.repo || '',
+    name: item.name,
+    files,
+    status: 'downloading',
+    loaded: 0,
+    total: Number(item.sizeBytes) || 0,
+    pct: 0,
+    sourceLabel: '',
+    error: '',
+  };
+  state.downloads.set(item.id, entry);
+  const ctrl = new AbortController();
+  state.downloadAborts.set(item.id, ctrl);
+  renderRecommended();
+  showToast(`已开始后台下载：${shortName(item.name, 22)}，可继续用当前模型聊天`, 3200);
+  runBackgroundDownload(entry, ctrl).catch(err => {
+    console.error('后台下载异常', err);
+    if (state.downloads.get(item.id) === entry) state.downloads.delete(item.id);
+    state.downloadAborts.delete(item.id);
+    const msg = explainDownloadError(err);
+    state.downloadErrors[item.id] = msg;
+    showToast(`后台下载失败：${msg}`, 4200);
+    renderRecommended();
+  });
+}
+
+function cancelBackgroundDownload(id) {
+  const ctrl = state.downloadAborts.get(id);
+  if (ctrl) {
+    try { ctrl.abort(); } catch (e) {}
+  }
+}
+
+async function loadDownloadedRecord(record) {
+  if (!record) return;
+  if (state.loading || state.generating) {
+    showToast('正在加载模型或生成回复，请稍候再切换模型', 3000);
+    return;
+  }
+  let dir;
+  try {
+    dir = await getOpfsDir(OPFS_DOWNLOAD_DIR, false);
+  } catch (e) {
+    delete state.downloaded[record.id];
+    saveDownloadedManifest();
+    renderRecommended();
+    showToast('下载的模型文件已被清理，请重新下载', 3200);
+    return;
+  }
+  try {
+    const modelFiles = [];
+    let mmprojFile = null;
+    let total = 0;
+    const ordered = [...record.files].sort((a, b) => (a.role === 'mmproj' ? 1 : 0) - (b.role === 'mmproj' ? 1 : 0));
+    for (const f of ordered) {
+      let fh;
+      try { fh = await dir.getFileHandle(f.opfsName); } catch (e) { throw new Error('下载的模型文件已丢失，请重新下载'); }
+      const file = await fh.getFile();
+      if (!file.size) throw new Error('下载的模型文件为空，请重新下载');
+      total += file.size;
+      if (f.role === 'mmproj') mmprojFile = { file, path: f.name || f.opfsName };
+      else modelFiles.push({ file, index: modelFiles.length });
+    }
+    if (!modelFiles.length) throw new Error('没有可加载的模型文件，请重新下载');
+    const group = {
+      id: `downloaded:${record.id}`,
+      name: record.name,
+      path: record.repo || record.name,
+      files: modelFiles,
+      mmprojFile,
+      complete: true,
+      size: total || record.sizeBytes,
+      source: 'downloaded',
+      split: modelFiles.length > 1,
+      totalShards: modelFiles.length,
+      skipFastCache: true,
+      persisted: true,
+      recommendId: record.recommendId || record.id,
+    };
+    await loadModelGroup(group);
+  } catch (e) {
+    const msg = e && e.message ? e.message : '读取已下载模型失败';
+    showToast(`加载失败：${msg}`, 4000);
+    if (/丢失|为空|清理|重新下载/.test(msg)) {
+      delete state.downloaded[record.id];
+      saveDownloadedManifest();
+      renderRecommended();
+    }
+  }
 }
 
 function fmtHfCount(n) {
@@ -1995,14 +3405,28 @@ function filteredRecommendedModels() {
 
 function recommendedCardHtml(item, busy) {
   const loaded = state.loaded && state.loaded.recommendId === item.id;
-  const loadingThis = state.recommendLoadingId === item.id;
-  const pct = state.recommendProgress[item.id];
-  const cached = state.cachedRecommended.includes(item.id);
-  const pctText = pct == null ? '准备中…' : `${Math.max(0, Math.min(100, Math.floor(pct)))}%`;
-  const statusText = loadingThis
-    ? (pct == null ? '准备下载…' : `${pctText}`)
-    : loaded ? '已加载' : cached ? '已缓存，可直接加载' : '';
-  return `<div class="rec-item${loadingThis ? ' is-loading' : ''}" data-rec-id="${escapeAttr(item.id)}">
+  const record = state.downloaded[item.id] || null;
+  const dl = state.downloads.get(item.id) || null;
+  const downloading = !!(dl && dl.status === 'downloading');
+  const dlErr = state.downloadErrors[item.id] || '';
+  const pct = downloading ? Math.max(0, Math.min(100, Number(dl.pct) || 0)) : 0;
+
+  let statusText = '';
+  if (downloading) statusText = downloadStatusText(dl);
+  else if (loaded) statusText = '已加载';
+  else if (record) statusText = '已下载，点击加载';
+  else if (dlErr) statusText = '下载失败，点击重试';
+
+  let actionHtml = '';
+  if (downloading) {
+    actionHtml = `<button class="btn btn--sm" type="button" data-download-cancel="${escapeAttr(item.id)}">取消下载</button>`;
+  } else if (record) {
+    actionHtml = `<button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-rec-load="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${loaded ? '重新加载' : '加载模型'}</button>`;
+  } else {
+    actionHtml = `<button class="btn btn--sm btn--primary" type="button" data-rec-download="${escapeAttr(item.id)}">后台下载</button>`;
+  }
+
+  return `<div class="rec-item${downloading ? ' is-loading' : ''}" data-rec-id="${escapeAttr(item.id)}">
     <div class="rec-icon">${escapeHtml(item.icon)}</div>
     <div class="rec-info">
       <span class="rec-name" title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</span>
@@ -2013,13 +3437,11 @@ function recommendedCardHtml(item, busy) {
         <span class="rec-badge">${escapeHtml(item.sizeLabel)}</span>
       </div>
       <span class="rec-desc">${escapeHtml(item.desc)}</span>
-      ${loadingThis ? `<div class="rec-progress"><i id="recProg-${escapeAttr(item.id)}" style="width:${pct == null ? 0 : Math.max(0, Math.min(100, pct))}%"></i></div>` : ''}
+      ${downloading ? `<div class="rec-progress"><i data-download-progress="${escapeAttr(item.id)}" style="width:${pct}%"></i></div>` : ''}
     </div>
     <div class="rec-actions">
-      <button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-rec-load="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>
-        ${loadingThis ? '加载中…' : loaded ? '重新加载' : cached ? '加载' : '下载并加载'}
-      </button>
-      ${statusText ? `<span class="rec-status" data-rec-status="${escapeAttr(item.id)}">${escapeHtml(statusText)}</span>` : ''}
+      ${actionHtml}
+      ${statusText ? `<span class="rec-status" data-rec-status="${escapeAttr(item.id)}"${dlErr && !downloading ? ` title="${escapeAttr(dlErr)}"` : ''}>${escapeHtml(statusText)}</span>` : ''}
     </div>
   </div>`;
 }
@@ -2027,9 +3449,28 @@ function recommendedCardHtml(item, busy) {
 function onlineCardHtml(repo, busy) {
   const resolving = state.hfResolvingId === repo.repoId;
   const err = state.hfResolveError[repo.repoId] || '';
-  const disabled = busy || !!state.hfResolvingId;
+  const record = findDownloadedByRepo(repo.repoId);
+  const dl = findActiveDownloadByRepo(repo.repoId);
+  const downloading = !!(dl && dl.status === 'downloading');
+  const loaded = !!(record && state.loaded && state.loaded.recommendId === record.id);
+  const disabled = busy || !!state.hfResolvingId || downloading;
   const owner = repo.repoId.includes('/') ? repo.repoId.split('/')[0] : 'Hugging Face';
-  return `<div class="rec-item${resolving ? ' is-loading' : ''}" data-hf-repo="${escapeAttr(repo.repoId)}">
+  const pct = downloading ? Math.max(0, Math.min(100, Number(dl.pct) || 0)) : 0;
+
+  let actionHtml;
+  let statusText = '';
+  if (downloading) {
+    actionHtml = `<button class="btn btn--sm" type="button" data-download-cancel="${escapeAttr(dl.id)}">取消下载</button>`;
+    statusText = downloadStatusText(dl);
+  } else if (record) {
+    actionHtml = `<button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${busy ? 'disabled' : ''}>${loaded ? '重新加载' : '加载已下载'}</button>`;
+    statusText = loaded ? '已加载' : '已下载，点击加载';
+  } else {
+    actionHtml = `<button class="btn btn--sm btn--primary" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${disabled ? 'disabled' : ''}>${resolving ? '解析中…' : '解析并后台下载'}</button>`;
+    if (resolving) statusText = '正在解析仓库文件…';
+  }
+
+  return `<div class="rec-item${(resolving || downloading) ? ' is-loading' : ''}" data-hf-repo="${escapeAttr(repo.repoId)}">
     <div class="rec-icon">HF</div>
     <div class="rec-info">
       <span class="rec-name" title="${escapeAttr(repo.repoId)}">${escapeHtml(repo.name)}</span>
@@ -2041,10 +3482,11 @@ function onlineCardHtml(repo, busy) {
       </div>
       <span class="rec-desc">${escapeHtml(repo.hint)}</span>
       ${err ? `<span class="rec-error">${escapeHtml(err)}</span>` : ''}
+      ${downloading ? `<div class="rec-progress"><i data-download-progress="${escapeAttr(dl.id)}" style="width:${pct}%"></i></div>` : ''}
     </div>
     <div class="rec-actions">
-      <button class="btn btn--sm btn--primary" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${disabled ? 'disabled' : ''}>${resolving ? '解析中…' : '解析并加载'}</button>
-      ${resolving ? '<span class="rec-status">正在查找 Q4 权重…</span>' : ''}
+      ${actionHtml}
+      ${statusText ? `<span class="rec-status" data-rec-status="${escapeAttr(downloading ? dl.id : (record ? record.id : repo.repoId))}">${escapeHtml(statusText)}</span>` : ''}
     </div>
   </div>`;
 }
@@ -2308,6 +3750,18 @@ async function resolveHfRepoItem(repoId) {
   const repoName = String(repoId).split('/').slice(-1)[0].replace(/[-_]+/g, ' ').trim();
   const splitCount = chosen.files.length;
   const id = `hf-${String(repoId).replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}-${splitCount > 1 ? `split${splitCount}-` : ''}${quant.toLowerCase()}`;
+  const downloadFiles = chosen.files.map(f => ({
+    role: 'model',
+    name: baseFileName(f.path),
+    url: hfFileUrl(repoId, f.path),
+  }));
+  if (mmproj) {
+    downloadFiles.push({
+      role: 'mmproj',
+      name: baseFileName(mmproj.path),
+      url: hfFileUrl(repoId, mmproj.path),
+    });
+  }
   return {
     id,
     name: `${repoName} · ${quant}${splitCount > 1 ? ` · ${splitCount} 分片` : ''}`,
@@ -2321,6 +3775,7 @@ async function resolveHfRepoItem(repoId) {
     repo: repoId,
     url: hfFileUrl(repoId, mainFile.path),
     mmprojUrl: mmproj ? hfFileUrl(repoId, mmproj.path) : undefined,
+    downloadFiles,
     cats: ['hf'],
     source: 'hf',
     apiViaMirror: !!host && host.includes('hf-mirror.com'),
@@ -2328,7 +3783,17 @@ async function resolveHfRepoItem(repoId) {
 }
 
 async function loadOnlineHfRepo(repoId) {
-  if (!repoId || state.loading || state.generating || state.hfResolvingId) return;
+  if (!repoId || state.hfResolvingId) return;
+  const record = findDownloadedByRepo(repoId);
+  if (record) {
+    await loadDownloadedRecord(record);
+    return;
+  }
+  const active = findActiveDownloadByRepo(repoId);
+  if (active) {
+    showToast('这个模型正在后台下载中，完成后点击「加载已下载」即可', 3000);
+    return;
+  }
   state.hfResolvingId = repoId;
   delete state.hfResolveError[repoId];
   renderRecommended();
@@ -2336,7 +3801,7 @@ async function loadOnlineHfRepo(repoId) {
     const item = await resolveHfRepoItem(repoId);
     state.hfResolvingId = '';
     renderRecommended();
-    await loadRecommendedModel(item);
+    startBackgroundDownload(item);
   } catch (e) {
     state.hfResolvingId = '';
     state.hfResolveError[repoId] = e && e.message ? e.message : '解析仓库失败';
@@ -2345,137 +3810,14 @@ async function loadOnlineHfRepo(repoId) {
   }
 }
 
-async function loadRecommendedModel(item) {
-  if (!item || state.loading || state.generating) return;
-  if (item.sizeBytes > 6 * 1024 * 1024 * 1024) {
-    const ok = window.confirm(`「${item.name}」约 ${fmtSize(item.sizeBytes)}，对浏览器内存和存储要求很高，确定继续下载并加载吗？`);
-    if (!ok) return;
+function loadRecommendedModel(item) {
+  if (!item) return;
+  const record = state.downloaded[item.id];
+  if (record) {
+    loadDownloadedRecord(record);
+    return;
   }
-  openModelModal();
-  state.recommendLoadingId = item.id;
-  state.recommendProgress[item.id] = null;
-  setLoadingUI(true, item.name);
-  setLoadProgress('准备下载模型', 1, '正在检查本机下载缓存…');
-
-  try {
-    await disposeEngine();
-    let engine = null;
-    let usedSafe = false;
-    let lastErr = null;
-    let lastPct = 0;
-    let loadPulseStarted = false;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const safe = attempt === 1;
-      engine = makeEngine();
-      try {
-        const params = safe ? buildLocalLoadParams({ cpuOnly: true, singleThread: true }) : buildLocalLoadParams();
-        if (safe) {
-          loadPulseStarted = true;
-          els.modelCurrent.className = 'model-current loading';
-          els.modelCurrent.textContent = `加载被中断，正在用 CPU 兼容模式重试 ${item.name}…`;
-          startLoadProgressPulse(78, 'CPU 兼容模式加载中');
-          showToast('检测到加载中断，正在用 CPU 兼容模式重试…', 3200);
-        }
-        await engine.loadModelFromUrl(
-          { url: item.url, mmprojUrl: item.mmprojUrl || undefined },
-          {
-            ...params,
-            useCache: true,
-            retries: 3,
-            progressCallback: (p) => {
-              if (!p || !p.total) return;
-              const pct = Math.max(0, Math.min(100, (p.loaded / p.total) * 100));
-              lastPct = pct;
-              state.recommendProgress[item.id] = pct;
-              const fill = document.getElementById(`recProg-${item.id}`);
-              if (fill) fill.style.width = `${pct}%`;
-              const status = document.querySelector(`[data-rec-status="${item.id}"]`);
-              if (status) status.textContent = `${Math.floor(pct)}% · ${fmtSize(p.loaded)} / ${fmtSize(p.total)}`;
-              if (els.modelCurrent && state.loading) {
-                els.modelCurrent.textContent = `正在下载并加载 ${item.name} · ${Math.floor(pct)}%（${fmtSize(p.loaded)} / ${fmtSize(p.total)}）`;
-              }
-              if (!loadPulseStarted) {
-                if (pct >= 99.5) {
-                  loadPulseStarted = true;
-                  startLoadProgressPulse(78, '正在加载模型权重');
-                } else {
-                  setLoadProgress('下载模型文件', 1 + pct * 0.77, `${Math.floor(pct)}% · ${fmtSize(p.loaded)} / ${fmtSize(p.total)}`);
-                }
-              }
-            },
-          }
-        );
-        usedSafe = safe;
-        lastErr = null;
-        break;
-      } catch (err) {
-        lastErr = err;
-        try { await engine.exit(); } catch (e) {}
-        engine = null;
-        if (!safe && isAbortLikeError(err)) {
-          console.warn('推荐模型加载出现 ABORT，切换 CPU 兼容模式重试', err);
-          continue;
-        }
-        throw err;
-      }
-    }
-    if (!engine) throw lastErr || new Error('模型加载失败');
-    let info = {};
-    try { info = engine.getLoadedContextInfo() || {}; } catch (e) {}
-    try {
-      const trainCtx = Number(engine.metadata && engine.metadata.hparams && engine.metadata.hparams.nCtxTrain);
-      if (trainCtx && Number(info.n_ctx) > trainCtx) info.n_ctx = trainCtx;
-    } catch (e) {}
-    let supportsImage = !!(info && info.has_image_input);
-    try {
-      if (typeof engine.supportInputModality === 'function') supportsImage = supportsImage || !!engine.supportInputModality('image');
-    } catch (e) {}
-    if (supportsImage) info.has_image_input = true;
-    state.wllama = engine;
-    state.loaded = {
-      groupId: `rec:${item.id}`,
-      recommendId: item.id,
-      name: item.name,
-      path: item.repo,
-      size: item.sizeBytes,
-      info,
-      multimodal: supportsImage,
-    };
-    state.recommendProgress[item.id] = 100;
-    if (!state.cachedRecommended.includes(item.id)) {
-      state.cachedRecommended.push(item.id);
-      saveCachedRecommended();
-    }
-    state.recommendLoadingId = '';
-    await finishLoadProgress(280);
-    hideLoadProgress();
-    setLoadingUI(false);
-    updateHeaderUI();
-    const toastMsg = supportsImage
-      ? `已加载 ${shortName(item.name, 22)} · 支持图片输入${usedSafe ? ' · CPU 兼容模式' : ''}`
-      : `已加载 ${shortName(item.name, 22)}${item.mmprojUrl ? '（未检测到视觉输入，将按文本使用）' : ''}${usedSafe ? ' · CPU 兼容模式' : ''}`;
-    showToast(toastMsg, 3200);
-    closeModal('model');
-    els.input.focus();
-  } catch (err) {
-    console.error(err);
-    stopLoadProgressPulse();
-    hideLoadProgress();
-    await disposeEngine();
-    state.loaded = null;
-    state.recommendLoadingId = '';
-    state.recommendProgress[item.id] = undefined;
-    setLoadingUI(false);
-    let msg = explainModelError(err);
-    if (item && item.apiViaMirror && /failed to fetch|networkerror|load failed/i.test(String(err && err.message || ''))) {
-      msg = '模型下载失败：当前网络无法直连 huggingface.co（刚才的搜索使用了 hf-mirror 镜像）。请开启 VPN/加速器后再点一次「解析并加载」，或改用「上传 GGUF 文件」加载本地模型。';
-    }
-    els.modelCurrent.className = 'model-current error';
-    els.modelCurrent.textContent = msg;
-    showToast(msg, 4600);
-    updateHeaderUI();
-  }
-  renderAllChat();
+  startBackgroundDownload(item);
 }
 
 /* ---------- 最近模型（文件句柄） ---------- */
@@ -2602,10 +3944,15 @@ function effectiveLocalContextSize() {
 }
 
 function effectiveMaxTokens() {
-  const wanted = Math.max(16, Number(state.settings.maxTokens) || 512);
-  if (state.settings.connectionMode === 'api') return wanted;
+  const raw = Number(state.settings.maxTokens);
+  if (state.settings.connectionMode === 'api') {
+    if (!Number.isFinite(raw) || raw <= 0) return 0; // 0 = 不传 max_tokens，由模型自行决定何时停止
+    return Math.max(16, raw);
+  }
   const ctx = effectiveLocalContextSize();
-  return Math.min(wanted, Math.max(32, ctx - 48));
+  const maxByCtx = Math.max(32, ctx - 128);
+  if (!Number.isFinite(raw) || raw <= 0) return maxByCtx; // 本地：只受上下文窗口限制，不人为截停
+  return Math.min(Math.max(16, raw), maxByCtx);
 }
 
 function estimateTextTokens(text) {
@@ -2635,7 +3982,10 @@ function trimMessagesForContext(messages) {
   if (!messages || messages.length < 2) return messages;
   const isApi = state.settings.connectionMode === 'api';
   const ctx = isApi ? 32000 : effectiveLocalContextSize();
-  const reserve = isApi ? Math.min(Number(state.settings.maxTokens) || 512, 2048) : effectiveMaxTokens();
+  const rawMax = Number(state.settings.maxTokens);
+  const reserve = isApi
+    ? (rawMax > 0 ? Math.min(rawMax, 2048) : 512)
+    : Math.min(effectiveMaxTokens(), Math.max(128, Math.floor(ctx * 0.35)));
   const budget = Math.max(32, ctx - reserve - 12);
   const cost = (m) => estimateMessageTokens(m);
   const totalOf = (sys, rest) => cost(sys) + rest.reduce((n, m) => n + cost(m), 0);
@@ -2655,6 +4005,43 @@ function trimMessagesForContext(messages) {
   return [sys, ...rest];
 }
 
+function compressHistoryMessages(messages) {
+  if (!messages || messages.length < 2) return messages;
+  const isApi = state.settings.connectionMode === 'api';
+  const ctx = isApi ? 32000 : effectiveLocalContextSize();
+  const compressBudget = Math.max(320, Math.floor(ctx * (isApi ? 0.35 : 0.5)));
+  const cost = (m) => estimateMessageTokens(m);
+  let sys = messages[0];
+  if (!sys || sys.role !== 'system') return trimMessagesForContext(messages);
+  let rest = messages.slice(1);
+  const total = rest.reduce((n, m) => n + cost(m), 0);
+  if (total <= compressBudget) return trimMessagesForContext(messages);
+  const keep = [];
+  let used = 0;
+  const keepBudget = Math.max(160, Math.floor(compressBudget * 0.55));
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const c = cost(rest[i]);
+    if (keep.length >= 4 && used + c > keepBudget) break;
+    keep.unshift(rest[i]);
+    used += c;
+  }
+  const old = rest.slice(0, rest.length - keep.length);
+  if (!old.length) return trimMessagesForContext(messages);
+  let summary = '【上下文压缩 · 早期对话摘要】\n';
+  for (const m of old) {
+    const who = m.role === 'user' ? '用户' : '角色';
+    let txt = contentToText(m.content).replace(/\s+/g, ' ').trim();
+    if (m.image && typeof m.content === 'string') txt = `${txt} [图片]`.trim();
+    if (m.content && Array.isArray(m.content) && m.content.some(p => p && (p.type === 'image' || p.type === 'image_url'))) txt = `${txt} [图片]`.trim();
+    if (!txt) continue;
+    summary += `${who}：${txt.length > 220 ? txt.slice(0, 220) + '…' : txt}\n`;
+  }
+  summary += '（以上是较早对话的压缩摘要，请延续上下文和角色设定继续对话）';
+  const maxChars = Math.max(220, Math.floor(compressBudget * 0.35 * 1.15));
+  if (summary.length > maxChars) summary = summary.slice(0, maxChars) + '…';
+  return trimMessagesForContext([sys, { role: 'system', content: summary }, ...keep]);
+}
+
 async function prepareModelMessages() {
   const char = activeCharacter();
   const persona = activePersona();
@@ -2670,7 +4057,15 @@ async function prepareModelMessages() {
       continue;
     }
     if (m.role !== 'user') continue;
-    const text = (m.content || '').trim() || (m.image ? DEFAULT_IMAGE_PROMPT : '');
+    let text = (m.content || '').trim() || (m.image ? DEFAULT_IMAGE_PROMPT : '');
+    if (m.fileName) {
+      const fileHeader = `[用户上传文件：${m.fileName}，${fmtSize(m.fileSize || 0)}${m.fileType ? '，' + m.fileType : ''}]`;
+      if (m.fileText) {
+        text = `${fileHeader}\n\`\`\`\n${m.fileText}\n\`\`\`\n\n${(m.content || '').trim()}`.trim();
+      } else {
+        text = `${fileHeader}\n（该文件不是纯文本，当前仅附上文件信息；请结合文件名和用户说明回应）\n\n${(m.content || '').trim()}`.trim();
+      }
+    }
     if (!text && !m.image) continue;
     const attachHere = !!m.image && i === lastUserIndex;
     if (!attachHere) {
@@ -2696,7 +4091,7 @@ async function prepareModelMessages() {
       });
     }
   }
-  return trimMessagesForContext(out);
+  return state.settings.contextCompress !== false ? compressHistoryMessages(out) : trimMessagesForContext(out);
 }
 
 function fallbackPromptFromMessages(messages) {
@@ -2723,7 +4118,7 @@ function buildLocalSampling(overrides = {}) {
     penalty_freq: Number(s.freqPenalty),
     penalty_present: Number(s.presencePenalty),
     penalty_last_n: Number(s.penaltyLastN),
-    max_tokens: Number(s.maxTokens),
+    max_tokens: Number(s.maxTokens) > 0 ? Number(s.maxTokens) : 2048,
     stream: true,
   };
   if (Number(s.seed) >= 0) sampling.seed = Math.round(Number(s.seed));
@@ -2836,8 +4231,9 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
     stream: useStream,
     temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : Number(s.temperature),
     top_p: Number(s.topP),
-    max_tokens: Math.max(1, Number(maxTokens) || Number(s.maxTokens) || 512),
   };
+  const apiMax = Number.isFinite(Number(maxTokens)) ? Number(maxTokens) : Number(s.maxTokens);
+  if (apiMax > 0) body.max_tokens = apiMax; // 无上限时完全不传 max_tokens，由模型自行判断停止点
   if (Number(s.freqPenalty)) body.frequency_penalty = Number(s.freqPenalty);
   if (Number(s.presencePenalty)) body.presence_penalty = Number(s.presencePenalty);
   if (Number(s.seed) >= 0) body.seed = Math.round(Number(s.seed));
@@ -2964,7 +4360,8 @@ async function sendMessage() {
   }
   const text = els.input.value.trim();
   const pending = state.pendingImage;
-  if (!text && !pending) return;
+  const pendingFile = state.pendingFile;
+  if (!text && !pending && !pendingFile) return;
   if (pending && state.settings.connectionMode === 'local' && !localSupportsImage()) {
     showToast('当前本地模型不支持图片输入：请加载带 mmproj 的多模态模型（推荐下载 Qwen3.5 2B/4B）', 4200);
     return;
@@ -2979,8 +4376,19 @@ async function sendMessage() {
     userMsg.image = pending.dataUrl;
     userMsg.imageName = pending.name;
   }
+  if (pendingFile) {
+    userMsg.fileName = pendingFile.name;
+    userMsg.fileType = pendingFile.type || '';
+    userMsg.fileSize = pendingFile.size || 0;
+    userMsg.fileText = pendingFile.isText ? pendingFile.text : '';
+  }
   const assistantMsg = { role: 'assistant', content: '', ts: Date.now(), stats: '' };
   state.messages.push(userMsg, assistantMsg);
+  const activeSess = state.sessions.find(s => s.id === state.activeSessionId);
+  if (activeSess && (!String(activeSess.title || '').trim() || activeSess.title === '新对话')) {
+    const titleSrc = (pendingFile ? pendingFile.name : text).replace(/\s+/g, ' ').trim();
+    if (titleSrc) activeSess.title = titleSrc.slice(0, 24);
+  }
   saveMessages();
   els.input.value = '';
   clearPendingImage();
@@ -3050,44 +4458,97 @@ function abortGeneration() {
 
 function setPendingImage(img) {
   state.pendingImage = img;
+  if (img) state.pendingFile = null;
   if (!img) {
     els.attachmentBar.hidden = true;
+    els.attachmentThumb.hidden = false;
     els.attachmentThumb.removeAttribute('src');
     els.attachmentName.textContent = '';
     els.chatImageInput.value = '';
   } else {
     els.attachmentBar.hidden = false;
+    els.attachmentThumb.hidden = false;
     els.attachmentThumb.src = img.dataUrl;
     els.attachmentName.textContent = `${img.name || '图片'} · ${fmtSize(img.size || 0)}`;
   }
   updateComposerState();
 }
 
-function clearPendingImage() {
-  setPendingImage(null);
+function setPendingFile(fileInfo) {
+  state.pendingFile = fileInfo;
+  state.pendingImage = null;
+  if (!fileInfo) {
+    els.attachmentBar.hidden = true;
+    els.attachmentThumb.hidden = false;
+    els.attachmentThumb.removeAttribute('src');
+    els.attachmentName.textContent = '';
+    els.chatImageInput.value = '';
+  } else {
+    els.attachmentBar.hidden = false;
+    els.attachmentThumb.hidden = true;
+    els.attachmentThumb.removeAttribute('src');
+    els.attachmentName.textContent = `文件：${fileInfo.name || '未命名'} · ${fmtSize(fileInfo.size || 0)}${fileInfo.isText ? '' : ' · 非文本'}`;
+  }
+  updateComposerState();
 }
 
-async function handleChatImageFile(file) {
+function clearPendingImage() {
+  state.pendingImage = null;
+  state.pendingFile = null;
+  els.attachmentBar.hidden = true;
+  els.attachmentThumb.hidden = false;
+  els.attachmentThumb.removeAttribute('src');
+  els.attachmentName.textContent = '';
+  els.chatImageInput.value = '';
+  updateComposerState();
+}
+
+const TEXT_ATTACHMENT_EXT = /\.(txt|md|markdown|json|jsonl|csv|tsv|xml|html?|css|js|mjs|ts|tsx|jsx|py|java|kt|go|rs|c|cpp|h|hpp|cs|php|rb|swift|sh|bat|ps1|yaml|yml|toml|ini|cfg|conf|log|sql|srt|vtt|tex)$/i;
+
+async function readTextAttachment(file) {
+  const type = String(file.type || '');
+  const name = String(file.name || '');
+  const isText = /^text\//i.test(type) || /(json|xml|javascript|typescript|yaml|x-sh|sql|markdown)/i.test(type) || TEXT_ATTACHMENT_EXT.test(name);
+  if (!isText) return { isText: false, text: '' };
+  try {
+    const limit = 200000;
+    const slice = file.size > limit ? file.slice(0, limit) : file;
+    let text = await slice.text();
+    if (file.size > limit) text += '\n…（文件较大，仅读取前 200000 字节）';
+    return { isText: true, text };
+  } catch (e) {
+    return { isText: false, text: '' };
+  }
+}
+
+async function handleChatAttachmentFile(file) {
   if (!file) return;
-  if (!/^image\//i.test(file.type || '') && !/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || '')) {
-    showToast('请选择图片文件');
+  const isImage = /^image\//i.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || '');
+  if (isImage) {
+    if (!hasConnection()) {
+      showToast(state.settings.connectionMode === 'api' ? '请先填写 API 连接' : '请先连接本地模型');
+      return;
+    }
+    if (state.settings.connectionMode === 'local' && !localSupportsImage()) {
+      showToast('当前本地模型不支持图片输入，请先在设置里切换支持视觉的 API 或加载含 mmproj 的模型；也可以直接发送普通文件', 4200);
+      return;
+    }
+    try {
+      const dataUrl = await compressImageFile(file, 1024, 0.86, false);
+      setPendingImage({ dataUrl, name: file.name || '图片', size: file.size });
+      showToast('已添加图片，可输入文字后发送');
+    } catch (e) {
+      showToast('读取图片失败：' + (e && e.message ? e.message : '未知错误'));
+    }
     return;
   }
   if (!hasConnection()) {
-    showToast(state.settings.connectionMode === 'api' ? '请先填写 API 连接' : '请先加载支持图片的本地模型');
+    showToast(state.settings.connectionMode === 'api' ? '请先填写 API 连接' : '请先加载本地模型');
     return;
   }
-  if (state.settings.connectionMode === 'local' && !localSupportsImage()) {
-    showToast('当前模型不支持图片输入；请加载推荐下载里的 Qwen3.5 多模态模型（含 mmproj）', 4200);
-    return;
-  }
-  try {
-    const dataUrl = await compressImageFile(file, 1024, 0.86, false);
-    setPendingImage({ dataUrl, name: file.name || '图片', size: file.size });
-    showToast('已添加图片，可输入文字后发送');
-  } catch (e) {
-    showToast('读取图片失败：' + (e && e.message ? e.message : '未知错误'));
-  }
+  const info = await readTextAttachment(file);
+  setPendingFile({ name: file.name || '文件', type: file.type || '', size: file.size || 0, text: info.text || '', isText: !!info.isText });
+  showToast(info.isText ? '已添加文件，文件内容会一并发送给 AI' : '已添加文件，将以文件信息形式发送给 AI');
 }
 
 /* ============================================================
@@ -3107,12 +4568,10 @@ function updateComposerState() {
   els.input.disabled = !canType;
   els.sendBtn.hidden = state.generating;
   els.stopBtn.hidden = !state.generating;
-  els.sendBtn.disabled = !canType || (!els.input.value.trim() && !state.pendingImage);
+  els.sendBtn.disabled = !canType || (!els.input.value.trim() && !state.pendingImage && !state.pendingFile);
   els.attachBtn.disabled = !canType;
+  els.attachBtn.title = '上传任意类型文件发给 AI（文本文件会读取内容，图片按视觉输入，其他文件附上文件信息）';
   const apiMode = state.settings.connectionMode === 'api';
-  els.attachBtn.title = apiMode
-    ? '附带图片（API 模型需支持视觉输入）'
-    : localSupportsImage() ? '附带图片给多模态模型' : '附带图片（需要加载带 mmproj 的多模态模型）';
 
   if (state.loading) {
     els.input.placeholder = '模型加载中…';
@@ -3158,6 +4617,9 @@ function openModal(name) {
     els.charEditorModal.hidden = false;
   } else if (name === 'persona') {
     els.personaModal.hidden = false;
+  } else if (name === 'sessions') {
+    const m = $('sessionsModal');
+    if (m) m.hidden = false;
   }
 }
 
@@ -3169,6 +4631,7 @@ function closeModal(name) {
     if (state.auxBusy) abortAuxGeneration();
     els.charEditorModal.hidden = true;
   } else if (name === 'persona') els.personaModal.hidden = true;
+  else if (name === 'sessions') { const m = $('sessionsModal'); if (m) m.hidden = true; }
 }
 
 function openModelModal() {
@@ -3198,7 +4661,7 @@ function updateModelCurrentUI() {
  * ============================================================ */
 
 function switchSettingsTab(tab) {
-  const allowed = ['connection', 'params', 'appearance'];
+  const allowed = ['connection', 'params', 'appearance', 'voice', 'backup'];
   const next = allowed.includes(tab) ? tab : 'connection';
   state.settingsTab = next;
   els.settingsTabs.querySelectorAll('.seg-tab').forEach(btn => {
@@ -3314,6 +4777,30 @@ function populateSettingsForm() {
   els.setBlur.value = String(state.formGlobal.blur);
   els.blurOut.textContent = `${state.formGlobal.blur}px`;
 
+  const setCtxCompress = $('setContextCompress');
+  if (setCtxCompress) setCtxCompress.checked = s.contextCompress !== false;
+
+  const ttsModeEl = $('setTtsMode');
+  if (ttsModeEl) ttsModeEl.value = s.ttsMode || 'off';
+  const ttsRateEl = $('setTtsRate');
+  if (ttsRateEl) { ttsRateEl.value = String(s.ttsRate || 1); setRangeOutput('ttsRateOut', s.ttsRate || 1, 1); }
+  const ttsPitchEl = $('setTtsPitch');
+  if (ttsPitchEl) { ttsPitchEl.value = String(s.ttsPitch || 1); setRangeOutput('ttsPitchOut', s.ttsPitch || 1, 1); }
+  const ttsBaseEl = $('setTtsApiBase'); if (ttsBaseEl) ttsBaseEl.value = s.ttsApiBase || '';
+  const ttsKeyEl = $('setTtsApiKey'); if (ttsKeyEl) ttsKeyEl.value = s.ttsApiKey || '';
+  const ttsModelEl = $('setTtsApiModel'); if (ttsModelEl) ttsModelEl.value = s.ttsApiModel || 'tts-1';
+  const ttsVoiceEl = $('setTtsApiVoice'); if (ttsVoiceEl) ttsVoiceEl.value = s.ttsApiVoice || 'alloy';
+  loadOfflineVoices();
+  const offlineVoiceEl = $('setTtsVoice');
+  if (offlineVoiceEl && s.ttsVoice && Array.from(offlineVoiceEl.options).some(o => o.value === s.ttsVoice)) offlineVoiceEl.value = s.ttsVoice;
+  updateTtsPanels();
+
+  const bgmEnabledEl = $('setBgmEnabled'); if (bgmEnabledEl) bgmEnabledEl.checked = !!s.bgmEnabled;
+  const bgmUrlEl = $('setBgmUrl'); if (bgmUrlEl) bgmUrlEl.value = s.bgmUseFile ? '' : (s.bgmUrl || '');
+  const bgmVolEl = $('setBgmVolume');
+  if (bgmVolEl) { bgmVolEl.value = String(s.bgmVolume ?? 35); const out = $('bgmVolumeOut'); if (out) out.textContent = `${s.bgmVolume ?? 35}%`; }
+  updateBgmLabel();
+
   updateModeUI(s.connectionMode);
   updateLocalSummary();
   switchSettingsTab(state.settingsTab || 'connection');
@@ -3343,8 +4830,25 @@ function saveSettingsForm() {
     freqPenalty: clampNumber(els.setFreqPenalty.value, 0, 2, 0),
     presencePenalty: clampNumber(els.setPresencePenalty.value, 0, 2, 0),
     penaltyLastN: Math.round(clampNumber(els.setPenaltyLastN.value, 0, 512, 64)),
-    maxTokens: Number(els.setMaxTokens.value) || 512,
+    maxTokens: (() => {
+      const v = Number(els.setMaxTokens.value);
+      return v === 0 ? 0 : (v || 0);
+    })(),
     contextSize: Number(els.setCtx.value) || 2048,
+    contextCompress: $('setContextCompress') ? $('setContextCompress').checked : true,
+    ttsMode: ($('setTtsMode') && $('setTtsMode').value) || 'off',
+    ttsVoice: ($('setTtsVoice') && $('setTtsVoice').value) || '',
+    ttsRate: clampNumber($('setTtsRate') && $('setTtsRate').value, 0.5, 2, 1),
+    ttsPitch: clampNumber($('setTtsPitch') && $('setTtsPitch').value, 0.5, 2, 1),
+    ttsApiBase: ($('setTtsApiBase') && $('setTtsApiBase').value.trim()) || '',
+    ttsApiKey: ($('setTtsApiKey') && $('setTtsApiKey').value.trim()) || '',
+    ttsApiModel: ($('setTtsApiModel') && $('setTtsApiModel').value.trim()) || 'tts-1',
+    ttsApiVoice: ($('setTtsApiVoice') && $('setTtsApiVoice').value.trim()) || 'alloy',
+    bgmEnabled: $('setBgmEnabled') ? $('setBgmEnabled').checked : false,
+    bgmUrl: ($('setBgmUrl') && $('setBgmUrl').value.trim()) || '',
+    bgmUseFile: !!state.bgmFileBlob && !(($('setBgmUrl') && $('setBgmUrl').value.trim())),
+    bgmVolume: Math.round(clampNumber($('setBgmVolume') && $('setBgmVolume').value, 0, 100, 35)),
+    bgmName: state.bgmFileBlob ? (state.bgmBlobName || '') : (state.settings.bgmName || ''),
     threads: clampThreads(els.setThreads.value),
     gpuLayers: els.setGpu.value || 'auto',
     nBatch: Number(els.setNBatch.value) || 256,
@@ -3369,6 +4873,7 @@ function saveSettingsForm() {
 
   closeModal('settings');
   applyScene();
+  applyBgm();
   renderAllChat();
   if (prevMode !== s.connectionMode) {
     showToast(s.connectionMode === 'api' ? '已切换到自定义 API 模式' : '已切换到本地 GGUF 模式');
@@ -3385,10 +4890,15 @@ function resetSettingsForm() {
   writeSettings();
   state.global = { ...DEFAULT_GLOBAL };
   tvPut('meta', { key: 'global', value: state.global });
+  state.bgmFileBlob = null;
+  state.bgmBlobName = '';
+  state.bgmObjectUrl = '';
+  tvDelete('meta', 'bgm');
   populateSettingsForm();
   applyScene();
+  applyBgm();
   renderAllChat();
-  showToast('已恢复默认设置与纯色背景');
+  showToast('已恢复默认设置、纯色背景与关闭背景音乐');
 }
 
 function clearChat() {
@@ -3552,6 +5062,7 @@ function renderCharacterList() {
       ${tags ? `<div class="char-card-tags">${tags}</div>` : ''}
       <div class="char-card-actions">
         <button class="btn btn--primary btn--sm" type="button" data-char-use="${escapeAttr(c.id)}">${active ? '当前角色' : '使用'}</button>
+        <button class="btn btn--sm" type="button" data-char-newchat="${escapeAttr(c.id)}">新对话</button>
         <button class="btn btn--sm" type="button" data-char-edit="${escapeAttr(c.id)}">编辑</button>
       </div>
     </div>`;
@@ -3571,11 +5082,12 @@ async function setActiveCharacter(id) {
     nextId = 'default';
   }
   if (state.activeCharacterId && state.activeCharacterId !== nextId) {
-    await saveChatFor(state.activeCharacterId, state.messages);
+    await saveActiveSession().catch(() => {});
   }
+  try { stopSpeaking(); } catch (e) {}
   state.activeCharacterId = nextId;
   lsSet(KEYS.activeCharacter, nextId);
-  await loadChatFor(nextId);
+  await loadSessionsForCharacter(nextId);
   renderAllChat();
   updateComposerState();
   if (state.settings.connectionMode === 'local' && !state.loaded) {
@@ -3731,6 +5243,12 @@ async function deleteCurrentEditorCharacter() {
   state.characters = state.characters.filter(c => c.id !== char.id);
   await tvDelete('characters', char.id);
   await tvDelete('chats', char.id);
+  try {
+    const allSessions = await tvGetAll('sessions');
+    for (const sess of allSessions) {
+      if (sess && sess.charId === char.id) await tvDelete('sessions', sess.id);
+    }
+  } catch (e) {}
   closeModal('charEditor');
   if (state.activeCharacterId === char.id) {
     await setActiveCharacter('default');
@@ -4247,15 +5765,21 @@ async function newChat() {
     showToast('正在生成回答，请先停止生成');
     return;
   }
+  try { stopSpeaking(); } catch (e) {}
   const char = activeCharacter();
-  const hasRealMessages = state.messages.some(m => !m.isGreeting);
-  if (hasRealMessages && !window.confirm('清空当前角色的对话并重新开始？')) return;
-  state.messages = makeGreetingMessages(char);
-  saveMessages();
-  renderMessages();
-  updateComposerState();
+  const hasRealMessages = state.messages.some(m => !m.isGreeting && ((m.content || '').trim() || m.image || m.fileName));
+  if (!hasRealMessages) {
+    state.messages = makeGreetingMessages(char);
+    saveMessages();
+    renderMessages();
+    updateComposerState();
+    if (hasConnection()) els.input.focus();
+    showToast('已开始新对话');
+    return;
+  }
+  await createNewSessionForActiveChar();
   if (hasConnection()) els.input.focus();
-  showToast('已开始新对话');
+  showToast('已新建会话，原对话已保存到「会话」历史', 2800);
 }
 
 /* ============================================================
@@ -4293,6 +5817,31 @@ function bindEvents() {
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
   els.newChatBtn.addEventListener('click', newChat);
+  const sessionsBtn = $('sessionsBtn');
+  if (sessionsBtn) sessionsBtn.addEventListener('click', openSessionsModal);
+  const bgmToggleBtn = $('bgmToggleBtn');
+  if (bgmToggleBtn) bgmToggleBtn.addEventListener('click', toggleBgmPlayback);
+  const sessionsListEl = $('sessionsList');
+  if (sessionsListEl) {
+    sessionsListEl.addEventListener('click', async (e) => {
+      const openBtn = e.target.closest('[data-session-open]');
+      if (openBtn) {
+        await switchSession(openBtn.getAttribute('data-session-open'), openBtn.getAttribute('data-session-char'));
+        return;
+      }
+      const delBtn = e.target.closest('[data-session-delete]');
+      if (delBtn) {
+        await deleteSessionById(delBtn.getAttribute('data-session-delete'), delBtn.getAttribute('data-session-char'));
+      }
+    });
+  }
+  const sessionsNewBtn = $('sessionsNewBtn');
+  if (sessionsNewBtn) {
+    sessionsNewBtn.addEventListener('click', async () => {
+      closeModal('sessions');
+      await newChat();
+    });
+  }
 
   els.emptyConnectBtn.addEventListener('click', () => {
     if (state.settings.connectionMode === 'api') openSettings('connection');
@@ -4320,11 +5869,7 @@ function bindEvents() {
 
   els.attachBtn.addEventListener('click', () => {
     if (!hasConnection()) {
-      showToast(state.settings.connectionMode === 'api' ? '请先填写 API 连接' : '请先加载支持图片的本地模型');
-      return;
-    }
-    if (state.settings.connectionMode === 'local' && !localSupportsImage()) {
-      showToast('当前本地模型不支持图片；请加载推荐下载里的多模态模型（含 mmproj）', 3600);
+      showToast(state.settings.connectionMode === 'api' ? '请先填写 API 连接' : '请先加载本地模型');
       return;
     }
     els.chatImageInput.click();
@@ -4332,7 +5877,7 @@ function bindEvents() {
   els.chatImageInput.addEventListener('change', () => {
     const file = els.chatImageInput.files && els.chatImageInput.files[0];
     els.chatImageInput.value = '';
-    if (file) handleChatImageFile(file);
+    if (file) handleChatAttachmentFile(file);
   });
   els.removeAttachmentBtn.addEventListener('click', clearPendingImage);
 
@@ -4384,7 +5929,8 @@ function bindEvents() {
   });
   els.clearCacheBtn.addEventListener('click', async () => {
     if (state.loading || state.generating) { showToast('当前正在加载或生成，请稍后再清理缓存'); return; }
-    if (!window.confirm('清理浏览器里缓存的模型文件？不会删除设备里的原文件；已加载到内存的模型可继续使用。')) return;
+    if (state.downloads.size) { showToast('有模型正在后台下载，请先取消下载再清理缓存', 3200); return; }
+    if (!window.confirm('清理浏览器里保存的模型文件？包括后台下载的模型、上传保存的本地副本和旧缓存。不会删除设备里的原文件；已加载到内存的模型可继续使用。')) return;
     try {
       const engine = state.wllama || makeEngine();
       const cache = engine.cacheManager;
@@ -4392,10 +5938,21 @@ function bindEvents() {
         const entries = await cache.list();
         if (entries.length) await cache.deleteMany(e => entries.some(x => x.name === e.name));
       }
+      await clearOpfsDir(OPFS_DOWNLOAD_DIR);
+      await clearOpfsDir(OPFS_UPLOAD_DIR);
+      state.downloaded = {};
+      saveDownloadedManifest();
+      state.uploadedManifest = [];
+      saveUploadedManifest();
+      state.downloadErrors = {};
+      for (const [id, g] of Array.from(state.discovered.entries())) {
+        if (g && g.persisted) state.discovered.delete(id);
+      }
       state.cachedRecommended = [];
       saveCachedRecommended();
       renderRecommended();
-      showToast('已清理浏览器模型缓存');
+      renderModelList();
+      showToast('已清理浏览器保存的模型文件');
     } catch (e) {
       showToast('清理缓存失败：' + (e && e.message ? e.message : '未知错误'), 3200);
     }
@@ -4436,6 +5993,11 @@ function bindEvents() {
     if (group) loadModelGroup(group);
   });
   els.recommendList.addEventListener('click', (e) => {
+    const cancelBtn = e.target.closest('[data-download-cancel]');
+    if (cancelBtn) {
+      cancelBackgroundDownload(cancelBtn.dataset.downloadCancel);
+      return;
+    }
     const hfBtn = e.target.closest('[data-hf-load]');
     if (hfBtn) {
       loadOnlineHfRepo(hfBtn.dataset.hfLoad);
@@ -4453,10 +6015,22 @@ function bindEvents() {
       runOnlineRecSearch(true);
       return;
     }
+    const dlBtn = e.target.closest('[data-rec-download]');
+    if (dlBtn) {
+      const item = RECOMMENDED_MODELS.find(x => x.id === dlBtn.dataset.recDownload);
+      if (item) startBackgroundDownload(item);
+      return;
+    }
     const btn = e.target.closest('[data-rec-load]');
     if (!btn) return;
-    const item = RECOMMENDED_MODELS.find(x => x.id === btn.dataset.recLoad);
-    if (item) loadRecommendedModel(item);
+    const id = btn.dataset.recLoad;
+    const record = state.downloaded[id];
+    if (record) {
+      loadDownloadedRecord(record);
+      return;
+    }
+    const item = RECOMMENDED_MODELS.find(x => x.id === id);
+    if (item) startBackgroundDownload(item);
   });
   els.recentList.addEventListener('click', async (e) => {
     const loadBtn = e.target.closest('[data-recent-load]');
@@ -4477,6 +6051,18 @@ function bindEvents() {
     const tab = e.target.closest('.seg-tab');
     if (tab) switchSettingsTab(tab.dataset.stab);
   });
+  const exportBackupBtn = document.getElementById('exportBackupBtn');
+  if (exportBackupBtn) exportBackupBtn.addEventListener('click', exportBackupData);
+  const importBackupBtn = document.getElementById('importBackupBtn');
+  const backupImportInput = document.getElementById('backupImportInput');
+  if (importBackupBtn && backupImportInput) {
+    importBackupBtn.addEventListener('click', () => backupImportInput.click());
+    backupImportInput.addEventListener('change', () => {
+      const file = backupImportInput.files && backupImportInput.files[0];
+      backupImportInput.value = '';
+      if (file) importBackupFile(file);
+    });
+  }
   els.modeLocalBtn.addEventListener('click', () => updateModeUI('local'));
   els.modeApiBtn.addEventListener('click', () => updateModeUI('api'));
   els.openModelLibraryBtn.addEventListener('click', () => {
@@ -4530,6 +6116,57 @@ function bindEvents() {
     state.formGlobal.blur = Number(els.setBlur.value) || 0;
     els.blurOut.textContent = `${state.formGlobal.blur}px`;
   });
+  const ttsModeEl = $('setTtsMode');
+  if (ttsModeEl) ttsModeEl.addEventListener('change', updateTtsPanels);
+  const ttsRateEl = $('setTtsRate');
+  if (ttsRateEl) ttsRateEl.addEventListener('input', () => setRangeOutput('ttsRateOut', ttsRateEl.value, 1));
+  const ttsPitchEl = $('setTtsPitch');
+  if (ttsPitchEl) ttsPitchEl.addEventListener('input', () => setRangeOutput('ttsPitchOut', ttsPitchEl.value, 1));
+  const ttsTestBtn = $('ttsTestBtn');
+  if (ttsTestBtn) ttsTestBtn.addEventListener('click', testTtsVoice);
+  const ttsStopBtn = $('ttsStopBtn');
+  if (ttsStopBtn) ttsStopBtn.addEventListener('click', () => { stopSpeaking(); showToast('已停止朗读', 1800); });
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.addEventListener('voiceschanged', loadOfflineVoices); } catch (e) {}
+  }
+  const bgmVolumeEl = $('setBgmVolume');
+  if (bgmVolumeEl) {
+    bgmVolumeEl.addEventListener('input', () => {
+      const out = $('bgmVolumeOut');
+      if (out) out.textContent = `${bgmVolumeEl.value}%`;
+      if (state.bgmAudio) state.bgmAudio.volume = Math.max(0, Math.min(1, Number(bgmVolumeEl.value) / 100));
+    });
+  }
+  const applyBgmUrlBtn = $('applyBgmUrlBtn');
+  if (applyBgmUrlBtn) {
+    applyBgmUrlBtn.addEventListener('click', async () => {
+      const urlInput = $('setBgmUrl');
+      const url = urlInput ? urlInput.value.trim() : '';
+      if (!url) { showToast('请先填写音乐源链接', 2800); return; }
+      state.settings.bgmUrl = url;
+      state.settings.bgmUseFile = false;
+      state.settings.bgmEnabled = true;
+      state.settings.bgmName = '';
+      const en = $('setBgmEnabled'); if (en) en.checked = true;
+      writeSettings();
+      await applyBgm();
+      updateBgmLabel();
+      showToast('已应用音乐链接并尝试播放', 2800);
+    });
+  }
+  const uploadBgmBtn = $('uploadBgmBtn');
+  const bgmFileInput = $('bgmFileInput');
+  if (uploadBgmBtn && bgmFileInput) {
+    uploadBgmBtn.addEventListener('click', () => bgmFileInput.click());
+    bgmFileInput.addEventListener('change', async () => {
+      const file = bgmFileInput.files && bgmFileInput.files[0];
+      bgmFileInput.value = '';
+      if (file) await handleBgmFile(file);
+    });
+  }
+  const clearBgmBtn = $('clearBgmBtn');
+  if (clearBgmBtn) clearBgmBtn.addEventListener('click', clearBgmAll);
+
   els.uploadGlobalBgBtn.addEventListener('click', () => els.globalBgInput.click());
   els.globalBgInput.addEventListener('change', () => {
     const file = els.globalBgInput.files && els.globalBgInput.files[0];
@@ -4570,6 +6207,14 @@ function bindEvents() {
       await setActiveCharacter(id);
       closeModal('characters');
       showToast(`已切换到角色：${activeCharacter().name}`);
+      return;
+    }
+    const newBtn = e.target.closest('[data-char-newchat]');
+    if (newBtn) {
+      const id = newBtn.dataset.charNewchat;
+      closeModal('characters');
+      if (id !== state.activeCharacterId) await setActiveCharacter(id);
+      await newChat();
       return;
     }
     const editBtn = e.target.closest('[data-char-edit]');
@@ -4666,6 +6311,16 @@ function bindEvents() {
       copyText(raw).then(() => showToast('代码已复制'));
       return;
     }
+    const speakBtn = e.target.closest('[data-speak-index]');
+    if (speakBtn) {
+      speakTextForMessage(Number(speakBtn.getAttribute('data-speak-index')));
+      return;
+    }
+    const branchBtn = e.target.closest('[data-branch-index]');
+    if (branchBtn) {
+      branchChatFrom(Number(branchBtn.getAttribute('data-branch-index')));
+      return;
+    }
     const copyBtn = e.target.closest('[data-copy-index]');
     if (copyBtn) {
       const idx = Number(copyBtn.dataset.copyIndex);
@@ -4692,8 +6347,8 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      const order = ['persona', 'charEditor', 'characters', 'settings', 'model'];
-      const map = { persona: els.personaModal, charEditor: els.charEditorModal, characters: els.charactersModal, settings: els.settingsModal, model: els.modelModal };
+      const order = ['persona', 'sessions', 'charEditor', 'characters', 'settings', 'model'];
+      const map = { persona: els.personaModal, sessions: $('sessionsModal'), charEditor: els.charEditorModal, characters: els.charactersModal, settings: els.settingsModal, model: els.modelModal };
       for (const name of order) {
         if (map[name] && !map[name].hidden) { closeModal(name); break; }
       }
@@ -4759,21 +6414,56 @@ async function initData() {
   const savedPersona = lsGet(KEYS.activePersona, state.personas[0].id);
   state.activePersonaId = state.personas.some(p => p.id === savedPersona) ? savedPersona : state.personas[0].id;
 
-  await loadChatFor(state.activeCharacterId);
+  await loadSessionsForCharacter(state.activeCharacterId);
+}
+
+function flushPersistentState() {
+  if (state.importingBackup) return;
+  try { writeSettings(); } catch (e) {}
+  if (state.activeCharacterId && state.activeSessionId && Array.isArray(state.messages) && state.messages.length) {
+    try { saveActiveSession().catch(() => {}); } catch (e) {}
+  }
 }
 
 async function init() {
   let theme = 'light';
   try { theme = lsGet(KEYS.theme, 'light') || 'light'; } catch (e) {}
   applyTheme(theme);
+  loadDownloadedManifest();
   bindEvents();
   renderRecommended();
+  ensurePersistentStorage();
 
   await initData();
+  await loadBgmFromStore();
+  const restoredUploads = await restorePersistedUploads();
+  renderModelList();
   renderAllChat();
+  await applyBgm();
+  document.addEventListener('pointerdown', () => {
+    if (state.settings.bgmEnabled && state.bgmAudio && state.bgmAudio.paused) {
+      state.bgmAudio.play().catch(() => {});
+    }
+  }, { once: true });
   updateComposerState();
-  updateScanNote('模型只在本机浏览器读取与运行，不会上传到服务器。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」直接填写自己的 API 地址、密钥和模型名称。');
+  if (restoredUploads > 0) {
+    updateScanNote(`已从本地恢复 ${restoredUploads} 个上次上传的模型，刷新或重启后仍可直接加载；也可以查看常用模型、上传 GGUF 或使用自定义 API。`);
+  } else {
+    updateScanNote('模型只在本机浏览器读取与运行，不会上传到服务器。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」直接填写自己的 API 地址、密钥和模型名称。');
+  }
   refreshRecent();
+
+  try {
+    if (sessionStorage.getItem('sillang_import_done') === '1') {
+      sessionStorage.removeItem('sillang_import_done');
+      showToast('备份导入完成，聊天记录、角色与设置已恢复', 3600);
+    }
+  } catch (e) {}
+
+  window.addEventListener('pagehide', flushPersistentState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPersistentState();
+  });
 
   if (typeof WebAssembly !== 'object') {
     showToast('当前浏览器不支持 WebAssembly，无法运行本地模型', 5200);
