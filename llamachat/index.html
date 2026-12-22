@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#111214">
-<title>巳泷酒馆 — 浏览器本地 GGUF 聊天</title>
-<meta name="description" content="巳泷酒馆在线版：无需终端、无需端口，上传或扫描本机 GGUF 模型，直接在浏览器里聊天。">
+<title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
+<meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="stylesheet" href="./styles.css">
 </head>
@@ -24,14 +24,17 @@
       </div>
       <div class="brand-text">
         <h1>巳泷酒馆</h1>
-        <p id="engineNote">本地 GGUF · 无需终端和端口</p>
+        <p id="engineNote">角色卡 · 本地 GGUF · 自定义 API</p>
       </div>
     </div>
     <div class="top-actions">
-      <button class="model-pill" id="modelPill" type="button" title="选择、上传或扫描本地模型">
+      <button class="model-pill" id="modelPill" type="button" title="连接模型或 API">
         <span class="status-dot" id="statusDot"></span>
-        <span class="model-pill-text" id="modelName">选择模型</span>
+        <span class="model-pill-text" id="modelName">连接模型</span>
         <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <button class="icon-btn" id="charactersBtn" type="button" title="角色库" aria-label="角色库">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       </button>
       <button class="icon-btn" id="themeBtn" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">
         <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
@@ -42,53 +45,81 @@
     </div>
   </header>
 
+  <div class="character-strip" id="characterStrip">
+    <button class="char-current" id="charCurrentBtn" type="button" title="打开角色库">
+      <span class="char-avatar" id="charStripAvatar"></span>
+      <span class="char-current-text">
+        <strong id="charStripName">默认助手</strong>
+        <span id="charStripDesc">浏览器本地运行的通用 AI 助手</span>
+      </span>
+    </button>
+    <div class="strip-actions">
+      <button class="btn btn--sm" id="charEditBtn" type="button">编辑角色</button>
+      <button class="btn btn--sm" id="charLibraryBtn" type="button">角色库</button>
+      <button class="persona-btn" id="personaBtn" type="button" title="用户人设与头像" aria-label="用户人设与头像">
+        <span class="persona-avatar" id="personaAvatar"></span>
+      </button>
+    </div>
+  </div>
+
   <main class="chat-shell">
     <section class="chat-panel" id="chatPanel">
+      <div class="scene-bg" id="sceneBg" hidden aria-hidden="true"></div>
       <div class="chat-scroll" id="chatScroll">
         <div class="empty-state" id="emptyState">
-          <div class="empty-logo" aria-hidden="true">
-            <svg viewBox="0 0 512 512"><g transform="translate(5.325 -2.048) scale(0.8192)">
-              <path d="M600 392L504.249 558L504.137 557.929C487.252 584.069 458.193 600 426.864 600H120L240 392H600Z" fill="currentColor"/>
-              <path d="M240 392H0L199.602 46.0254C216.032 17.5463 246.411 3.25756e-05 279.29 0H466.154L240 392Z" fill="currentColor"/>
-            </g></svg>
-          </div>
-          <span class="eyebrow">LOCAL GGUF · IN BROWSER</span>
-          <h2>本地模型，直接聊</h2>
-          <p>上传 GGUF 模型，或扫描设备里的模型文件夹。模型只在本机浏览器运行，不上传服务器，也不需要启动终端或填写端口地址。</p>
+          <div class="empty-avatar" id="emptyAvatar" aria-hidden="true"></div>
+          <span class="eyebrow" id="emptyEyebrow">CHARACTER CARD</span>
+          <h2 id="emptyTitle">默认助手</h2>
+          <p id="emptyDesc">选择本地 GGUF 模型或填写自己的 API，挑选一张角色卡就能开始对话。</p>
+          <div class="tag-row" id="emptyTags"></div>
           <div class="empty-actions">
-            <button class="btn btn--primary" id="emptyPickBtn" type="button">选择 / 扫描模型</button>
-            <button class="btn" id="emptyUploadBtn" type="button">上传 GGUF 文件</button>
+            <button class="btn btn--primary" id="emptyConnectBtn" type="button">连接模型 / API</button>
+            <button class="btn" id="emptyEditCharBtn" type="button">编辑当前角色</button>
+            <button class="btn" id="emptyLibraryBtn" type="button">角色库</button>
           </div>
-          <div class="feature-grid">
-            <div class="feature-card">
-              <span class="feature-no">01</span>
-              <strong>上传 / 扫描</strong>
-              <span>支持单文件与分片 GGUF，选择文件夹即可查找设备里的模型。</span>
-            </div>
-            <div class="feature-card">
-              <span class="feature-no">02</span>
-              <strong>浏览器推理</strong>
-              <span>WASM / WebGPU 在本机运行，不上传模型，不需要电脑开服务。</span>
-            </div>
-            <div class="feature-card">
-              <span class="feature-no">03</span>
-              <strong>聊完即走</strong>
-              <span>对话保存在本机浏览器，下一次打开继续聊。</span>
-            </div>
+          <div class="quick-grid">
+            <button class="quick-card" type="button" data-quick="ai">
+              <span class="quick-no">01</span>
+              <strong>AI 辅助创建</strong>
+              <span>写一句灵感，自动生成人设、开场白与示例对话。</span>
+            </button>
+            <button class="quick-card" type="button" data-quick="persona">
+              <span class="quick-no">02</span>
+              <strong>用户人设与头像</strong>
+              <span>设置你的称呼、头像与人设，加入角色卡对话。</span>
+            </button>
+            <button class="quick-card" type="button" data-quick="appearance">
+              <span class="quick-no">03</span>
+              <strong>全局与角色背景</strong>
+              <span>上传全局背景，角色卡也可以设置专属背景。</span>
+            </button>
+            <button class="quick-card" type="button" data-quick="import">
+              <span class="quick-no">04</span>
+              <strong>导入角色卡</strong>
+              <span>支持 JSON 与 SillyTavern 风格 PNG 角色卡。</span>
+            </button>
           </div>
-          <p class="empty-tip">建议手机选择 <strong>Q4_K_M</strong> 量化的 0.5B–1.5B 小模型，加载更快、内存占用更低。</p>
+          <p class="empty-tip" id="emptyTip">建议手机选择 <strong>Q4_K_M</strong> 量化的 0.5B–1.5B 小模型，加载更快、内存占用更低。</p>
         </div>
         <div class="messages" id="messages" aria-live="polite"></div>
       </div>
 
       <div class="composer-wrap">
+        <div class="attachment-bar" id="attachmentBar" hidden>
+          <img id="attachmentThumb" alt="待发送图片预览">
+          <span class="attachment-name" id="attachmentName"></span>
+          <button class="btn btn--sm" id="removeAttachmentBtn" type="button">移除</button>
+        </div>
         <div class="composer" id="composer">
-          <textarea id="input" rows="1" placeholder="选择模型后开始聊天…" disabled></textarea>
+          <textarea id="input" rows="1" placeholder="连接模型后开始聊天…" disabled></textarea>
           <div class="composer-actions">
+            <button class="btn btn--ghost btn--sm" id="attachBtn" type="button" title="附带图片（需要多模态模型或支持视觉的 API）">图片</button>
+            <input type="file" id="chatImageInput" accept="image/*" hidden>
             <button class="btn btn--ghost btn--sm" id="settingsBtn" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
               参数
             </button>
+            <button class="btn btn--ghost btn--sm" id="composerCharBtn" type="button">角色</button>
             <span class="composer-hint" id="composerHint">Enter 发送 · Shift+Enter 换行</span>
             <button class="btn btn--primary" id="sendBtn" type="button" disabled>发送</button>
             <button class="btn btn--danger" id="stopBtn" type="button" hidden>停止</button>
@@ -114,17 +145,26 @@
     </header>
     <div class="modal-body">
       <div class="model-current" id="modelCurrent">尚未加载模型</div>
+      <div class="load-progress" id="loadProgress" hidden>
+        <div class="load-progress-top">
+          <span id="loadProgressLabel">正在加载模型</span>
+          <strong id="loadProgressPct">0%</strong>
+        </div>
+        <div class="load-progress-track"><i id="loadProgressBar"></i></div>
+        <div class="load-progress-sub" id="loadProgressSub"></div>
+      </div>
 
       <div class="model-actions">
         <button class="btn btn--primary" id="scanDeviceBtn" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
-          扫描设备模型
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          常用模型列表
         </button>
         <button class="btn" id="uploadModelBtn" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
           上传 GGUF 文件
         </button>
         <button class="btn" id="clearListBtn" type="button">清空列表</button>
+        <button class="btn" id="clearCacheBtn" type="button" title="删除浏览器里缓存的模型文件，不会删除设备中的原文件">清理模型缓存</button>
       </div>
       <input type="file" id="fileInput" accept=".gguf" multiple hidden>
       <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
@@ -134,7 +174,13 @@
         <span>或点击选择文件；分片模型请一次选中全部分片</span>
       </div>
 
-      <div class="scan-note" id="scanNote">模型只在本机浏览器读取与运行，不会上传到服务器。点击「扫描设备模型」选择手机里的模型文件夹。</div>
+      <div class="scan-note" id="scanNote">模型只在本机浏览器读取与运行，不会上传到服务器。点击「常用模型列表」查看 Hugging Face 无审查模型，或「上传 GGUF 文件」选择本地模型。</div>
+
+      <div class="recommend-section" id="recommendSection">
+        <div class="section-title"><span>常用模型 · Hugging Face</span><span class="muted">无审查 / 多模态</span></div>
+        <div class="recommend-note">点击右侧「下载并加载」即可下载到浏览器本机运行，首次会缓存（OPFS），下次直接加载。带「多模态」标记的模型会自动搭配 mmproj 视觉编码器，可以在聊天里发送图片。</div>
+        <div class="recommend-list" id="recommendList"></div>
+      </div>
 
       <div class="recent-section" id="recentSection" hidden>
         <div class="section-title"><span>最近加载过的模型</span><span class="muted" id="recentCount"></span></div>
@@ -147,99 +193,496 @@
       </div>
       <input class="text-input" id="modelFilter" type="search" placeholder="按文件名筛选模型…" autocomplete="off">
       <div class="model-list" id="modelList"></div>
-      <div class="model-empty" id="modelEmpty">还没有模型。点击上方「扫描设备模型」选择模型文件夹，或「上传 GGUF 文件」。</div>
+      <div class="model-empty" id="modelEmpty">还没有模型。点击上方「常用模型列表」挑选常用模型，或「上传 GGUF 文件」。</div>
     </div>
   </section>
 </div>
 
-<!-- 参数设置 -->
+<!-- 参数 / 连接 / 外观 -->
 <div class="modal" id="settingsModal" hidden>
   <div class="modal-backdrop" data-close="settings"></div>
   <section class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <header class="modal-head">
       <div>
-        <span class="eyebrow">INFERENCE SETTINGS</span>
-        <h2 id="settingsModalTitle">对话参数</h2>
+        <span class="eyebrow">SETTINGS</span>
+        <h2 id="settingsModalTitle">连接与参数</h2>
       </div>
       <button class="icon-btn" type="button" data-close="settings" aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </header>
     <div class="modal-body">
-      <div class="field">
-        <label for="setSystem">系统提示词</label>
-        <textarea id="setSystem" rows="3" placeholder="告诉模型如何回答…"></textarea>
+      <div class="seg-tabs" id="settingsTabs" role="tablist">
+        <button class="seg-tab is-active" data-stab="connection" type="button" role="tab">连接</button>
+        <button class="seg-tab" data-stab="params" type="button" role="tab">生成参数</button>
+        <button class="seg-tab" data-stab="appearance" type="button" role="tab">外观</button>
       </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label for="setTemp">温度 <output id="tempOut">0.70</output></label>
-          <input id="setTemp" type="range" min="0" max="1.5" step="0.05" value="0.7">
-          <span class="field-hint">越低越稳定，越高越发散</span>
+      <section class="stab-panel" data-sp="connection">
+        <div class="mode-grid">
+          <button class="mode-card" id="modeLocalBtn" data-mode="local" type="button">
+            <span class="mode-tag">LOCAL</span>
+            <strong>本地 GGUF</strong>
+            <span>浏览器内运行，无需密钥</span>
+          </button>
+          <button class="mode-card" id="modeApiBtn" data-mode="api" type="button">
+            <span class="mode-tag">API</span>
+            <strong>自定义 API</strong>
+            <span>OpenAI 兼容接口，填地址与密钥</span>
+          </button>
         </div>
-        <div class="field">
-          <label for="setTopP">Top P <output id="topPOut">0.90</output></label>
-          <input id="setTopP" type="range" min="0.1" max="1" step="0.05" value="0.9">
-          <span class="field-hint">控制候选词范围</span>
-        </div>
-      </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label for="setMaxTokens">单次最多生成（tokens）</label>
-          <select id="setMaxTokens">
-            <option value="128">128</option>
-            <option value="256">256</option>
-            <option value="512">512</option>
-            <option value="1024">1024</option>
-            <option value="2048">2048</option>
-            <option value="4096">4096</option>
-          </select>
+        <div class="model-actions connection-quick-actions">
+          <button class="btn" id="alwaysModelLibraryBtn" type="button">打开模型库 / 推荐下载</button>
         </div>
-        <div class="field">
-          <label for="setCtx">上下文长度（ctx）</label>
-          <select id="setCtx">
-            <option value="1024">1024 · 最省内存</option>
-            <option value="2048">2048 · 推荐</option>
-            <option value="4096">4096 · 中端设备</option>
-            <option value="8192">8192 · 需要较大内存</option>
-          </select>
-        </div>
-      </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label for="setThreads">CPU 线程数</label>
-          <select id="setThreads">
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="3">3</option>
-            <option value="4">4 · 推荐</option>
-            <option value="6">6</option>
-            <option value="8">8</option>
-          </select>
+        <div class="sub-panel" id="localConnPanel">
+          <div class="section-title"><span>本地模型</span><span class="muted" id="localModelSummary">尚未加载</span></div>
+          <div class="model-current" id="setLocalModelCurrent">尚未加载模型</div>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="openModelLibraryBtn" type="button">打开模型库</button>
+            <button class="btn" id="settingsScanBtn" type="button">扫描模型</button>
+            <button class="btn" id="settingsUploadBtn" type="button">上传 GGUF</button>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setCtx">上下文长度（ctx）</label>
+              <select id="setCtx">
+                <option value="1024">1024 · 最省内存</option>
+                <option value="2048">2048 · 推荐</option>
+                <option value="4096">4096 · 中端设备</option>
+                <option value="8192">8192 · 需要较大内存</option>
+                <option value="16384">16384 · 大内存设备</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setMaxTokens">单次最多生成（tokens）</label>
+              <select id="setMaxTokens">
+                <option value="128">128</option>
+                <option value="256">256</option>
+                <option value="512">512</option>
+                <option value="1024">1024</option>
+                <option value="2048">2048</option>
+                <option value="4096">4096</option>
+                <option value="8192">8192</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setThreads">CPU 线程数</label>
+              <select id="setThreads">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4 · 推荐</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setGpu">GPU 层数</label>
+              <select id="setGpu">
+                <option value="auto">自动（支持 WebGPU 时全量加速）</option>
+                <option value="0">0 · 仅 CPU</option>
+                <option value="8">8</option>
+                <option value="16">16</option>
+                <option value="24">24</option>
+                <option value="32">32</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setNBatch">批处理大小（n_batch）</label>
+              <select id="setNBatch">
+                <option value="128">128</option>
+                <option value="256">256 · 推荐</option>
+                <option value="512">512</option>
+                <option value="1024">1024</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setFlashAttn">Flash Attention</label>
+              <select id="setFlashAttn">
+                <option value="false">关闭 · 兼容性最好</option>
+                <option value="true">开启 · 设备支持时加速</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setCacheK">K 缓存类型</label>
+              <select id="setCacheK">
+                <option value="f16">f16 · 最稳定</option>
+                <option value="q8_0">q8_0 · 省内存</option>
+                <option value="q4_0">q4_0 · 最省内存</option>
+                <option value="q5_0">q5_0</option>
+                <option value="q5_1">q5_1</option>
+                <option value="q4_1">q4_1</option>
+                <option value="f32">f32 · 最占内存</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setCacheV">V 缓存类型</label>
+              <select id="setCacheV">
+                <option value="f16">f16 · 最稳定</option>
+                <option value="q8_0">q8_0 · 省内存</option>
+                <option value="q4_0">q4_0 · 最省内存</option>
+                <option value="q5_0">q5_0</option>
+                <option value="q5_1">q5_1</option>
+                <option value="q4_1">q4_1</option>
+                <option value="f32">f32 · 最占内存</option>
+              </select>
+            </div>
+          </div>
+          <p class="settings-note">上下文长度、线程、GPU 层数、批处理与缓存类型会在下次加载本地模型时生效。</p>
         </div>
-        <div class="field">
-          <label for="setGpu">GPU 层数</label>
-          <select id="setGpu">
-            <option value="auto">自动（支持 WebGPU 时全量加速）</option>
-            <option value="0">0 · 仅 CPU</option>
-            <option value="8">8</option>
-            <option value="16">16</option>
-            <option value="24">24</option>
-            <option value="32">32</option>
-          </select>
-        </div>
-      </div>
 
-      <p class="settings-note">上下文长度、线程数和 GPU 层数会在下次加载模型时生效；温度、Top P 和生成上限立即生效。</p>
+        <div class="sub-panel" id="apiConnPanel" hidden>
+          <div class="field">
+            <label for="setApiBase">API 地址（OpenAI 兼容）</label>
+            <input id="setApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+            <span class="field-hint">例如 https://api.openai.com/v1 或你的中转地址，末尾不要带 /chat/completions</span>
+          </div>
+          <div class="field">
+            <label for="setApiKey">API 密钥</label>
+            <div class="input-with-btn">
+              <input id="setApiKey" class="text-input" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
+              <button class="btn btn--sm" id="toggleApiKeyBtn" type="button">显示</button>
+            </div>
+            <span class="field-hint">密钥只保存在本机浏览器里，不会经过巳泷资源库服务器。</span>
+          </div>
+          <div class="field">
+            <label for="setApiModel">模型名称</label>
+            <div class="input-with-btn">
+              <input id="setApiModel" class="text-input" list="apiModelList" placeholder="例如 gpt-4o-mini / deepseek-chat" autocomplete="off" spellcheck="false">
+              <button class="btn btn--sm" id="fetchModelsBtn" type="button">拉取模型</button>
+            </div>
+            <datalist id="apiModelList"></datalist>
+            <span class="field-hint">「拉取模型」会请求 /models 并列出可用模型，可直接选择匹配。</span>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setApiStream">流式输出</label>
+              <select id="setApiStream">
+                <option value="true">开启 · 逐字显示</option>
+                <option value="false">关闭 · 整段返回</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>连接测试</label>
+              <button class="btn" id="testApiBtn" type="button">测试 API 连接</button>
+            </div>
+          </div>
+          <div class="api-result" id="apiTestResult" hidden></div>
+          <p class="settings-note">浏览器会直接请求该 API 地址，服务商需要允许跨域（CORS）。失败时会显示明确的状态码与错误信息。</p>
+        </div>
+      </section>
+
+      <section class="stab-panel" data-sp="params" hidden>
+        <div class="field">
+          <label for="setSystem">全局系统提示词</label>
+          <textarea id="setSystem" rows="3" placeholder="告诉模型如何回答…"></textarea>
+          <span class="field-hint">角色卡的设定会叠加在这里；角色卡的专属系统提示词会覆盖全局提示词。</span>
+        </div>
+        <div class="param-grid">
+          <div class="field">
+            <label for="setTemp">温度（temperature）<output id="tempOut">0.70</output></label>
+            <input id="setTemp" type="range" min="0" max="2" step="0.05" value="0.7">
+            <span class="field-hint">越低越稳定，越高越自由</span>
+          </div>
+          <div class="field">
+            <label for="setTopP">Top P <output id="topPOut">0.90</output></label>
+            <input id="setTopP" type="range" min="0.05" max="1" step="0.05" value="0.9">
+            <span class="field-hint">候选词累计概率范围</span>
+          </div>
+          <div class="field">
+            <label for="setTopK">Top K <output id="topKOut">40</output></label>
+            <input id="setTopK" type="range" min="0" max="200" step="5" value="40">
+            <span class="field-hint">0 为关闭，常用 20–100</span>
+          </div>
+          <div class="field">
+            <label for="setMinP">Min P <output id="minPOut">0.05</output></label>
+            <input id="setMinP" type="range" min="0" max="0.5" step="0.01" value="0.05">
+            <span class="field-hint">过滤低于最高概率一定比例的候选</span>
+          </div>
+          <div class="field">
+            <label for="setTypicalP">Typical P <output id="typicalPOut">1.00</output></label>
+            <input id="setTypicalP" type="range" min="0.1" max="1" step="0.05" value="1">
+            <span class="field-hint">1.00 为关闭</span>
+          </div>
+          <div class="field">
+            <label for="setRepeatPenalty">重复惩罚 <output id="repeatPenaltyOut">1.10</output></label>
+            <input id="setRepeatPenalty" type="range" min="0.8" max="2" step="0.05" value="1.1">
+            <span class="field-hint">1.0 为不惩罚，太高会生硬</span>
+          </div>
+          <div class="field">
+            <label for="setFreqPenalty">频率惩罚 <output id="freqPenaltyOut">0.00</output></label>
+            <input id="setFreqPenalty" type="range" min="0" max="2" step="0.05" value="0">
+            <span class="field-hint">降低高频词重复出现</span>
+          </div>
+          <div class="field">
+            <label for="setPresencePenalty">存在惩罚 <output id="presencePenaltyOut">0.00</output></label>
+            <input id="setPresencePenalty" type="range" min="0" max="2" step="0.05" value="0">
+            <span class="field-hint">鼓励模型引入新话题</span>
+          </div>
+          <div class="field">
+            <label for="setPenaltyLastN">惩罚窗口 <output id="penaltyLastNOut">64</output></label>
+            <input id="setPenaltyLastN" type="range" min="0" max="512" step="8" value="64">
+            <span class="field-hint">检查最近多少个 token（本地模型）</span>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="setSeed">随机种子（seed）</label>
+            <input id="setSeed" class="text-input" type="number" min="-1" max="999999999" step="1" value="-1">
+            <span class="field-hint">-1 为每次随机；相同种子更容易复现回答</span>
+          </div>
+          <div class="field">
+            <label for="setStop">停止词</label>
+            <input id="setStop" class="text-input" type="text" placeholder="用 | 分隔，如 User: | ###">
+            <span class="field-hint">OpenAI 兼容 API 模式生效</span>
+          </div>
+        </div>
+        <p class="settings-note">本地 GGUF：温度、Top P、Top K、Min P、Typical P、重复/频率/存在惩罚都会直接传给推理引擎；上下文长度与生成上限控制内存占用。</p>
+      </section>
+
+      <section class="stab-panel" data-sp="appearance" hidden>
+        <div class="appearance-block">
+          <div class="section-title"><span>全局背景</span><span class="muted" id="globalBgState">未设置</span></div>
+          <div class="bg-preview" id="globalBgPreview"><span>未设置全局背景</span></div>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="uploadGlobalBgBtn" type="button">上传背景图</button>
+            <button class="btn" id="clearGlobalBgBtn" type="button">恢复纯色</button>
+            <input type="file" id="globalBgInput" accept="image/*" hidden>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="setDim">背景蒙层浓度 <output id="dimOut">55%</output></label>
+            <input id="setDim" type="range" min="20" max="90" step="5" value="55">
+            <span class="field-hint">越高文字越清楚</span>
+          </div>
+          <div class="field">
+            <label for="setBlur">背景模糊 <output id="blurOut">4px</output></label>
+            <input id="setBlur" type="range" min="0" max="18" step="1" value="4">
+            <span class="field-hint">只模糊背景，不影响文字与按钮</span>
+          </div>
+        </div>
+        <p class="settings-note">角色卡自带背景时会自动覆盖全局背景；没有单独背景的角色继续使用这里的全局背景。</p>
+        <div class="model-actions">
+          <button class="btn" id="openPersonaFromSettings" type="button">用户人设与头像</button>
+        </div>
+      </section>
+
       <div class="settings-actions">
-        <button class="btn btn--danger-ghost" id="clearChatBtn" type="button">清除聊天记录</button>
+        <button class="btn btn--danger-ghost" id="clearChatBtn" type="button">清空当前对话</button>
         <div class="spacer"></div>
         <button class="btn" id="resetSettingsBtn" type="button">恢复默认</button>
-        <button class="btn btn--primary" id="saveSettingsBtn" type="button">保存</button>
+        <button class="btn btn--primary" id="saveSettingsBtn" type="button">保存设置</button>
       </div>
     </div>
+  </section>
+</div>
+
+<!-- 角色库 -->
+<div class="modal" id="charactersModal" hidden>
+  <div class="modal-backdrop" data-close="characters"></div>
+  <section class="modal-card characters-card" role="dialog" aria-modal="true" aria-labelledby="charactersModalTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">CHARACTER LIBRARY</span>
+        <h2 id="charactersModalTitle">角色库</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="characters" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="library-top">
+        <button class="btn btn--primary" id="newCharacterBtn" type="button">新建角色卡</button>
+        <button class="btn" id="aiNewCharacterBtn" type="button">AI 辅助创建</button>
+        <button class="btn" id="importCharacterBtn" type="button">导入 JSON / PNG</button>
+        <input type="file" id="charImportInput" accept=".json,.png,application/json,image/png" hidden>
+        <span class="muted library-count" id="characterCount">0 个角色</span>
+      </div>
+      <input class="text-input" id="charSearch" type="search" placeholder="搜索角色名称、标签或描述…" autocomplete="off">
+      <div class="character-grid" id="characterList"></div>
+      <div class="model-empty" id="characterEmpty" hidden>还没有角色卡。点击「新建角色卡」或「AI 辅助创建」。</div>
+    </div>
+  </section>
+</div>
+
+<!-- 角色卡编辑 / 创建 -->
+<div class="modal" id="charEditorModal" hidden>
+  <div class="modal-backdrop" data-close="charEditor"></div>
+  <section class="modal-card editor-card" role="dialog" aria-modal="true" aria-labelledby="charEditorTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow" id="charEditorEyebrow">CHARACTER CARD</span>
+        <h2 id="charEditorTitle">新建角色卡</h2>
+      </div>
+      <div class="modal-head-actions">
+        <button class="btn btn--sm" id="charExportJsonBtn" type="button" hidden>导出 JSON</button>
+        <button class="btn btn--sm" id="charExportPngBtn" type="button" hidden>导出 PNG</button>
+        <button class="icon-btn" type="button" data-close="charEditor" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="modal-body editor-body">
+      <section class="ai-assist-box" id="aiAssistBox">
+        <div class="ai-assist-head">
+          <div><span class="eyebrow">AI ASSIST</span><strong>AI 辅助创建</strong></div>
+          <span class="muted" id="aiAssistHint">使用当前加载的模型或已保存的 API</span>
+        </div>
+        <textarea id="aiIdea" rows="2" placeholder="一句灵感：例如「雨夜古堡里的白发吸血鬼医生，外冷内热，擅长毒舌」"></textarea>
+        <div class="ai-assist-actions">
+          <button class="btn btn--primary btn--sm" id="aiGenerateBtn" type="button">AI 生成并填入</button>
+          <span class="muted" id="aiStatus">会生成名字、人设、开场白、示例对话与标签</span>
+        </div>
+      </section>
+
+      <div class="editor-profile">
+        <button class="avatar-upload" id="charAvatarPickBtn" type="button">
+          <span class="avatar-preview" id="charAvatarPreview"></span>
+          <span class="avatar-upload-label">上传头像</span>
+        </button>
+        <input type="file" id="charAvatarInput" accept="image/*" hidden>
+        <div class="editor-profile-fields">
+          <div class="field">
+            <label for="charName">角色名称 *</label>
+            <input id="charName" class="text-input" type="text" placeholder="角色名称" maxlength="60" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="charTags">标签</label>
+            <input id="charTags" class="text-input" type="text" placeholder="用逗号分隔，如 奇幻, 医生, 傲娇" autocomplete="off">
+          </div>
+        </div>
+      </div>
+
+      <div class="seg-tabs editor-tabs" id="charEditorTabs" role="tablist">
+        <button class="seg-tab is-active" data-etab="basic" type="button" role="tab">设定</button>
+        <button class="seg-tab" data-etab="greeting" type="button" role="tab">开场白</button>
+        <button class="seg-tab" data-etab="appearance" type="button" role="tab">头像与背景</button>
+      </div>
+
+      <section class="stab-panel" data-ep="basic">
+        <div class="field">
+          <label for="charDesc">一句话简介</label>
+          <input id="charDesc" class="text-input" type="text" placeholder="显示在角色列表与卡片上的短介绍" maxlength="160" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="charDescription">角色描述</label>
+          <textarea id="charDescription" rows="6" placeholder="外貌、身份、背景故事、与用户的关系…支持 {{char}} 与 {{user}}"></textarea>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="charPersonality">性格</label>
+            <textarea id="charPersonality" rows="3" placeholder="冷静、毒舌、嘴硬心软…"></textarea>
+          </div>
+          <div class="field">
+            <label for="charScenario">当前场景</label>
+            <textarea id="charScenario" rows="3" placeholder="雨夜的古堡诊疗室…"></textarea>
+          </div>
+        </div>
+        <div class="field">
+          <label for="charSystemPrompt">角色专属系统提示词</label>
+          <textarea id="charSystemPrompt" rows="3" placeholder="留空则叠加全局提示词；填写后覆盖全局风格指令"></textarea>
+        </div>
+        <div class="field">
+          <label for="charMesExample">示例对话</label>
+          <textarea id="charMesExample" rows="4" placeholder="<START>&#10;{{user}}: …&#10;{{char}}: …"></textarea>
+        </div>
+        <div class="field">
+          <label for="charNotes">作者备注</label>
+          <textarea id="charNotes" rows="2" placeholder="创作备注、使用提示（不会发给模型）"></textarea>
+        </div>
+      </section>
+
+      <section class="stab-panel" data-ep="greeting" hidden>
+        <div class="field">
+          <label for="charFirstMes">开场白</label>
+          <textarea id="charFirstMes" rows="6" placeholder="角色对用户说的第一句话…"></textarea>
+          <span class="field-hint">新对话开始时自动发送这条开场白。</span>
+        </div>
+        <div class="field">
+          <label for="charAltGreetings">备选开场白</label>
+          <textarea id="charAltGreetings" rows="5" placeholder="每行一条；聊天里可以用「‹ ›」切换不同开场白"></textarea>
+          <span class="field-hint">每条占一行，会自动生成可切换的开场白版本。</span>
+        </div>
+      </section>
+
+      <section class="stab-panel" data-ep="appearance" hidden>
+        <div class="field">
+          <label>角色头像</label>
+          <div class="model-actions">
+            <button class="btn" id="charAvatarPickBtn2" type="button">上传头像</button>
+            <button class="btn btn--danger-ghost" id="charAvatarClearBtn" type="button">恢复默认图标</button>
+          </div>
+          <span class="field-hint">建议 1:1 方图，会自动压缩后保存在本机。</span>
+        </div>
+        <div class="field">
+          <label>角色专属背景</label>
+          <div class="bg-preview char-bg-preview" id="charBgPreview"><span>使用全局背景</span></div>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="charBgPickBtn" type="button">上传角色背景</button>
+            <button class="btn" id="charBgClearBtn" type="button">使用全局背景</button>
+          </div>
+          <span class="field-hint">设置后仅在该角色对话中覆盖全局背景。</span>
+        </div>
+        <input type="file" id="charBgInput" accept="image/*" hidden>
+      </section>
+    </div>
+    <footer class="modal-foot editor-foot">
+      <button class="btn btn--danger-ghost" id="charDeleteBtn" type="button">删除角色</button>
+      <div class="spacer"></div>
+      <button class="btn" data-close="charEditor" type="button">取消</button>
+      <button class="btn btn--primary" id="saveCharacterBtn" type="button">保存角色卡</button>
+    </footer>
+  </section>
+</div>
+
+<!-- 用户人设 -->
+<div class="modal" id="personaModal" hidden>
+  <div class="modal-backdrop" data-close="persona"></div>
+  <section class="modal-card persona-card" role="dialog" aria-modal="true" aria-labelledby="personaModalTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">USER PERSONA</span>
+        <h2 id="personaModalTitle">用户人设</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="persona" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="persona-strip" id="personaList"></div>
+      <div class="persona-editor">
+        <button class="avatar-upload" id="personaAvatarPickBtn" type="button">
+          <span class="avatar-preview" id="personaAvatarPreview"></span>
+          <span class="avatar-upload-label">上传头像</span>
+        </button>
+        <input type="file" id="personaAvatarInput" accept="image/*" hidden>
+        <div class="editor-profile-fields">
+          <div class="field">
+            <label for="personaName">你的称呼 *</label>
+            <input id="personaName" class="text-input" type="text" placeholder="例如：巳泷" maxlength="40" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="personaDesc">人设描述</label>
+            <textarea id="personaDesc" rows="4" placeholder="身份、外貌、性格、与角色的关系…会替换 {{user}} 并加入提示词"></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn btn--danger-ghost" id="personaDeleteBtn" type="button">删除当前</button>
+      <div class="spacer"></div>
+      <button class="btn" id="personaNewBtn" type="button">新建人设</button>
+      <button class="btn btn--primary" id="personaSaveBtn" type="button">保存人设</button>
+    </footer>
   </section>
 </div>
 
