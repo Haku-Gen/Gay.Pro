@@ -8,7 +8,7 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=2026.12.23.8">
+<link rel="stylesheet" href="./styles.css?v=2026.12.23.9">
 </head>
 <body>
 <div class="app" id="app">
@@ -276,6 +276,28 @@
       </div>
 
       <section class="stab-panel" data-sp="connection">
+        <div class="sub-panel terminal-panel" id="terminalConnPanel">
+          <div class="section-title"><span>终端直连（原生速度）</span><span class="muted">llama-server / Ollama</span></div>
+          <p class="settings-note">浏览器里的本地 GGUF 走 WASM，速度受浏览器限制；终端直连让模型在终端里原生运行，网页只负责界面与流式显示，速度接近单文件 HTML。复制命令到终端运行并保持窗口开启；脚本会自动安装 Python 与 llama-cpp，没有模型时会询问是否下载小模型（国内镜像优先，失败自动切国际源）。</p>
+          <div class="field">
+            <label for="terminalOsSelect">终端系统</label>
+            <select id="terminalOsSelect">
+              <option value="unix">Linux / macOS / Termux</option>
+              <option value="windows">Windows PowerShell</option>
+            </select>
+          </div>
+          <div class="terminal-cmd-box">
+            <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh | bash</code>
+            <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制连接命令</button>
+          </div>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="terminalConnectBtn" type="button">连接终端模型</button>
+            <a class="btn" id="openLocalTerminalBtn" href="http://127.0.0.1:18082/" target="_blank" rel="noopener">打开本地终端版</a>
+          </div>
+          <span class="muted" id="terminalConnStatus">先在终端运行命令，再点这里连接</span>
+          <span class="field-hint">在线网页（https）可能被 Chrome 等浏览器拦截对 127.0.0.1 的请求，需要在网站权限里允许「本地网络访问」；更稳的是点「打开本地终端版」：终端桥接会直接提供 http://127.0.0.1:18082/ 的本地页面并自动连接模型，无需授权。本地终端版与在线页面的聊天/设置分开保存，可在设置→备份导出后再导入迁移。端口 18082；可设 MODEL=/路径/模型.gguf 指定已有模型。</span>
+        </div>
+
         <div class="mode-grid">
           <button class="mode-card" id="modeLocalBtn" data-mode="local" type="button">
             <span class="mode-tag">LOCAL</span>
@@ -399,26 +421,6 @@
         </div>
 
         <div class="sub-panel" id="apiConnPanel" hidden>
-          <div class="sub-panel terminal-panel" id="terminalConnPanel">
-            <div class="section-title"><span>终端直连（原生速度）</span><span class="muted">llama-server / Ollama</span></div>
-            <p class="settings-note">浏览器里的本地 GGUF 走 WASM，速度受浏览器限制；终端直连让模型在终端里原生运行，网页只负责界面与流式显示，速度接近单文件 HTML。复制命令到终端运行并保持窗口开启，网页会自动检测并切换。</p>
-            <div class="field">
-              <label for="terminalOsSelect">终端系统</label>
-              <select id="terminalOsSelect">
-                <option value="unix">Linux / macOS / Termux</option>
-                <option value="windows">Windows PowerShell</option>
-              </select>
-            </div>
-            <div class="terminal-cmd-box">
-              <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh | bash</code>
-              <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制连接命令</button>
-            </div>
-            <div class="model-actions">
-              <button class="btn btn--primary" id="terminalConnectBtn" type="button">连接终端模型</button>
-              <span class="muted" id="terminalConnStatus">先在终端运行命令，再点这里连接</span>
-            </div>
-            <span class="field-hint">命令会自动寻找本机 llama-server / Ollama 与 GGUF 模型，启动带 CORS 的本地桥接（127.0.0.1:18082），不会把模型上传到网上。用户可设 MODEL=/路径/模型.gguf 指定模型。</span>
-          </div>
           <div class="field">
             <label for="setApiBase">API 地址（OpenAI 兼容）</label>
             <input id="setApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
@@ -1039,6 +1041,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <noscript><div class="noscript">巳泷酒馆需要启用 JavaScript 才能运行。</div></noscript>
-<script type="module" src="./app.js?v=2026.12.23.8"></script>
+<script type="module" src="./app.js?v=2026.12.23.9"></script>
 </body>
 </html>

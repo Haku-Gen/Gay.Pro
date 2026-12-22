@@ -2950,7 +2950,7 @@ function setLoadingUI(loading, name = '') {
 
 function updateHeaderUI() {
   const apiMode = state.settings.connectionMode === 'api';
-  const terminalMode = apiMode && normalizeApiBase(state.settings.apiBase) === TERMINAL_BASE;
+  const terminalMode = apiMode && isTerminalApiBase(state.settings.apiBase);
   if (state.loading) {
     els.modelName.textContent = '加载中…';
     els.statusDot.className = 'status-dot loading';
@@ -6401,7 +6401,29 @@ async function testApiConnection() {
 
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
-const TERMINAL_VERSION = '2026.12.23.8';
+const TERMINAL_VERSION = '2026.12.23.9';
+
+function isLocalTerminalOrigin() {
+  try {
+    const h = String(location.hostname || '').toLowerCase();
+    return (location.protocol === 'http:' || location.protocol === 'https:')
+      && (h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]')
+      && String(location.port) === '18082';
+  } catch (e) { return false; }
+}
+
+function terminalApiBase() {
+  return isLocalTerminalOrigin() ? `${location.origin}/v1` : TERMINAL_BASE;
+}
+
+function terminalBridgeRoot() {
+  return isLocalTerminalOrigin() ? `${location.origin}/` : 'http://127.0.0.1:18082/';
+}
+
+function isTerminalApiBase(base) {
+  const norm = normalizeApiBase(base);
+  return norm === TERMINAL_BASE || (isLocalTerminalOrigin() && norm === `${location.origin}/v1`);
+}
 
 function terminalCommandFor(os) {
   if (os === 'windows') {
@@ -6419,18 +6441,28 @@ function updateTerminalCommand() {
     sel.value = /Windows/i.test(ua) ? 'windows' : 'unix';
   }
   code.textContent = terminalCommandFor(sel.value);
+  const link = $('openLocalTerminalBtn');
+  if (link) {
+    link.href = terminalBridgeRoot();
+    if (isLocalTerminalOrigin()) {
+      link.hidden = true;
+      const status = $('terminalConnStatus');
+      if (status && /先在终端/.test(status.textContent || '')) status.textContent = '当前已是本地终端版，正在检测终端模型…';
+    }
+  }
 }
 
 async function probeTerminalServer(timeoutMs = 1600) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const base = terminalApiBase();
   try {
-    const res = await fetch(`${TERMINAL_BASE}/models`, { signal: ctrl.signal, cache: 'no-store' });
+    const res = await fetch(`${base}/models`, { signal: ctrl.signal, cache: 'no-store', mode: 'cors' });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = await res.json();
     const arr = Array.isArray(data && data.data) ? data.data : (Array.isArray(data && data.models) ? data.models : []);
     const ids = arr.map(x => x && (x.id || x.name || x.model)).filter(Boolean).map(String);
-    return { ok: true, models: ids, base: TERMINAL_BASE };
+    return { ok: true, models: ids, base };
   } catch (e) {
     return { ok: false, error: e && e.message ? e.message : '连接失败' };
   } finally {
@@ -6443,13 +6475,14 @@ function applyTerminalConnection(models) {
   const prev = String(state.settings.apiModel || '').trim();
   let chosen = ids.includes(prev) ? prev : '';
   if (!chosen) chosen = ids.find(x => /qwen|minicpm|llama|gemma|deepseek|local/i.test(x)) || ids[0] || prev || 'local-model';
+  const base = terminalApiBase();
   state.settings.connectionMode = 'api';
-  state.settings.apiBase = TERMINAL_BASE;
+  state.settings.apiBase = base;
   state.settings.apiKey = '';
   state.settings.apiModel = chosen;
   state.settings.apiStream = 'true';
   writeSettings();
-  if (els.setApiBase) els.setApiBase.value = TERMINAL_BASE;
+  if (els.setApiBase) els.setApiBase.value = base;
   if (els.setApiKey) els.setApiKey.value = '';
   if (els.setApiModel) els.setApiModel.value = chosen;
   if (els.setApiStream) els.setApiStream.value = 'true';
@@ -6467,14 +6500,26 @@ function applyTerminalConnection(models) {
 
 async function connectTerminalServer() {
   const status = $('terminalConnStatus');
-  if (status) status.textContent = '正在检测终端服务 127.0.0.1:18082…';
-  const probe = await probeTerminalServer(2200);
-  if (!probe.ok) {
-    if (status) status.textContent = '未检测到终端服务，请先复制并运行连接命令';
-    showToast('未连接到终端：先在终端运行连接命令并保持窗口开启；若已运行，检查浏览器是否拦截本地 HTTP 请求', 4600);
-    return;
+  const btn = $('terminalConnectBtn');
+  const oldText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '正在检测…'; }
+  if (status) status.textContent = isLocalTerminalOrigin() ? '正在检测本地终端版模型…' : '正在检测终端服务 127.0.0.1:18082…';
+  try {
+    const probe = await probeTerminalServer(2400);
+    if (!probe.ok) {
+      if (isLocalTerminalOrigin()) {
+        if (status) status.textContent = '本地终端版已打开，但还没有模型服务：请确认终端窗口仍在运行并显示「llama-server 已就绪」。';
+        showToast('还没连上终端模型：请检查终端窗口是否仍在运行', 4800);
+      } else {
+        if (status) status.textContent = '连接失败：终端未启动，或浏览器拦截了本地网络请求。请点「打开本地终端版」，或在站点设置里允许「本地网络访问」后重试。';
+        showToast('未检测到终端模型：确认终端显示「桥接已启动」，或点「打开本地终端版」', 5200);
+      }
+      return;
+    }
+    applyTerminalConnection(probe.models);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = oldText; }
   }
-  applyTerminalConnection(probe.models);
 }
 
 function startTerminalAutoConnect(durationMs = 5 * 60 * 1000) {
@@ -6489,7 +6534,7 @@ function startTerminalAutoConnect(durationMs = 5 * 60 * 1000) {
       return;
     }
     // 已经是终端直连且可用就不用重复切换
-    if (state.settings.connectionMode === 'api' && state.settings.apiBase === TERMINAL_BASE) {
+    if (state.settings.connectionMode === 'api' && isTerminalApiBase(state.settings.apiBase)) {
       const p = await probeTerminalServer(1000);
       if (p.ok) {
         clearInterval(state.terminalPollTimer);
@@ -6530,6 +6575,18 @@ function restoreTerminalWait() {
       localStorage.removeItem(TERMINAL_WAIT_KEY);
     }
   } catch (e) {}
+}
+
+async function autoConnectLocalTerminal() {
+  if (!isLocalTerminalOrigin()) return;
+  const status = $('terminalConnStatus');
+  if (status) status.textContent = '本地终端版：正在自动连接终端模型…';
+  const probe = await probeTerminalServer(3000);
+  if (probe.ok) {
+    applyTerminalConnection(probe.models);
+  } else if (status) {
+    status.textContent = '本地终端版已打开，但终端模型服务未就绪，请保持终端窗口开启并刷新。';
+  }
 }
 
 /* ============================================================
@@ -8992,6 +9049,7 @@ async function init() {
     updateScanNote('模型只在本机浏览器读取与运行，不会上传到服务器。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」直接填写自己的 API 地址、密钥和模型名称。');
   }
   refreshRecent();
+  autoConnectLocalTerminal().catch(() => {});
 
   try {
     if (sessionStorage.getItem('sillang_import_done') === '1') {

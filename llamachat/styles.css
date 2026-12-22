@@ -2527,3 +2527,8 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
   .terminal-cmd-box { flex-direction: column; align-items: stretch; }
   .terminal-cmd-box .btn { align-self: flex-end; }
 }
+
+/* v2026.12.23.9：终端直连本地版入口与失败提示 */
+.terminal-panel a.btn { text-decoration: none; }
+.terminal-panel #terminalConnStatus { line-height: 1.6; }
+.terminal-panel .field-hint { display: block; margin-top: 8px; }
