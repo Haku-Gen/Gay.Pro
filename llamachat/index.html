@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#111214">
+<title>巳泷酒馆 — 浏览器本地 GGUF 聊天</title>
+<meta name="description" content="巳泷酒馆在线版：无需终端、无需端口，上传或扫描本机 GGUF 模型，直接在浏览器里聊天。">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 512 512" role="img" aria-label="巳泷酒馆">
+          <g transform="translate(5.325 -2.048) scale(0.8192)">
+            <path d="M600 392L504.249 558L504.137 557.929C487.252 584.069 458.193 600 426.864 600H120L240 392H600Z" fill="currentColor"/>
+            <path d="M240 392H0L199.602 46.0254C216.032 17.5463 246.411 3.25756e-05 279.29 0H466.154L240 392Z" fill="currentColor"/>
+          </g>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>巳泷酒馆</h1>
+        <p id="engineNote">本地 GGUF · 无需终端和端口</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="model-pill" id="modelPill" type="button" title="选择、上传或扫描本地模型">
+        <span class="status-dot" id="statusDot"></span>
+        <span class="model-pill-text" id="modelName">选择模型</span>
+        <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <button class="icon-btn" id="themeBtn" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+      </button>
+      <button class="icon-btn" id="newChatBtn" type="button" title="新建对话" aria-label="新建对话">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="chat-shell">
+    <section class="chat-panel" id="chatPanel">
+      <div class="chat-scroll" id="chatScroll">
+        <div class="empty-state" id="emptyState">
+          <div class="empty-logo" aria-hidden="true">
+            <svg viewBox="0 0 512 512"><g transform="translate(5.325 -2.048) scale(0.8192)">
+              <path d="M600 392L504.249 558L504.137 557.929C487.252 584.069 458.193 600 426.864 600H120L240 392H600Z" fill="currentColor"/>
+              <path d="M240 392H0L199.602 46.0254C216.032 17.5463 246.411 3.25756e-05 279.29 0H466.154L240 392Z" fill="currentColor"/>
+            </g></svg>
+          </div>
+          <span class="eyebrow">LOCAL GGUF · IN BROWSER</span>
+          <h2>本地模型，直接聊</h2>
+          <p>上传 GGUF 模型，或扫描设备里的模型文件夹。模型只在本机浏览器运行，不上传服务器，也不需要启动终端或填写端口地址。</p>
+          <div class="empty-actions">
+            <button class="btn btn--primary" id="emptyPickBtn" type="button">选择 / 扫描模型</button>
+            <button class="btn" id="emptyUploadBtn" type="button">上传 GGUF 文件</button>
+          </div>
+          <div class="feature-grid">
+            <div class="feature-card">
+              <span class="feature-no">01</span>
+              <strong>上传 / 扫描</strong>
+              <span>支持单文件与分片 GGUF，选择文件夹即可查找设备里的模型。</span>
+            </div>
+            <div class="feature-card">
+              <span class="feature-no">02</span>
+              <strong>浏览器推理</strong>
+              <span>WASM / WebGPU 在本机运行，不上传模型，不需要电脑开服务。</span>
+            </div>
+            <div class="feature-card">
+              <span class="feature-no">03</span>
+              <strong>聊完即走</strong>
+              <span>对话保存在本机浏览器，下一次打开继续聊。</span>
+            </div>
+          </div>
+          <p class="empty-tip">建议手机选择 <strong>Q4_K_M</strong> 量化的 0.5B–1.5B 小模型，加载更快、内存占用更低。</p>
+        </div>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer" id="composer">
+          <textarea id="input" rows="1" placeholder="选择模型后开始聊天…" disabled></textarea>
+          <div class="composer-actions">
+            <button class="btn btn--ghost btn--sm" id="settingsBtn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+              参数
+            </button>
+            <span class="composer-hint" id="composerHint">Enter 发送 · Shift+Enter 换行</span>
+            <button class="btn btn--primary" id="sendBtn" type="button" disabled>发送</button>
+            <button class="btn btn--danger" id="stopBtn" type="button" hidden>停止</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 模型选择 / 上传 / 扫描 -->
+<div class="modal" id="modelModal" hidden>
+  <div class="modal-backdrop" data-close="model"></div>
+  <section class="modal-card model-card" role="dialog" aria-modal="true" aria-labelledby="modelModalTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">MODEL LIBRARY</span>
+        <h2 id="modelModalTitle">选择本地模型</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="model" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="model-current" id="modelCurrent">尚未加载模型</div>
+
+      <div class="model-actions">
+        <button class="btn btn--primary" id="scanDeviceBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+          扫描设备模型
+        </button>
+        <button class="btn" id="uploadModelBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+          上传 GGUF 文件
+        </button>
+        <button class="btn" id="clearListBtn" type="button">清空列表</button>
+      </div>
+      <input type="file" id="fileInput" accept=".gguf" multiple hidden>
+      <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+
+      <div class="dropzone" id="dropzone" role="button" tabindex="0">
+        <strong>把 GGUF 文件拖到这里</strong>
+        <span>或点击选择文件；分片模型请一次选中全部分片</span>
+      </div>
+
+      <div class="scan-note" id="scanNote">模型只在本机浏览器读取与运行，不会上传到服务器。点击「扫描设备模型」选择手机里的模型文件夹。</div>
+
+      <div class="recent-section" id="recentSection" hidden>
+        <div class="section-title"><span>最近加载过的模型</span><span class="muted" id="recentCount"></span></div>
+        <div class="recent-list" id="recentList"></div>
+      </div>
+
+      <div class="list-head">
+        <span>发现的模型</span>
+        <span class="muted" id="scanCount">0 个</span>
+      </div>
+      <input class="text-input" id="modelFilter" type="search" placeholder="按文件名筛选模型…" autocomplete="off">
+      <div class="model-list" id="modelList"></div>
+      <div class="model-empty" id="modelEmpty">还没有模型。点击上方「扫描设备模型」选择模型文件夹，或「上传 GGUF 文件」。</div>
+    </div>
+  </section>
+</div>
+
+<!-- 参数设置 -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal-backdrop" data-close="settings"></div>
+  <section class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">INFERENCE SETTINGS</span>
+        <h2 id="settingsModalTitle">对话参数</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="settings" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="field">
+        <label for="setSystem">系统提示词</label>
+        <textarea id="setSystem" rows="3" placeholder="告诉模型如何回答…"></textarea>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="setTemp">温度 <output id="tempOut">0.70</output></label>
+          <input id="setTemp" type="range" min="0" max="1.5" step="0.05" value="0.7">
+          <span class="field-hint">越低越稳定，越高越发散</span>
+        </div>
+        <div class="field">
+          <label for="setTopP">Top P <output id="topPOut">0.90</output></label>
+          <input id="setTopP" type="range" min="0.1" max="1" step="0.05" value="0.9">
+          <span class="field-hint">控制候选词范围</span>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="setMaxTokens">单次最多生成（tokens）</label>
+          <select id="setMaxTokens">
+            <option value="128">128</option>
+            <option value="256">256</option>
+            <option value="512">512</option>
+            <option value="1024">1024</option>
+            <option value="2048">2048</option>
+            <option value="4096">4096</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="setCtx">上下文长度（ctx）</label>
+          <select id="setCtx">
+            <option value="1024">1024 · 最省内存</option>
+            <option value="2048">2048 · 推荐</option>
+            <option value="4096">4096 · 中端设备</option>
+            <option value="8192">8192 · 需要较大内存</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="setThreads">CPU 线程数</label>
+          <select id="setThreads">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4 · 推荐</option>
+            <option value="6">6</option>
+            <option value="8">8</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="setGpu">GPU 层数</label>
+          <select id="setGpu">
+            <option value="auto">自动（支持 WebGPU 时全量加速）</option>
+            <option value="0">0 · 仅 CPU</option>
+            <option value="8">8</option>
+            <option value="16">16</option>
+            <option value="24">24</option>
+            <option value="32">32</option>
+          </select>
+        </div>
+      </div>
+
+      <p class="settings-note">上下文长度、线程数和 GPU 层数会在下次加载模型时生效；温度、Top P 和生成上限立即生效。</p>
+      <div class="settings-actions">
+        <button class="btn btn--danger-ghost" id="clearChatBtn" type="button">清除聊天记录</button>
+        <div class="spacer"></div>
+        <button class="btn" id="resetSettingsBtn" type="button">恢复默认</button>
+        <button class="btn btn--primary" id="saveSettingsBtn" type="button">保存</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<noscript><div class="noscript">巳泷酒馆需要启用 JavaScript 才能运行。</div></noscript>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 
 ![平台](https://img.shields.io/badge/平台-Android%20%7C%20HarmonyOS%20%7C%20Windows%20%7C%20Web-blueviolet)
 ![状态](https://img.shields.io/badge/状态-活跃开发中-orange)
-![版本](https://img.shields.io/badge/版本-v10.4.0-brightgreen)
+![版本](https://img.shields.io/badge/版本-v10.6.3-brightgreen)
 
 ### 一站式网络资源导航平台
 
@@ -20,8 +20,8 @@
 **🚫 年龄限制**：本应用包含大量成人内容，仅限 18 岁及以上用户使用。
 
 * 🔗 [点击前往发布页下载](https://github.com/Haku-Gen/Gay.Pro/releases/tag/gay)
-* 🤖 Android：`SilongResource-10.4.0.apk`（v10.4.0 精简模式 / 即时元素屏蔽 / 跨域直通）
-* 🦋 HarmonyOS：`SilongResource-10.4.0.apk`（安卓兼容环境通用）
+* 🤖 Android：`SilongResource-10.6.3.apk`（v10.6.3 内置加速器 / sing-box + awesome-vpn / 精简屏蔽持久化 / 网页版复刻 / 以图搜图）
+* 🦋 HarmonyOS：`SilongResource-10.6.3.apk`（安卓兼容环境通用）
 * 🖥️ Windows / 多端安装包：见 [Releases](https://github.com/Haku-Gen/Gay.Pro/releases)
 * 🌐 网页版：[https://haku-gen.github.io/Gay.Pro/](https://haku-gen.github.io/Gay.Pro/)
 

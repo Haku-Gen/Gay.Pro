@@ -1,41 +1,24 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta id="theme-color" name="theme-color" content="#fafafb" />
-    <meta name="description" content="A private local model studio, AI chat, and agent workspace that runs entirely in your browser with WebGPU." />
-    <meta name="application-name" content="ChatLLM" />
-    <script>
-      (() => {
-        try {
-          const saved = localStorage.getItem("chatllm-theme:v3");
-          const mode = saved === "light" || saved === "dark" || saved === "system" ? saved : "dark";
-          const resolved = mode === "system"
-            ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-            : mode;
-          document.documentElement.classList.toggle("dark", resolved === "dark");
-          document.documentElement.dataset.theme = resolved;
-          document.documentElement.dataset.themeMode = mode;
-          document.querySelector("#theme-color")?.setAttribute("content", resolved === "dark" ? "#17181a" : "#fafafb");
-        } catch {
-          document.documentElement.dataset.theme = "light";
-          document.documentElement.dataset.themeMode = "system";
-        }
-      })();
-    </script>
-    <link rel="icon" href="./brand/chatllm-icon-192.png" type="image/png" />
-    <link rel="apple-touch-icon" href="./brand/apple-touch-icon.png" />
-    <link rel="manifest" href="./site.webmanifest" />
-    <title>ChatLLM — Local AI Workspace</title>
-    <script type="module" crossorigin src="./assets/index-BD5s6n-N.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/vendor-DvRDkzaM.js">
-    <link rel="modulepreload" crossorigin href="./assets/motion-vendor-zUIxF_Ju.js">
-    <link rel="modulepreload" crossorigin href="./assets/web-llm-client-Vg6UwdD7.js">
-    <link rel="modulepreload" crossorigin href="./assets/markdown-core-CvDcIf1r.js">
-    <link rel="modulepreload" crossorigin href="./assets/markdown-vendor-CnQxsDV0.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-C9qRbuy_.css"></head>
-  <body>
-    <div id="root"></div>
-  </body>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>巳泷酒馆 — 正在打开</title>
+<meta http-equiv="refresh" content="0; url=../llamachat/index.html">
+<style>
+  html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#f1f2ef;color:#111214;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .box{max-width:420px;padding:26px;text-align:center;background:#fff;border:1px solid #b6b9b4;border-radius:16px;box-shadow:0 12px 32px rgba(0,0,0,.1)}
+  h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#666b73;line-height:1.7;margin:0 0 16px}
+  a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border-radius:10px;background:#111214;color:#fff;text-decoration:none;font-size:13px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>巳泷酒馆已升级为在线版</h1>
+  <p>正在打开新的浏览器本地聊天页面：上传或扫描 GGUF 模型即可直接聊天，无需终端和端口。</p>
+  <a href="../llamachat/index.html">立即打开巳泷酒馆</a>
+</div>
+<script>location.replace('../llamachat/index.html');</script>
+</body>
 </html>
