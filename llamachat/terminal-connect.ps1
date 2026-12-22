@@ -1,0 +1,127 @@
+﻿# 巳泷酒馆 · Windows 终端直连脚本
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -Command "irm 'https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=2026.12.23.8' | iex"
+$ErrorActionPreference = 'Continue'
+$PageBase = 'https://haku-gen.github.io/Gay.Pro/llamachat'
+$Version = '2026.12.23.8'
+$BridgePort = if ($env:BRIDGE_PORT) { [int]$env:BRIDGE_PORT } else { 18082 }
+$TargetPort = if ($env:TARGET_PORT) { [int]$env:TARGET_PORT } else { 18080 }
+$Target = if ($env:LLAMA_SERVER_URL) { $env:LLAMA_SERVER_URL.TrimEnd('/') } else { "http://127.0.0.1:$TargetPort" }
+$BridgePath = Join-Path $env:TEMP 'sillang-terminal-bridge.py'
+$spawned = $null
+
+function Test-Http([string]$url) {
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 2 -ErrorAction Stop
+    return ($r.StatusCode -ge 200 -and $r.StatusCode -lt 300)
+  } catch { return $false }
+}
+function Test-Target {
+  if (Test-Http ($Target + '/health')) { return $true }
+  if (Test-Http ($Target + '/v1/models')) { return $true }
+  return $false
+}
+
+$py = $null
+foreach ($name in @('python', 'python3')) {
+  $cmd = Get-Command $name -ErrorAction SilentlyContinue
+  if ($cmd) { $py = $cmd.Source; break }
+}
+if (-not $py) {
+  Write-Host '未找到 Python 3。请先安装：winget install Python.Python.3.12，然后重新打开终端运行本命令。'
+  exit 1
+}
+
+if (Test-Http "http://127.0.0.1:$BridgePort/health") {
+  Write-Host "终端桥接已经在运行：http://127.0.0.1:$BridgePort/v1"
+  Write-Host '回到巳泷酒馆网页即可连接。'
+  exit 0
+}
+
+function Find-Model {
+  if ($env:MODEL -and (Test-Path $env:MODEL)) { return $env:MODEL }
+  $dirs = @((Get-Location).Path, (Join-Path (Get-Location).Path 'models'), (Join-Path $env:USERPROFILE 'models'), (Join-Path $env:USERPROFILE 'Downloads'))
+  foreach ($d in $dirs) {
+    if (Test-Path $d) {
+      $f = Get-ChildItem -Path $d -Filter '*.gguf' -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notmatch 'mmproj|vision' } | Select-Object -First 1
+      if ($f) { return $f.FullName }
+    }
+  }
+  return $null
+}
+
+try {
+  if (-not $env:LLAMA_SERVER_URL -and -not (Test-Target)) {
+    $llama = Get-Command 'llama-server' -ErrorAction SilentlyContinue
+    $llamaPath = if ($llama) { $llama.Source } else { $null }
+    if (-not $llamaPath) {
+      foreach ($cand in @(
+        (Join-Path $env:USERPROFILE 'llama.cpp\build\bin\Release\llama-server.exe'),
+        (Join-Path $env:USERPROFILE 'llama.cpp\build\bin\llama-server.exe'),
+        'C:\llama.cpp\llama-server.exe'
+      )) { if (Test-Path $cand) { $llamaPath = $cand; break } }
+    }
+    if ($llamaPath) {
+      $model = Find-Model
+      if (-not $model) {
+        Write-Host '找到了 llama-server，但没有找到 GGUF 模型。请指定模型后重试：'
+        Write-Host "  `$env:MODEL='C:\路径\模型.gguf'; irm '$PageBase/terminal-connect.ps1?v=$Version' | iex"
+        exit 1
+      }
+      $ctx = if ($env:CTX) { $env:CTX } else { '4096' }
+      $threads = if ($env:THREADS) { $env:THREADS } else { '4' }
+      $ngl = if ($env:NGL) { $env:NGL } else { '99' }
+      Write-Host "找到模型：$model"
+      Write-Host '正在启动 llama-server（原生 CPU/GPU）…'
+      $argList = @('-m', ('"' + $model + '"'), '--host', '127.0.0.1', '--port', "$TargetPort", '-c', "$ctx", '-t', "$threads", '-ngl', "$ngl")
+      $spawned = Start-Process -FilePath $llamaPath -ArgumentList $argList -PassThru -WindowStyle Hidden
+      $ok = $false
+      for ($i = 0; $i -lt 180; $i++) {
+        if (Test-Target) { $ok = $true; break }
+        if ($spawned.HasExited) { break }
+        Start-Sleep -Seconds 1
+      }
+      if (-not $ok) {
+        Write-Host 'llama-server 启动失败或超时。请确认模型路径和 llama-server 可执行文件正确。'
+        exit 1
+      }
+      Write-Host 'llama-server 已就绪。'
+    } elseif (Get-Command 'ollama' -ErrorAction SilentlyContinue) {
+      Write-Host '未找到 llama-server，改用 Ollama。'
+      if (-not (Test-Http 'http://127.0.0.1:11434/api/tags')) {
+        $spawned = Start-Process -FilePath 'ollama' -ArgumentList @('serve') -PassThru -WindowStyle Hidden
+        for ($i = 0; $i -lt 30; $i++) {
+          if (Test-Http 'http://127.0.0.1:11434/api/tags') { break }
+          Start-Sleep -Seconds 1
+        }
+      }
+      if (-not (Test-Http 'http://127.0.0.1:11434/api/tags')) {
+        Write-Host 'Ollama 启动失败。'; exit 1
+      }
+      $models = & ollama list 2>$null | Select-Object -Skip 1 | Where-Object { $_.Trim() } | Select-Object -First 1
+      if (-not $models) {
+        Write-Host 'Ollama 已启动但还没有模型，请先运行：ollama pull qwen2.5:1.5b'
+        exit 1
+      }
+      $Target = 'http://127.0.0.1:11434'
+      Write-Host '使用 Ollama 本地模型。'
+    } else {
+      Write-Host '未找到本地模型服务。请先准备以下任意一种：'
+      Write-Host '  1) llama.cpp 的 llama-server 和一个 .gguf 模型（推荐）'
+      Write-Host '  2) Ollama（先 ollama pull qwen2.5:1.5b）'
+      exit 1
+    }
+  }
+
+  Write-Host '正在下载终端桥接脚本…'
+  Invoke-WebRequest -UseBasicParsing -Uri "$PageBase/terminal-bridge.py?v=$Version" -OutFile $BridgePath
+  Write-Host "本地模型地址：$Target"
+  Write-Host "桥接地址：http://127.0.0.1:$BridgePort/v1"
+  Write-Host '请保持此终端窗口开启，回到巳泷酒馆网页；网页会自动检测并切换到终端直连。'
+  & $py $BridgePath --port $BridgePort --target $Target
+} finally {
+  if ($spawned -and -not $spawned.HasExited) {
+    Write-Host "正在停止本脚本启动的模型服务（PID $($spawned.Id)）…"
+    Stop-Process -Id $spawned.Id -Force -ErrorAction SilentlyContinue
+  }
+}

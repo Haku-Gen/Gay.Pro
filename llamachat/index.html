@@ -8,7 +8,7 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=2026.12.23.7">
+<link rel="stylesheet" href="./styles.css?v=2026.12.23.8">
 </head>
 <body>
 <div class="app" id="app">
@@ -111,6 +111,21 @@
         </div>
         <div class="messages" id="messages" aria-live="polite"></div>
       </div>
+      <nav class="chat-quick-nav" id="chatQuickNav" aria-label="快速滑动" hidden>
+        <button class="quick-nav-btn" type="button" data-quick-nav="top" title="回到顶部" aria-label="回到顶部">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14M12 20V8M6 14l6-6 6 6"/></svg>
+        </button>
+        <button class="quick-nav-btn" type="button" data-quick-nav="prev" title="上一条消息" aria-label="上一条消息">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>
+        </button>
+        <span class="quick-nav-count" id="quickNavCount">0/0</span>
+        <button class="quick-nav-btn" type="button" data-quick-nav="next" title="下一条消息" aria-label="下一条消息">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg>
+        </button>
+        <button class="quick-nav-btn" type="button" data-quick-nav="bottom" title="回到底部" aria-label="回到底部">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20h14M12 4v12M6 10l6 6 6-6"/></svg>
+        </button>
+      </nav>
 
       <div class="composer-wrap">
         <div class="plugin-bar" id="pluginBar" hidden></div>
@@ -379,10 +394,31 @@
               </select>
             </div>
           </div>
+          <label class="check-line" for="setFastLocal"><input id="setFastLocal" type="checkbox" checked> <span>本地极速模式（精简角色示例与重复提示，首字更快）</span></label>
           <p class="settings-note">默认配置：上下文长度 1024、CPU 核心 / 线程 4、GPU 自动、批处理 256、K/V 缓存 f16（最稳定）。修改后会在下次加载本地模型时生效。</p>
         </div>
 
         <div class="sub-panel" id="apiConnPanel" hidden>
+          <div class="sub-panel terminal-panel" id="terminalConnPanel">
+            <div class="section-title"><span>终端直连（原生速度）</span><span class="muted">llama-server / Ollama</span></div>
+            <p class="settings-note">浏览器里的本地 GGUF 走 WASM，速度受浏览器限制；终端直连让模型在终端里原生运行，网页只负责界面与流式显示，速度接近单文件 HTML。复制命令到终端运行并保持窗口开启，网页会自动检测并切换。</p>
+            <div class="field">
+              <label for="terminalOsSelect">终端系统</label>
+              <select id="terminalOsSelect">
+                <option value="unix">Linux / macOS / Termux</option>
+                <option value="windows">Windows PowerShell</option>
+              </select>
+            </div>
+            <div class="terminal-cmd-box">
+              <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh | bash</code>
+              <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制连接命令</button>
+            </div>
+            <div class="model-actions">
+              <button class="btn btn--primary" id="terminalConnectBtn" type="button">连接终端模型</button>
+              <span class="muted" id="terminalConnStatus">先在终端运行命令，再点这里连接</span>
+            </div>
+            <span class="field-hint">命令会自动寻找本机 llama-server / Ollama 与 GGUF 模型，启动带 CORS 的本地桥接（127.0.0.1:18082），不会把模型上传到网上。用户可设 MODEL=/路径/模型.gguf 指定模型。</span>
+          </div>
           <div class="field">
             <label for="setApiBase">API 地址（OpenAI 兼容）</label>
             <input id="setApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
@@ -441,7 +477,8 @@
         <div class="sub-panel">
           <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启）</span></label>
           <label class="check-line" for="setShowForgetLine"><input id="setShowForgetLine" type="checkbox" checked> <span>显示动态遗忘曲线与遗忘线（默认开启）</span></label>
-          <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话；遗忘线会动态显示哪些历史对话已经进入摘要或移出上下文，方便你及时调整。关闭遗忘线只隐藏提示，不影响压缩功能。</span>
+          <label class="check-line" for="setFullyForget"><input id="setFullyForget" type="checkbox"> <span>彻底遗忘模式（每发一条新消息丢弃最早一条，空间不足时继续丢弃，默认关闭）</span></label>
+          <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话；遗忘线会动态显示哪些历史对话已经进入摘要或移出上下文，方便你及时调整。关闭遗忘线只隐藏提示，不影响压缩功能。彻底遗忘开启后，压缩也放不下时会从最早的消息开始一条条永久删除，发一条新的就忘掉最早一条。</span>
         </div>
         <div class="param-grid">
           <div class="field">
@@ -622,7 +659,7 @@
           <div class="section-title"><span>添加自定义插件</span><span class="muted">提示词插件</span></div>
           <div class="field">
             <label for="customPluginName">插件名称</label>
-            <input id="customPluginName" class="text-input" type="text" placeholder="例如：翻译官 / 猫娘语气" autocomplete="off">
+            <input id="customPluginName" class="text-input" type="text" placeholder="例如：翻译官 / 代码助手 / 文风润色" autocomplete="off">
           </div>
           <div class="field">
             <label for="customPluginPrompt">插件指令（会追加到系统提示词）</label>
@@ -630,6 +667,14 @@
           </div>
           <div class="model-actions">
             <button class="btn btn--primary" id="addCustomPluginBtn" type="button">安装自定义插件</button>
+          </div>
+        </div>
+        <div class="sub-panel">
+          <div class="section-title"><span>上传压缩包插件</span><span class="muted">ZIP · DSH / DSH Go 兼容</span></div>
+          <p class="settings-note">支持 DeepSeek Harness（DSH）与 DSH Go 插件包，也支持带 plugin.json / prompt.md / SKILL.md 的普通提示词插件 ZIP。网页会读取插件声明、提示词与技能文件安装为系统指令；DSH 的 Node 可执行工具代码不能在浏览器里运行。</p>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="importPluginZipBtn" type="button">选择 ZIP 插件包</button>
+            <input type="file" id="pluginZipInput" accept=".zip,application/zip" hidden>
           </div>
         </div>
       </section>
@@ -910,6 +955,30 @@
   </section>
 </div>
 
+<!-- 上下文已满 -->
+<div class="modal" id="contextOverflowModal" hidden>
+  <div class="modal-backdrop" data-close="contextOverflow"></div>
+  <section class="modal-card overflow-card" role="dialog" aria-modal="true" aria-labelledby="contextOverflowTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">CONTEXT FULL</span>
+        <h2 id="contextOverflowTitle">上下文已占满</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="contextOverflow" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <p class="settings-note" id="contextOverflowText">当前对话加上系统设定已经超过上下文长度，自动压缩后仍然放不下。可以新建会话，或开启「彻底遗忘」继续：之后每次发送新消息时，最早的历史消息会一条条永久消失。</p>
+      <div class="model-actions">
+        <button class="btn btn--primary" id="overflowNewChatBtn" type="button">新建会话</button>
+        <button class="btn" id="overflowForgetBtn" type="button">彻底遗忘并继续</button>
+        <button class="btn" type="button" data-close="contextOverflow">取消</button>
+      </div>
+    </div>
+  </section>
+</div>
+
 <!-- 代码在线预览 -->
 <div class="modal" id="codePreviewModal" hidden>
   <div class="modal-backdrop" data-close="codePreview"></div>
@@ -970,6 +1039,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <noscript><div class="noscript">巳泷酒馆需要启用 JavaScript 才能运行。</div></noscript>
-<script type="module" src="./app.js?v=2026.12.23.7"></script>
+<script type="module" src="./app.js?v=2026.12.23.8"></script>
 </body>
 </html>

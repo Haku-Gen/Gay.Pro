@@ -2445,3 +2445,85 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
   .preview-card { width: 100%; height: 92dvh; max-height: 92dvh; border-radius: 18px 18px 0 0; }
   .preview-frame { min-height: 0; }
 }
+
+/* ============ v2026.12.23.8：右侧快速滑动键 / 终端直连 / 上下文已满 ============ */
+.chat-panel { position: relative; }
+.chat-quick-nav {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  transform: translate(14px, -50%);
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.chat-quick-nav.is-visible {
+  opacity: 1;
+  transform: translate(0, -50%);
+  pointer-events: auto;
+}
+.quick-nav-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.quick-nav-btn:hover { background: var(--panel-3); border-color: var(--line); color: var(--ink); }
+.quick-nav-btn:active { transform: scale(.96); }
+.quick-nav-btn svg { width: 17px; height: 17px; }
+.quick-nav-count {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  padding: 2px 0 3px;
+  letter-spacing: -.02em;
+}
+.msg--focus .msg-bubble { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.terminal-panel { border: 1px solid var(--line); background: var(--panel-2); }
+.terminal-cmd-box { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
+.terminal-cmd-box code {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+.terminal-cmd-box .btn { flex: 0 0 auto; }
+.terminal-panel .model-actions { align-items: center; flex-wrap: wrap; gap: 8px; }
+#terminalConnStatus { font-size: 11px; }
+.overflow-card { width: min(560px, 94vw); }
+.overflow-card .settings-note { margin: 0 0 14px; line-height: 1.7; }
+.overflow-card .model-actions { flex-wrap: wrap; }
+
+@media (max-width: 720px) {
+  .chat-quick-nav { right: 6px; padding: 5px 3px; gap: 4px; }
+  .quick-nav-btn { width: 33px; height: 33px; border-radius: 11px; }
+  .quick-nav-btn svg { width: 15px; height: 15px; }
+  .terminal-cmd-box { flex-direction: column; align-items: stretch; }
+  .terminal-cmd-box .btn { align-self: flex-end; }
+}
