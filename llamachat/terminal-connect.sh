@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 巳泷酒馆 · 终端直连一键脚本
-# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.9" | bash
+# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.10" | bash
 # 指定模型：... | MODEL=/path/to/model.gguf bash
 # 低配快速版：... | AUTO_MODEL=2 bash （不询问，直接下载 Qwen2.5-0.5B）
 set -u
 
 PAGE_BASE="https://haku-gen.github.io/Gay.Pro/llamachat"
-VERSION="2026.12.23.9"
+VERSION="2026.12.23.10"
 BRIDGE_PORT="${BRIDGE_PORT:-18082}"
 TARGET_PORT="${TARGET_PORT:-18080}"
 TARGET="${LLAMA_SERVER_URL:-http://127.0.0.1:${TARGET_PORT}}"
@@ -44,7 +44,11 @@ ensure_python() {
   [ -n "$PY" ] && return 0
   if is_termux && command -v pkg >/dev/null 2>&1; then
     say "未找到 Python 3，正在通过 Termux 自动安装（pkg install -y python）…"
-    pkg install -y python || true
+    if ! pkg install -y python; then
+      say "直接安装失败，正在更新 Termux 软件源后重试（pkg update -y）…"
+      pkg update -y || true
+      pkg install -y python || true
+    fi
   elif command -v apt-get >/dev/null 2>&1; then
     say "未找到 Python 3，正在尝试通过 apt 安装…"
     if [ "$(id -u)" -eq 0 ]; then
@@ -103,6 +107,9 @@ cleanup() {
     say "正在停止本脚本启动的模型服务（PID $SPAWNED_PID）…"
     kill "$SPAWNED_PID" >/dev/null 2>&1 || true
   fi
+  if is_termux && command -v termux-wake-unlock >/dev/null 2>&1; then
+    termux-wake-unlock >/dev/null 2>&1 || true
+  fi
 }
 
 open_local_web() {
@@ -110,6 +117,7 @@ open_local_web() {
   say ""
   say "本地终端版（推荐直接打开，不再受在线网页本地网络权限限制）："
   say "  $url"
+  say "终端桥接 API：http://127.0.0.1:${BRIDGE_PORT}/v1（网页设置里的「终端桥接地址」可手动填 http://127.0.0.1:${BRIDGE_PORT}）"
   say "保持本终端窗口开启；关闭窗口或按 Ctrl+C 会停止终端模型服务。"
   say ""
   if is_termux; then
@@ -257,6 +265,9 @@ spawn_llama_server() {
 }
 
 ensure_python
+if is_termux && command -v termux-wake-lock >/dev/null 2>&1; then
+  termux-wake-lock >/dev/null 2>&1 || true
+fi
 trap cleanup INT TERM EXIT
 
 # 已经启动过新版桥接就直接复用
@@ -279,6 +290,12 @@ if [ -z "${LLAMA_SERVER_URL:-}" ] && ! target_ready; then
     say "未找到 llama-server，正在通过 Termux 自动安装 llama-cpp（pkg install -y llama-cpp）…"
     pkg install -y llama-cpp || true
     LLAMA_BIN="$(resolve_llama_bin || true)"
+    if [ -z "$LLAMA_BIN" ]; then
+      say "llama-cpp 尚未就绪，正在更新 Termux 软件源后重试（pkg update -y）…"
+      pkg update -y || true
+      pkg install -y llama-cpp || true
+      LLAMA_BIN="$(resolve_llama_bin || true)"
+    fi
   fi
   if [ -n "$LLAMA_BIN" ]; then
     if ! choose_model "${1:-}"; then

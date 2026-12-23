@@ -713,6 +713,20 @@ function safeFileName(name) {
 }
 
 function downloadBlob(blob, filename) {
+  try {
+    if (window.Android && typeof window.Android.saveBase64File === 'function' && blob && blob.size <= 80 * 1024 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const dataUrl = String(reader.result || '');
+          const idx = dataUrl.indexOf(',');
+          window.Android.saveBase64File(filename, blob.type || 'application/octet-stream', idx >= 0 ? dataUrl.slice(idx + 1) : '');
+        } catch (e) {}
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
+  } catch (e) {}
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -2956,7 +2970,7 @@ function updateHeaderUI() {
     els.statusDot.className = 'status-dot loading';
   } else if (apiMode && state.settings.apiModel) {
     els.modelName.textContent = shortName(state.settings.apiModel, 22);
-    els.modelPill.title = terminalMode ? `终端直连：${normalizeApiBase(state.settings.apiBase)}（模型在终端原生运行）` : `当前 API：${normalizeApiBase(state.settings.apiBase)}（点击修改连接）`;
+    els.modelPill.title = terminalMode ? (isNativeAppHost() ? `应用内本地桥接：${normalizeApiBase(state.settings.apiBase)}（原生引擎已连接，无需 Termux）` : `终端直连：${normalizeApiBase(state.settings.apiBase)}（模型在终端原生运行）`) : `当前 API：${normalizeApiBase(state.settings.apiBase)}（点击修改连接）`;
     els.statusDot.className = 'status-dot loaded';
   } else if (!apiMode && state.loaded) {
     els.modelName.textContent = shortName(state.loaded.name, 22);
@@ -6401,7 +6415,18 @@ async function testApiConnection() {
 
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
-const TERMINAL_VERSION = '2026.12.23.9';
+const TERMINAL_ADDR_KEY = 'llama_chat_terminal_addr_v1';
+const TERMINAL_VERSION = '2026.12.23.10';
+const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
+const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
+
+function isNativeAppHost() {
+  try {
+    if (window.Android && typeof window.Android.getDeviceInfo === 'function') return true;
+    const q = new URLSearchParams(location.search).get('native');
+    return q === '1';
+  } catch (e) { return false; }
+}
 
 function isLocalTerminalOrigin() {
   try {
@@ -6412,17 +6437,42 @@ function isLocalTerminalOrigin() {
   } catch (e) { return false; }
 }
 
+function normalizeTerminalRoot(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return TERMINAL_DEFAULT_ROOT;
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  try {
+    const u = new URL(s);
+    let path = u.pathname.replace(/\/+$/, '');
+    if (/\/v1$/i.test(path)) path = path.slice(0, -3);
+    return `${u.protocol}//${u.host}${path}`;
+  } catch (e) { return TERMINAL_DEFAULT_ROOT; }
+}
+
+function terminalRoot() {
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return location.origin;
+  const input = $('terminalAddrInput');
+  const raw = (input && String(input.value || '').trim()) || lsGet(TERMINAL_ADDR_KEY, '') || TERMINAL_DEFAULT_ROOT;
+  return normalizeTerminalRoot(raw);
+}
+
 function terminalApiBase() {
-  return isLocalTerminalOrigin() ? `${location.origin}/v1` : TERMINAL_BASE;
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return `${location.origin}/v1`;
+  return `${terminalRoot()}/v1`;
 }
 
 function terminalBridgeRoot() {
-  return isLocalTerminalOrigin() ? `${location.origin}/` : 'http://127.0.0.1:18082/';
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return `${location.origin}/`;
+  return `${terminalRoot()}/`;
 }
 
 function isTerminalApiBase(base) {
   const norm = normalizeApiBase(base);
-  return norm === TERMINAL_BASE || (isLocalTerminalOrigin() && norm === `${location.origin}/v1`);
+  if (!norm) return false;
+  if (norm === TERMINAL_BASE) return true;
+  if ((isNativeAppHost() || isLocalTerminalOrigin()) && norm === `${location.origin}/v1`) return true;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost):\d+\/v1$/i.test(norm) && norm === normalizeApiBase(`${terminalRoot()}/v1`)) return true;
+  return false;
 }
 
 function terminalCommandFor(os) {
@@ -6435,53 +6485,112 @@ function terminalCommandFor(os) {
 function updateTerminalCommand() {
   const sel = $('terminalOsSelect');
   const code = $('terminalCmdText');
+  const link = $('openLocalTerminalBtn');
+  const input = $('terminalAddrInput');
+  const native = isNativeAppHost();
+  const localOrigin = isLocalTerminalOrigin();
+  const status = $('terminalConnStatus');
+  if (input && !native && !localOrigin) {
+    const saved = lsGet(TERMINAL_ADDR_KEY, '');
+    if (saved && document.activeElement !== input) input.value = saved;
+  }
+  if (native) {
+    if (sel) sel.disabled = true;
+    if (code) code.textContent = '应用内已内置本地终端桥接，打开即自动连接，无需外部终端';
+    if (link) link.hidden = true;
+    if (input) { input.value = location.origin; input.disabled = true; }
+    if (status && /先在终端|等待终端|当前已是/.test(status.textContent || '')) status.textContent = '应用内桥接自动检测中…';
+    return;
+  }
   if (!sel || !code) return;
   if (!sel.dataset.touched) {
     const ua = String(navigator.userAgent || '');
     sel.value = /Windows/i.test(ua) ? 'windows' : 'unix';
   }
-  code.textContent = terminalCommandFor(sel.value);
-  const link = $('openLocalTerminalBtn');
+  if (!localOrigin) code.textContent = terminalCommandFor(sel.value);
   if (link) {
     link.href = terminalBridgeRoot();
-    if (isLocalTerminalOrigin()) {
-      link.hidden = true;
-      const status = $('terminalConnStatus');
-      if (status && /先在终端/.test(status.textContent || '')) status.textContent = '当前已是本地终端版，正在检测终端模型…';
-    }
+    if (localOrigin) link.hidden = true;
+  }
+  if (localOrigin && status && /先在终端|当前已是/.test(status.textContent || '')) {
+    status.textContent = '当前已是本地终端版，正在检测终端模型…';
   }
 }
 
-async function probeTerminalServer(timeoutMs = 1600) {
+async function probeTerminalBase(base, timeoutMs = 1600) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const base = terminalApiBase();
+  const apiBase = normalizeApiBase(base);
   try {
-    const res = await fetch(`${base}/models`, { signal: ctrl.signal, cache: 'no-store', mode: 'cors' });
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const res = await fetch(`${apiBase}/models`, { signal: ctrl.signal, cache: 'no-store', mode: 'cors' });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, base: apiBase };
     const data = await res.json();
     const arr = Array.isArray(data && data.data) ? data.data : (Array.isArray(data && data.models) ? data.models : []);
     const ids = arr.map(x => x && (x.id || x.name || x.model)).filter(Boolean).map(String);
-    return { ok: true, models: ids, base };
+    return { ok: true, models: ids, base: apiBase };
   } catch (e) {
-    return { ok: false, error: e && e.message ? e.message : '连接失败' };
+    return { ok: false, error: e && e.message ? e.message : '连接失败', base: apiBase };
   } finally {
     clearTimeout(timer);
   }
 }
 
-function applyTerminalConnection(models) {
+function probeTerminalServer(timeoutMs = 1600, baseOverride) {
+  return probeTerminalBase(baseOverride || terminalApiBase(), timeoutMs);
+}
+
+async function scanTerminalServers(timeoutMs = 850) {
+  const roots = [];
+  const cur = !isNativeAppHost() && !isLocalTerminalOrigin() ? terminalRoot() : '';
+  if (cur) roots.push(cur);
+  for (const p of TERMINAL_SCAN_PORTS) roots.push(`http://127.0.0.1:${p}`);
+  const seen = new Set();
+  const list = [];
+  for (const root of roots) {
+    const base = normalizeApiBase(`${root}/v1`);
+    if (!base || seen.has(base)) continue;
+    seen.add(base);
+    list.push(base);
+  }
+  return new Promise(resolve => {
+    let left = list.length;
+    let settled = false;
+    if (!left) { resolve({ ok: false, error: '没有可扫描的端口' }); return; }
+    for (const base of list) {
+      probeTerminalBase(base, timeoutMs).then(r => {
+        if (settled) return;
+        if (r.ok) { settled = true; resolve(r); return; }
+        left -= 1;
+        if (left <= 0) resolve({ ok: false, error: '未发现可用终端桥接' });
+      }).catch(() => {
+        if (settled) return;
+        left -= 1;
+        if (left <= 0) resolve({ ok: false, error: '未发现可用终端桥接' });
+      });
+    }
+  });
+}
+
+function applyTerminalConnection(models, baseOverride, opts) {
+  const options = opts || {};
   const ids = Array.isArray(models) ? models : [];
   const prev = String(state.settings.apiModel || '').trim();
   let chosen = ids.includes(prev) ? prev : '';
   if (!chosen) chosen = ids.find(x => /qwen|minicpm|llama|gemma|deepseek|local/i.test(x)) || ids[0] || prev || 'local-model';
-  const base = terminalApiBase();
+  const base = normalizeApiBase(baseOverride || terminalApiBase());
+  const native = isNativeAppHost();
   state.settings.connectionMode = 'api';
   state.settings.apiBase = base;
   state.settings.apiKey = '';
   state.settings.apiModel = chosen;
   state.settings.apiStream = 'true';
   writeSettings();
+  if (!native && !isLocalTerminalOrigin()) {
+    const root = base.replace(/\/v1$/i, '');
+    try { lsSet(TERMINAL_ADDR_KEY, root); } catch (e) {}
+    const input = $('terminalAddrInput');
+    if (input) input.value = root;
+  }
   if (els.setApiBase) els.setApiBase.value = base;
   if (els.setApiKey) els.setApiKey.value = '';
   if (els.setApiModel) els.setApiModel.value = chosen;
@@ -6493,32 +6602,73 @@ function applyTerminalConnection(models) {
   updateComposerState();
   try { localStorage.removeItem(TERMINAL_WAIT_KEY); } catch (e) {}
   const status = $('terminalConnStatus');
-  if (status) status.textContent = `已连接：${chosen}`;
-  closeModal('settings');
-  showToast(`终端直连已启用：${shortName(chosen, 26)} · 模型在终端原生运行`, 3800);
+  if (status) status.textContent = `${native ? '应用内桥接' : '已连接'}：${chosen}`;
+  if (!options.keepModal) closeModal('settings');
+  if (!options.silent) {
+    showToast(native
+      ? `应用内本地桥接已启用：${shortName(chosen, 26)} · 无需 Termux 直接对话`
+      : `终端直连已启用：${shortName(chosen, 26)} · 模型在终端原生运行`, 3800);
+  } else if (native) {
+    showToast(`应用内本地桥接已自动连接：${shortName(chosen, 26)}`, 2600);
+  }
 }
 
 async function connectTerminalServer() {
   const status = $('terminalConnStatus');
   const btn = $('terminalConnectBtn');
   const oldText = btn ? btn.textContent : '';
+  const native = isNativeAppHost();
+  const localOrigin = isLocalTerminalOrigin();
   if (btn) { btn.disabled = true; btn.textContent = '正在检测…'; }
-  if (status) status.textContent = isLocalTerminalOrigin() ? '正在检测本地终端版模型…' : '正在检测终端服务 127.0.0.1:18082…';
+  if (status) {
+    status.textContent = native ? '正在检测应用内本地桥接…'
+      : (localOrigin ? '正在检测本地终端版模型…' : `正在检测终端服务 ${terminalRoot().replace(/^https?:\/\//, '')}…`);
+  }
   try {
-    const probe = await probeTerminalServer(2400);
+    let probe = await probeTerminalServer(native || localOrigin ? 2400 : 1800);
+    if (!probe.ok && !native && !localOrigin) {
+      if (status) status.textContent = '直接连接失败，正在自动扫描常见端口…';
+      probe = await scanTerminalServers(850);
+    }
     if (!probe.ok) {
-      if (isLocalTerminalOrigin()) {
+      if (native) {
+        if (status) status.textContent = '应用内本地桥接未就绪：请确认已打开 AI资源管家 主界面，或返回重进重试。';
+        showToast('应用内桥接未就绪：返回重进 AI资源管家', 4200);
+      } else if (localOrigin) {
         if (status) status.textContent = '本地终端版已打开，但还没有模型服务：请确认终端窗口仍在运行并显示「llama-server 已就绪」。';
         showToast('还没连上终端模型：请检查终端窗口是否仍在运行', 4800);
       } else {
-        if (status) status.textContent = '连接失败：终端未启动，或浏览器拦截了本地网络请求。请点「打开本地终端版」，或在站点设置里允许「本地网络访问」后重试。';
-        showToast('未检测到终端模型：确认终端显示「桥接已启动」，或点「打开本地终端版」', 5200);
+        if (status) status.textContent = '连接失败：已自动扫描常见端口仍未发现终端桥接。请确认终端窗口显示「桥接 API 地址」，或在上面手动填写桥接地址（如 http://127.0.0.1:18082），或点「打开本地终端版」。在线 HTTPS 页面需要允许浏览器「本地网络访问」权限。';
+        showToast('未检测到终端模型：确认终端仍开启，或手动填写桥接地址后重试', 5200);
       }
       return;
     }
-    applyTerminalConnection(probe.models);
+    applyTerminalConnection(probe.models, probe.base);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = oldText; }
+  }
+}
+
+async function scanTerminalFromButton() {
+  const btn = $('scanTerminalBtn');
+  const status = $('terminalConnStatus');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '扫描中…'; }
+  if (status) status.textContent = '正在扫描本机常见端口（18082 / 18080 / 8080 / 11434 / 18090-18095）…';
+  try {
+    const probe = await scanTerminalServers(820);
+    if (probe.ok) {
+      const root = probe.base.replace(/\/v1$/i, '');
+      const input = $('terminalAddrInput');
+      if (input) input.value = root;
+      try { lsSet(TERMINAL_ADDR_KEY, root); } catch (e) {}
+      applyTerminalConnection(probe.models, probe.base);
+    } else {
+      if (status) status.textContent = '自动扫描未发现终端桥接：请确认终端窗口仍在运行，或手动填写桥接地址后点「连接终端模型」。';
+      showToast('没有扫描到终端桥接：可手动填写地址再连接', 4200);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = old; }
   }
 }
 
@@ -6533,7 +6683,6 @@ function startTerminalAutoConnect(durationMs = 5 * 60 * 1000) {
       try { localStorage.removeItem(TERMINAL_WAIT_KEY); } catch (e) {}
       return;
     }
-    // 已经是终端直连且可用就不用重复切换
     if (state.settings.connectionMode === 'api' && isTerminalApiBase(state.settings.apiBase)) {
       const p = await probeTerminalServer(1000);
       if (p.ok) {
@@ -6547,7 +6696,7 @@ function startTerminalAutoConnect(durationMs = 5 * 60 * 1000) {
     if (probe.ok) {
       clearInterval(state.terminalPollTimer);
       state.terminalPollTimer = null;
-      applyTerminalConnection(probe.models);
+      applyTerminalConnection(probe.models, probe.base);
     }
   };
   tick();
@@ -6562,7 +6711,7 @@ async function copyTerminalCommand() {
   try { localStorage.setItem(TERMINAL_WAIT_KEY, JSON.stringify({ expires: Date.now() + 5 * 60 * 1000 })); } catch (e) {}
   startTerminalAutoConnect(5 * 60 * 1000);
   const status = $('terminalConnStatus');
-  if (status) status.textContent = '已复制命令，等待终端连接（每 2 秒自动检测）…';
+  if (status) status.textContent = '已复制命令，等待终端连接（每 2 秒自动检测；也可手动填写地址后点连接）…';
   showToast('已复制终端连接命令，去终端粘贴运行；连上后网页会自动切换', 4200);
 }
 
@@ -6577,15 +6726,39 @@ function restoreTerminalWait() {
   } catch (e) {}
 }
 
+async function autoConnectNativeApp() {
+  if (!isNativeAppHost()) return;
+  const status = $('terminalConnStatus');
+  const nativeBase = `${location.origin}/v1`;
+  const s = state.settings;
+  const externalApi = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase) && String(s.apiKey || '').trim();
+  if (externalApi) return;
+  for (let i = 0; i < 12; i++) {
+    const probe = await probeTerminalBase(nativeBase, 1400);
+    if (probe.ok) {
+      applyTerminalConnection(probe.models, probe.base, { silent: false });
+      if (status) status.textContent = `应用内桥接已连接：${probe.models[0] || 'local-gguf'}`;
+      return;
+    }
+    await new Promise(r => setTimeout(r, 350));
+  }
+  if (status) status.textContent = '应用内本地桥接未就绪：请返回主界面后重新打开 AI资源管家。';
+}
+
 async function autoConnectLocalTerminal() {
+  if (isNativeAppHost()) {
+    await autoConnectNativeApp();
+    return;
+  }
   if (!isLocalTerminalOrigin()) return;
   const status = $('terminalConnStatus');
   if (status) status.textContent = '本地终端版：正在自动连接终端模型…';
   const probe = await probeTerminalServer(3000);
   if (probe.ok) {
-    applyTerminalConnection(probe.models);
+    applyTerminalConnection(probe.models, probe.base, { silent: true });
+    if (status) status.textContent = `已连接：${probe.models[0] || 'local-gguf'}`;
   } else if (status) {
-    status.textContent = '本地终端版已打开，但终端模型服务未就绪，请保持终端窗口开启并刷新。';
+    status.textContent = '本地终端版已打开，但终端模型服务未就绪，请保持终端窗口开启并刷新；也可以手动填写桥接地址后点连接。';
   }
 }
 
@@ -8600,6 +8773,22 @@ function bindEvents() {
   if (copyTerminalCmdBtn) copyTerminalCmdBtn.addEventListener('click', copyTerminalCommand);
   const terminalConnectBtn = $('terminalConnectBtn');
   if (terminalConnectBtn) terminalConnectBtn.addEventListener('click', connectTerminalServer);
+  const scanTerminalBtn = $('scanTerminalBtn');
+  if (scanTerminalBtn) scanTerminalBtn.addEventListener('click', scanTerminalFromButton);
+  const terminalAddrInput = $('terminalAddrInput');
+  if (terminalAddrInput) {
+    const savedTerminalAddr = lsGet(TERMINAL_ADDR_KEY, '');
+    if (savedTerminalAddr) terminalAddrInput.value = savedTerminalAddr;
+    terminalAddrInput.addEventListener('change', () => {
+      const val = normalizeTerminalRoot(terminalAddrInput.value);
+      terminalAddrInput.value = val;
+      try { lsSet(TERMINAL_ADDR_KEY, val); } catch (e) {}
+      updateTerminalCommand();
+    });
+    terminalAddrInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); connectTerminalServer(); }
+    });
+  }
   const importPluginZipBtn = $('importPluginZipBtn');
   const pluginZipInput = $('pluginZipInput');
   if (importPluginZipBtn && pluginZipInput) {
@@ -8952,6 +9141,9 @@ async function copyText(text) {
       await navigator.clipboard.writeText(text);
       return;
     }
+  } catch (e) {}
+  try {
+    if (window.Android && typeof window.Android.copyText === 'function') { window.Android.copyText(text); return; }
   } catch (e) {}
   const ta = document.createElement('textarea');
   ta.value = text;

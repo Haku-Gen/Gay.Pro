@@ -8,7 +8,7 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=2026.12.23.9">
+<link rel="stylesheet" href="./styles.css?v=2026.12.23.10">
 </head>
 <body>
 <div class="app" id="app">
@@ -286,8 +286,15 @@
               <option value="windows">Windows PowerShell</option>
             </select>
           </div>
+          <div class="field">
+            <label for="terminalAddrInput">终端桥接地址（可手动填写，或点「自动扫描」查找本机端口）</label>
+            <div class="terminal-addr-row">
+              <input id="terminalAddrInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:18082" value="http://127.0.0.1:18082">
+              <button class="btn btn--sm" id="scanTerminalBtn" type="button">自动扫描</button>
+            </div>
+          </div>
           <div class="terminal-cmd-box">
-            <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh | bash</code>
+            <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.10 | bash</code>
             <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制连接命令</button>
           </div>
           <div class="model-actions">
@@ -295,7 +302,7 @@
             <a class="btn" id="openLocalTerminalBtn" href="http://127.0.0.1:18082/" target="_blank" rel="noopener">打开本地终端版</a>
           </div>
           <span class="muted" id="terminalConnStatus">先在终端运行命令，再点这里连接</span>
-          <span class="field-hint">在线网页（https）可能被 Chrome 等浏览器拦截对 127.0.0.1 的请求，需要在网站权限里允许「本地网络访问」；更稳的是点「打开本地终端版」：终端桥接会直接提供 http://127.0.0.1:18082/ 的本地页面并自动连接模型，无需授权。本地终端版与在线页面的聊天/设置分开保存，可在设置→备份导出后再导入迁移。端口 18082；可设 MODEL=/路径/模型.gguf 指定已有模型。</span>
+          <span class="field-hint">连接按钮会先检测上方填写的地址，失败会自动扫描常见端口（18082 / 18080 / 8080 / 11434 / 18090-18095）。在线网页（https）可能被 Chrome 等浏览器拦截对 127.0.0.1 的请求，需要在网站权限里允许「本地网络访问」；更稳的是点「打开本地终端版」：终端桥接会直接提供本地页面并自动连接模型，无需授权。本地终端版与在线页面的聊天/设置分开保存，可在设置→备份导出后再导入迁移。可设 MODEL=/路径/模型.gguf 或 BRIDGE_PORT=18083 指定已有模型和端口。</span>
         </div>
 
         <div class="mode-grid">
@@ -1041,6 +1048,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <noscript><div class="noscript">巳泷酒馆需要启用 JavaScript 才能运行。</div></noscript>
-<script type="module" src="./app.js?v=2026.12.23.9"></script>
+<script type="module" src="./app.js?v=2026.12.23.10"></script>
 </body>
 </html>

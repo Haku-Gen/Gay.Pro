@@ -2532,3 +2532,18 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
 .terminal-panel a.btn { text-decoration: none; }
 .terminal-panel #terminalConnStatus { line-height: 1.6; }
 .terminal-panel .field-hint { display: block; margin-top: 8px; }
+
+/* ============ v2026.12.23.10：终端桥接地址手动填写 / 自动扫描 ============ */
+.terminal-addr-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.terminal-addr-row input {
+  flex: 1;
+  min-width: 0;
+}
+.terminal-addr-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
