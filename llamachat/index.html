@@ -741,14 +741,16 @@
 
       <section class="stab-panel" data-sp="backup" hidden>
         <div class="appearance-block">
-          <div class="section-title"><span>本地备份与恢复</span><span class="muted">不包含模型文件</span></div>
-          <p class="settings-note">导出内容：全部聊天记录、角色卡与背景图、用户人设与头像、全局背景、主题、API 地址与密钥、生成参数。模型文件（GGUF）不会写入备份，换设备或换浏览器后重新上传或下载即可。</p>
+          <div class="section-title"><span>全量数据备份与迁移</span><span class="muted">不包含模型文件</span></div>
+          <p class="settings-note">导出内容：全部聊天记录、收藏、角色卡与背景图、用户人设、世界书、预设、插件与自定义插件、操作记录、主题、API 地址与密钥、生成参数。模型文件（GGUF）体积太大不会写入备份，更新后重新下载或上传即可。</p>
           <div class="model-actions">
-            <button class="btn btn--primary" id="exportBackupBtn" type="button">下载备份数据</button>
+            <button class="btn btn--primary" id="exportBackupBtn" type="button">下载全量备份</button>
             <button class="btn" id="importBackupBtn" type="button">导入备份恢复</button>
+            <button class="btn" id="viewActivityBtn" type="button">查看操作记录</button>
             <input type="file" id="backupImportInput" accept=".json,application/json" hidden>
           </div>
-          <p class="settings-note" id="backupStatusText">导入会覆盖当前设备上的聊天、角色、设置与背景数据，模型文件保留不动。备份文件内含 API 密钥，请妥善保管。</p>
+          <p class="settings-note" id="backupStatusText">导入会覆盖当前设备上的聊天、角色、收藏、世界书、预设、插件、操作记录与设置，模型文件保留不动。备份文件内含 API 密钥，请妥善保管。</p>
+          <p class="settings-note">软件升级使用同一包名与签名覆盖安装时，本机数据（聊天、收藏、操作记录）会保留；换新版本或重装前先在「下载全量备份」，新版本里点「导入备份恢复」即可把全部记录搬过去。APP 内备份文件会保存到 Download/SillangTavern。</p>
         </div>
       </section>
 
@@ -1115,6 +1117,22 @@
       <input class="text-input" id="resModalSearch" type="search" placeholder="搜索站点、关键词…" autocomplete="off">
       <div class="seg-tabs" id="resModalCats" role="tablist"></div>
       <div id="resModalSites" class="plugin-list" style="margin-top:10px"></div>
+    </div>
+  </section>
+</div>
+<div class="modal" id="activityModal" hidden>
+  <div class="modal-backdrop" data-close="activity"></div>
+  <section class="modal-card" role="dialog" aria-modal="true" aria-label="操作记录">
+    <header class="modal-head">
+      <div><span class="eyebrow">ACTIVITY</span><h2>操作记录</h2></div>
+      <button class="icon-btn" type="button" data-close="activity" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <p class="settings-note" id="activityModalNote">最近的操作记录会保存在本机，并随全量备份一起导出。</p>
+      <pre id="activityLogView" style="white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.6;max-height:55vh;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)"></pre>
+      <div class="model-actions"><button class="btn btn--sm btn--danger-ghost" id="clearActivityBtn" type="button">清空操作记录</button></div>
     </div>
   </section>
 </div>

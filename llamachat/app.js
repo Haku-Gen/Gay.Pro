@@ -18,6 +18,8 @@ const KEYS = {
   presetsLegacy: 'llama_chat_presets_v1',
   activePreset: 'llama_chat_active_preset_v1',
   tavernMerged: 'llama_chat_tavern_merged_v1',
+  favorites: 'llama_chat_favorites_v1',
+  activityLog: 'llama_chat_activity_log_v1',
   lastLoadedChat: 'llama_chat_last_loaded_v1',
   slotAssignments: 'llama_chat_slot_assignments_v1',
   loadedSlots: 'llama_chat_loaded_slots_v1',
@@ -590,6 +592,7 @@ const state = {
   slotAssignments: {},
   loadRole: 'chat',
   worldbookLoaded: false,
+  favorites: [],
   worldbook: [],
   presetsLegacy: [],
   activePresetId: '',
@@ -1159,6 +1162,80 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: mime });
 }
 
+/* ============================================================
+ * 全量记录：操作日志 / 收藏
+ * ============================================================ */
+
+const MAX_ACTIVITY_LOG = 1200;
+
+function getActivityLog() {
+  const arr = lsGetJson(KEYS.activityLog, []);
+  return Array.isArray(arr) ? arr : [];
+}
+
+function logOperation(kind, detail) {
+  try {
+    const arr = getActivityLog();
+    arr.push({ ts: Date.now(), kind: String(kind || '操作'), detail: String(detail || '').slice(0, 300) });
+    if (arr.length > MAX_ACTIVITY_LOG) arr.splice(0, arr.length - MAX_ACTIVITY_LOG);
+    lsSet(KEYS.activityLog, JSON.stringify(arr));
+  } catch (e) {}
+}
+
+function loadFavorites() {
+  const arr = lsGetJson(KEYS.favorites, []);
+  state.favorites = Array.isArray(arr) ? arr.filter(f => f && (f.content || f.title)) : [];
+}
+
+function saveFavorites() {
+  try { lsSet(KEYS.favorites, JSON.stringify(state.favorites || [])); } catch (e) {}
+}
+
+function toggleMessageFavorite(index) {
+  const msg = state.messages[index];
+  if (!msg) return;
+  const char = characterForMessage(msg);
+  const ts = Number(msg.ts) || Date.now();
+  if (msg.favorite === true) {
+    msg.favorite = false;
+    state.favorites = (state.favorites || []).filter(f => !(String(f.charId) === String(state.activeCharacterId) && Number(f.ts) === ts && String(f.content) === String(msg.content)));
+    saveFavorites(); saveMessages(); renderMessages();
+    logOperation('取消收藏', `${char.name} · ${String(msg.content || '').slice(0, 60)}`);
+    showToast('已取消收藏', 1800);
+  } else {
+    msg.favorite = true;
+    const rec = {
+      id: `fav_${state.activeCharacterId || 'char'}_${ts}_${(state.favorites || []).length}`,
+      charId: state.activeCharacterId || '',
+      charName: char.name || '',
+      sessionId: state.activeSessionId || '',
+      role: msg.role || 'assistant',
+      content: String(msg.content || ''),
+      ts,
+      createdAt: Date.now(),
+    };
+    state.favorites = [rec, ...(state.favorites || []).filter(f => !(String(f.charId) === String(rec.charId) && Number(f.ts) === ts && String(f.content) === rec.content))].slice(0, 1000);
+    saveFavorites(); saveMessages(); renderMessages();
+    logOperation('收藏消息', `${char.name} · ${String(msg.content || '').slice(0, 60)}`);
+    showToast('已收藏，随全量备份一起保存', 2200);
+  }
+}
+
+function renderActivityLogModal() {
+  const view = $('activityLogView');
+  const note = $('activityModalNote');
+  const log = getActivityLog();
+  const favCount = (state.favorites || []).length;
+  if (note) note.textContent = `已记录 ${log.length} 条操作（最多保留 ${MAX_ACTIVITY_LOG} 条） · 已收藏 ${favCount} 条消息；这些记录都会写入全量备份。`;
+  if (!view) return;
+  if (!log.length) { view.textContent = '还没有操作记录。'; return; }
+  view.textContent = log.slice(-300).reverse().map(item => {
+    let when = '';
+    try { when = new Date(item.ts).toLocaleString(); } catch (e) { when = String(item.ts || ''); }
+    return `[${when}] ${item.kind}：${item.detail}`;
+  }).join('\n');
+}
+
 async function collectBackupPayload() {
   const [characters, personas, chats, metaRaw, sessionsRaw] = await Promise.all([
     tvGetAll('characters'),
@@ -1180,7 +1257,7 @@ async function collectBackupPayload() {
   }
   return {
     app: 'sillang-tavern',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     settings: state.settings,
     theme: lsGet(KEYS.theme, 'light'),
@@ -1188,6 +1265,14 @@ async function collectBackupPayload() {
     activePersonaId: lsGet(KEYS.activePersona, ''),
     activeSessions: lsGet(KEYS.activeSessions, '{}'),
     legacyMessages: lsGet(KEYS.legacyMessages, ''),
+    favorites: state.favorites || [],
+    activityLog: getActivityLog(),
+    extras: {
+      worldbook: state.worldbook || [],
+      presetsLegacy: state.presetsLegacy || [],
+      activePresetId: state.activePresetId || '',
+      downloadedManifest: Object.values(state.downloaded || {}).map(r => ({ id: r.id, name: r.name, repo: r.repo, sizeBytes: r.sizeBytes, files: r.files, source: r.source, createdAt: r.createdAt, recommendId: r.recommendId, mmprojUrl: r.mmprojUrl })),
+    },
     tavern: { characters, personas, chats, meta, sessions: sessionsRaw },
   };
 }
@@ -1197,14 +1282,15 @@ async function exportBackupData() {
   const statusEl = document.getElementById('backupStatusText');
   try {
     if (btn) { btn.disabled = true; btn.textContent = '正在打包…'; }
+    logOperation('导出全量备份', `收藏 ${(state.favorites || []).length} 条 · 操作记录 ${getActivityLog().length} 条`);
     const payload = await collectBackupPayload();
     const json = JSON.stringify(payload);
     const blob = new Blob([json], { type: 'application/json' });
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
     downloadBlob(blob, `sillang-tavern-backup-${stamp}.json`);
-    if (statusEl) statusEl.textContent = `已导出备份（${fmtSize(blob.size)}）：包含聊天记录、角色、设置与背景图，不包含模型文件。`;
-    showToast(`备份已导出（${fmtSize(blob.size)}），模型文件未包含`, 3600);
+    if (statusEl) statusEl.textContent = `已导出全量备份（${fmtSize(blob.size)}）：包含聊天、收藏、角色、世界书、预设、插件、操作记录与设置，不包含模型文件。`;
+    showToast(`全量备份已导出（${fmtSize(blob.size)}），模型文件未包含`, 3600);
   } catch (e) {
     showToast(`备份导出失败：${e && e.message ? e.message : e}`, 3800);
   } finally {
@@ -1228,7 +1314,7 @@ async function importBackupFile(file) {
   }
   let when = '';
   try { when = new Date(data.exportedAt || Date.now()).toLocaleString(); } catch (e) {}
-  if (!window.confirm(`导入备份${when ? `（${when}）` : ''}会覆盖当前设备上的全部角色、聊天记录、设置与背景图，模型文件保留不动。是否继续？`)) return;
+  if (!window.confirm(`导入备份${when ? `（${when}）` : ''}会恢复全部角色、聊天记录、收藏、世界书、预设、插件、操作记录与设置，模型文件保留不动。是否继续？`)) return;
 
   const btn = document.getElementById('importBackupBtn');
   const statusEl = document.getElementById('backupStatusText');
@@ -1275,7 +1361,22 @@ async function importBackupFile(file) {
     else lsDel(KEYS.legacyMessages);
 
     state.settings = loadSettings();
+    if (Array.isArray(data.favorites)) {
+      state.favorites = data.favorites.filter(f => f && f.content);
+      saveFavorites();
+    }
+    if (Array.isArray(data.activityLog)) {
+      const merged = [...data.activityLog.filter(x => x && x.ts), ...getActivityLog()].slice(-MAX_ACTIVITY_LOG);
+      try { lsSet(KEYS.activityLog, JSON.stringify(merged)); } catch (e) {}
+    }
+    const extras = data.extras && typeof data.extras === 'object' ? data.extras : null;
+    if (extras) {
+      if (Array.isArray(extras.worldbook)) { state.worldbook = extras.worldbook; saveWorldbook(); }
+      if (Array.isArray(extras.presetsLegacy)) { state.presetsLegacy = extras.presetsLegacy; saveLegacyPresets(); }
+      if (typeof extras.activePresetId === 'string') saveActivePresetId(extras.activePresetId);
+    }
     state.importingBackup = true;
+    logOperation('导入全量备份', `${characters.length} 个角色 · ${chats.length} 份聊天 · ${(state.favorites || []).length} 条收藏`);
     if (statusEl) statusEl.textContent = `导入完成：${characters.length} 个角色、${chats.length} 份聊天记录，正在刷新界面…`;
     showToast(`导入完成：${characters.length} 个角色、${chats.length} 份聊天记录，正在刷新…`, 2600);
     try { sessionStorage.setItem('sillang_import_done', '1'); } catch (e) {}
@@ -1460,6 +1561,7 @@ function normalizeMessage(m) {
     swipes: swipes && swipes.length > 1 ? swipes : undefined,
     swipeIndex: swipes && swipes.length > 1 ? swipeIndex : undefined,
     isGreeting: m.isGreeting === true ? true : undefined,
+    favorite: m.favorite === true ? true : undefined,
   };
 }
 
@@ -1517,6 +1619,7 @@ function trimMessagesForStorage(messages) {
         out.swipeIndex = m.swipeIndex || 0;
       }
       if (m.isGreeting) out.isGreeting = true;
+      if (m.favorite) out.favorite = true;
       return out;
     });
 }
@@ -2160,6 +2263,7 @@ function messageActionButtons(msg, index) {
   const isAssistant = msg.role === 'assistant';
   const canZip = isAssistant && isPluginInstalled('code_studio') && extractPathCodeFiles(msg.content).length > 0;
   return `${isAssistant ? `<button class="copy-btn" type="button" data-regenerate-index="${index}">重新生成</button>` : ''}
+    <button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
     <button class="copy-btn" type="button" data-edit-index="${index}">编辑</button>
     <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
     ${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
@@ -3879,6 +3983,7 @@ async function saveDownloadedRecordToLocal(recordId) {
       await saveSingleFileToLocal(file, f.name || f.opfsName);
       okCount += 1;
     }
+    logOperation('模型保存到本地', `${record.name} · ${okCount} 个文件`);
     showToast(`已保存到本地目录：${shortName(record.name, 24)}（${okCount} 个文件）`, 4200);
   } catch (e) {
     if (e && e.name === 'AbortError') showToast('已取消保存', 2200);
@@ -5099,6 +5204,7 @@ async function importLegacyTavernData() {
         ? '检测到旧版酒馆数据，但内容已经全部合并过，无需重复导入。'
         : '当前设备没有检测到旧版酒馆数据（旧版酒馆需与当前页面同源并曾打开过）。';
     if (statusEl) statusEl.textContent = msg;
+    logOperation('旧版酒馆融合', msg);
     showToast(msg, 4200);
   } catch (e) {
     const msg = `旧版数据融合失败：${e && e.message ? e.message : e}`;
@@ -6055,6 +6161,7 @@ async function sendMessage() {
   const pending = state.pendingImage;
   const pendingFile = state.pendingFile;
   if (!text && !pending && !pendingFile) return;
+  logOperation('发送消息', `${state.groupMode ? '群聊' : activeCharacter().name} · ${(text || (pendingFile && pendingFile.name) || '图片').slice(0, 80)}`);
 
   if (pending && state.settings.connectionMode === 'local' && !localSupportsImage()) {
     if (!visionSlotAvailable()) {
@@ -6455,6 +6562,10 @@ function openModal(name) {
     const m = $('resourceModal');
     if (m) m.hidden = false;
     renderResourceModal();
+  } else if (name === 'activity') {
+    const m = $('activityModal');
+    if (m) m.hidden = false;
+    renderActivityLogModal();
   }
 }
 
@@ -6478,6 +6589,7 @@ function closeModal(name) {
   } else if (name === 'groupChat') { const m = $('groupChatModal'); if (m) m.hidden = true; }
   else if (name === 'contextOverflow') { const m = $('contextOverflowModal'); if (m) m.hidden = true; }
   else if (name === 'resource') { const m = $('resourceModal'); if (m) m.hidden = true; }
+  else if (name === 'activity') { const m = $('activityModal'); if (m) m.hidden = true; }
 }
 
 function openModelModal() {
@@ -6684,6 +6796,7 @@ function asyncClampNumber(v, min, max, fallback) {
 }
 
 function saveSettingsForm() {
+  logOperation('保存设置', '连接、生成参数、外观或语音设置已更新');
   const prevMode = state.settings.connectionMode;
   const prevPlugins = state.settings.plugins && typeof state.settings.plugins === 'object' ? state.settings.plugins : {};
   const prevCustomPlugins = Array.isArray(state.settings.customPlugins) ? state.settings.customPlugins : [];
@@ -9320,6 +9433,23 @@ function bindEvents() {
       saveLegacyPresets(); renderLegacyPresetsUI();
     }
   });
+  const viewActivityBtn = $('viewActivityBtn');
+  if (viewActivityBtn) viewActivityBtn.addEventListener('click', () => openModal('activity'));
+  const clearActivityBtn = $('clearActivityBtn');
+  if (clearActivityBtn) clearActivityBtn.addEventListener('click', () => {
+    if (!window.confirm('清空本机操作记录？已收藏的消息与聊天记录不会删除。')) return;
+    try { lsDel(KEYS.activityLog); } catch (e) {}
+    renderActivityLogModal();
+    showToast('操作记录已清空', 2000);
+  });
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('button, a[href], [role="button"]');
+    if (!el) return;
+    const label = (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!label) return;
+    const tag = el.id ? ` #${el.id}` : '';
+    logOperation('点击', `${label}${tag}`);
+  }, true);
   const resModalCats = $('resModalCats');
   if (resModalCats) resModalCats.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-res-cat]');
@@ -9680,6 +9810,11 @@ function bindEvents() {
       speakTextForMessage(Number(speakBtn.getAttribute('data-speak-index')));
       return;
     }
+    const favBtn = e.target.closest('[data-fav-index]');
+    if (favBtn) {
+      toggleMessageFavorite(Number(favBtn.getAttribute('data-fav-index')));
+      return;
+    }
     const branchBtn = e.target.closest('[data-branch-index]');
     if (branchBtn) {
       branchChatFrom(Number(branchBtn.getAttribute('data-branch-index')));
@@ -9711,8 +9846,8 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      const order = ['contextOverflow', 'editMessage', 'codePreview', 'groupChat', 'persona', 'sessions', 'charEditor', 'characters', 'settings', 'model'];
-      const map = { contextOverflow: $('contextOverflowModal'), editMessage: $('editMessageModal'), codePreview: $('codePreviewModal'), groupChat: $('groupChatModal'), persona: els.personaModal, sessions: $('sessionsModal'), charEditor: els.charEditorModal, characters: els.charactersModal, settings: els.settingsModal, model: els.modelModal };
+      const order = ['activity', 'resource', 'contextOverflow', 'editMessage', 'codePreview', 'groupChat', 'persona', 'sessions', 'charEditor', 'characters', 'settings', 'model'];
+      const map = { activity: $('activityModal'), resource: $('resourceModal'), contextOverflow: $('contextOverflowModal'), editMessage: $('editMessageModal'), codePreview: $('codePreviewModal'), groupChat: $('groupChatModal'), persona: els.personaModal, sessions: $('sessionsModal'), charEditor: els.charEditorModal, characters: els.charactersModal, settings: els.settingsModal, model: els.modelModal };
       for (const name of order) {
         if (map[name] && !map[name].hidden) { closeModal(name); break; }
       }
@@ -9797,7 +9932,9 @@ async function init() {
   try { theme = lsGet(KEYS.theme, 'light') || 'light'; } catch (e) {}
   applyTheme(theme);
   loadDownloadedManifest();
+  loadFavorites();
   ensureLegacyTavernState();
+  logOperation('启动软件', '进入巳泷酒馆');
   loadSlotAssignments();
   bindEvents();
   bindQuickNav();
