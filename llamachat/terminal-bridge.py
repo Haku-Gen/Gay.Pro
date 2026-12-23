@@ -33,6 +33,7 @@ STATIC_FILES = {
     "app.js",
     "styles.css",
     "favicon.svg",
+    "resource_data.js",
     "vendor/wllama.js",
     "vendor/wllama.wasm",
 }
@@ -199,7 +200,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 "target": target,
                 "bridge": "sillang",
                 "web": True,
-                "version": "2026.12.23.10",
+                "version": "2026.12.23.11",
                 "local_url": "http://127.0.0.1:%d/" % self.server.server_address[1],
             })
             return

@@ -8,7 +8,7 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=2026.12.23.10">
+<link rel="stylesheet" href="./styles.css?v=2026.12.23.11">
 </head>
 <body>
 <div class="app" id="app">
@@ -272,6 +272,7 @@
         <button class="seg-tab" data-stab="appearance" type="button" role="tab">外观</button>
         <button class="seg-tab" data-stab="voice" type="button" role="tab">语音</button>
         <button class="seg-tab" data-stab="plugins" type="button" role="tab">插件</button>
+        <button class="seg-tab" data-stab="tavern" type="button" role="tab">酒馆融合</button>
         <button class="seg-tab" data-stab="backup" type="button" role="tab">备份</button>
       </div>
 
@@ -294,7 +295,7 @@
             </div>
           </div>
           <div class="terminal-cmd-box">
-            <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.10 | bash</code>
+            <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.11 | bash</code>
             <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制连接命令</button>
           </div>
           <div class="model-actions">
@@ -688,6 +689,56 @@
         </div>
       </section>
 
+      <section class="stab-panel" data-sp="tavern" hidden>
+        <div class="sub-panel">
+          <div class="section-title"><span>旧版酒馆数据融合</span><span class="muted">软件内旧酒馆 → 当前网页版</span></div>
+          <p class="settings-note">一键读取软件内旧版酒馆保存在本机的角色卡、世界书、预设、人设、API 配置与插件，合并进当前网页版酒馆；不会删除或覆盖当前已有的同名之外数据。</p>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="legacyImportBtn" type="button">合并旧版酒馆数据</button>
+            <button class="btn" id="openResourceBoardBtn" type="button">打开资源广场</button>
+          </div>
+          <p class="settings-note" id="legacyImportStatus">尚未检查旧版酒馆数据。</p>
+        </div>
+        <div class="sub-panel">
+          <div class="section-title"><span>世界书</span><span class="muted" id="worldbookCount">0 条</span></div>
+          <p class="settings-note">关键词命中的条目和常驻条目会自动注入系统提示词，与角色卡设定一起生效；旧版酒馆的世界书会在这里继续使用。</p>
+          <div id="worldbookList" class="plugin-list"></div>
+          <div class="model-actions"><button class="btn btn--sm" id="newWorldEntryBtn" type="button">新建世界书条目</button></div>
+          <div id="worldEditor" class="sub-panel" hidden style="margin-top:10px">
+            <div class="field"><label for="worldTitle">标题</label><input id="worldTitle" class="text-input" type="text" maxlength="60" autocomplete="off"></div>
+            <div class="field"><label for="worldKeys">触发关键词（逗号分隔）</label><input id="worldKeys" class="text-input" type="text" placeholder="关键词1,关键词2" autocomplete="off"></div>
+            <div class="field"><label for="worldContent">设定内容</label><textarea id="worldContent" rows="3" placeholder="命中后注入对话的设定内容…"></textarea></div>
+            <label class="check-line" for="worldConstant"><input id="worldConstant" type="checkbox"> <span>常驻条目（每轮都注入，不依赖关键词）</span></label>
+            <div class="model-actions">
+              <button class="btn btn--primary" id="worldSaveBtn" type="button">保存条目</button>
+              <button class="btn" id="worldCancelBtn" type="button">取消</button>
+            </div>
+          </div>
+        </div>
+        <div class="sub-panel">
+          <div class="section-title"><span>预设</span><span class="muted" id="presetCount">0 个</span></div>
+          <p class="settings-note">预设包含系统提示词与采样参数；点击「应用」会把预设写入生成设置，可在「生成参数」里继续微调。</p>
+          <div id="presetListLegacy" class="plugin-list"></div>
+          <div class="model-actions"><button class="btn btn--sm" id="newPresetBtn" type="button">新建预设</button></div>
+          <div id="presetEditor" class="sub-panel" hidden style="margin-top:10px">
+            <div class="field"><label for="presetName">预设名称</label><input id="presetName" class="text-input" type="text" maxlength="50" autocomplete="off"></div>
+            <div class="field"><label for="presetSystem">系统提示词</label><textarea id="presetSystem" rows="3"></textarea></div>
+            <div class="field-row">
+              <div class="field"><label for="presetTemp">温度</label><input id="presetTemp" class="text-input" type="number" min="0" max="2" step="0.01"></div>
+              <div class="field"><label for="presetTopP">Top P</label><input id="presetTopP" class="text-input" type="number" min="0.05" max="1" step="0.01"></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="presetTopK">Top K</label><input id="presetTopK" class="text-input" type="number" min="0" max="200" step="1"></div>
+              <div class="field"><label for="presetMaxTokens">最大输出（0 为不限制）</label><input id="presetMaxTokens" class="text-input" type="number" min="0" step="128"></div>
+            </div>
+            <div class="model-actions">
+              <button class="btn btn--primary" id="presetSaveBtn" type="button">保存预设</button>
+              <button class="btn" id="presetCancelBtn" type="button">取消</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="stab-panel" data-sp="backup" hidden>
         <div class="appearance-block">
           <div class="section-title"><span>本地备份与恢复</span><span class="muted">不包含模型文件</span></div>
@@ -1048,6 +1099,26 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <noscript><div class="noscript">巳泷酒馆需要启用 JavaScript 才能运行。</div></noscript>
-<script type="module" src="./app.js?v=2026.12.23.10"></script>
+<div class="modal" id="resourceModal" hidden>
+  <div class="modal-backdrop" data-close="resource"></div>
+  <section class="modal-card" role="dialog" aria-modal="true" aria-label="资源广场">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">LIBRARY</span>
+        <h2>资源广场</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="resource" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <input class="text-input" id="resModalSearch" type="search" placeholder="搜索站点、关键词…" autocomplete="off">
+      <div class="seg-tabs" id="resModalCats" role="tablist"></div>
+      <div id="resModalSites" class="plugin-list" style="margin-top:10px"></div>
+    </div>
+  </section>
+</div>
+<script src="./resource_data.js?v=2026.12.23.11"></script>
+<script type="module" src="./app.js?v=2026.12.23.11"></script>
 </body>
 </html>

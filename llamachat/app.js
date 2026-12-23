@@ -14,6 +14,10 @@ const KEYS = {
   cachedRecommended: 'llama_chat_cached_recommended_v1',
   downloadedModels: 'llama_chat_downloaded_models_v1',
   uploadedModels: 'llama_chat_uploaded_models_v1',
+  worldbook: 'llama_chat_worldbook_v1',
+  presetsLegacy: 'llama_chat_presets_v1',
+  activePreset: 'llama_chat_active_preset_v1',
+  tavernMerged: 'llama_chat_tavern_merged_v1',
   lastLoadedChat: 'llama_chat_last_loaded_v1',
   slotAssignments: 'llama_chat_slot_assignments_v1',
   loadedSlots: 'llama_chat_loaded_slots_v1',
@@ -585,6 +589,10 @@ const state = {
   slotLoaded: { vision: null, image: null, video: null },
   slotAssignments: {},
   loadRole: 'chat',
+  worldbookLoaded: false,
+  worldbook: [],
+  presetsLegacy: [],
+  activePresetId: '',
   groupMode: false,
   groupCharIds: [],
   groupSessionId: '',
@@ -3780,6 +3788,107 @@ function saveDownloadedManifest() {
   try { lsSet(KEYS.downloadedModels, JSON.stringify(Object.values(state.downloaded))); } catch (e) {}
 }
 
+const savingLocalIds = new Set();
+
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
+
+async function copyLargeFileToAndroid(file, filename) {
+  if (window.Android && typeof window.Android.beginSaveFile === 'function'
+      && typeof window.Android.appendBase64File === 'function'
+      && typeof window.Android.finishSaveFile === 'function') {
+    if (!window.Android.beginSaveFile(filename, file.type || 'application/octet-stream')) {
+      throw new Error('无法在本地创建文件');
+    }
+    const chunkSize = 512 * 1024;
+    for (let off = 0; off < file.size; off += chunkSize) {
+      const buf = await file.slice(off, Math.min(file.size, off + chunkSize)).arrayBuffer();
+      const b64 = arrayBufferToBase64(buf);
+      if (!window.Android.appendBase64File(b64)) {
+        try { window.Android.finishSaveFile(); } catch (e) {}
+        throw new Error('写入本地文件失败');
+      }
+    }
+    const path = window.Android.finishSaveFile();
+    return path || filename;
+  }
+  if (window.Android && typeof window.Android.saveBase64File === 'function' && file.size <= 60 * 1024 * 1024) {
+    const b64 = arrayBufferToBase64(await file.arrayBuffer());
+    return window.Android.saveBase64File(filename, file.type || 'application/octet-stream', b64) || filename;
+  }
+  throw new Error('当前应用版本不支持大文件保存，请更新 APK');
+}
+
+async function saveSingleFileToLocal(file, filename) {
+  if (window.Android) return await copyLargeFileToAndroid(file, filename);
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: '模型文件', accept: { 'application/octet-stream': ['.gguf'] } }],
+      });
+      const writable = await handle.createWritable();
+      try {
+        if (file.stream && typeof file.stream().pipeTo === 'function') {
+          await file.stream().pipeTo(writable);
+        } else {
+          await writable.write(file);
+          await writable.close();
+        }
+      } catch (e) {
+        try { await writable.abort(); } catch (ignore) {}
+        throw e;
+      }
+      return filename;
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+  return filename;
+}
+
+async function saveDownloadedRecordToLocal(recordId) {
+  const record = state.downloaded[recordId];
+  if (!record) { showToast('没有找到已下载的模型文件', 3000); return; }
+  if (savingLocalIds.has(recordId)) return;
+  savingLocalIds.add(recordId);
+  renderRecommended();
+  try {
+    const dir = await getOpfsDir(OPFS_DOWNLOAD_DIR, false);
+    let okCount = 0;
+    for (let i = 0; i < record.files.length; i++) {
+      const f = record.files[i];
+      showToast(`正在保存到本地（${i + 1}/${record.files.length}）：${f.name || '模型文件'}`, 2800);
+      const fh = await dir.getFileHandle(f.opfsName);
+      const file = await fh.getFile();
+      await saveSingleFileToLocal(file, f.name || f.opfsName);
+      okCount += 1;
+    }
+    showToast(`已保存到本地目录：${shortName(record.name, 24)}（${okCount} 个文件）`, 4200);
+  } catch (e) {
+    if (e && e.name === 'AbortError') showToast('已取消保存', 2200);
+    else showToast(`保存到本地失败：${e && e.message ? e.message : e}`, 4400);
+  } finally {
+    savingLocalIds.delete(recordId);
+    renderRecommended();
+  }
+}
+
 function findDownloadedByRepo(repo) {
   if (!repo) return null;
   return Object.values(state.downloaded).find(rec => rec && rec.repo === repo) || null;
@@ -3965,7 +4074,7 @@ async function runBackgroundDownload(entry, ctrl) {
     state.downloads.delete(entry.id);
     state.downloadAborts.delete(entry.id);
     renderRecommended();
-    showToast(`后台下载完成：${shortName(entry.name, 22)}，点击「加载」即可使用，不影响当前模型`, 4200);
+    showToast(`后台下载完成：${shortName(entry.name, 22)}，可点击「加载模型」或「保存到本地」`, 4400);
   } catch (err) {
     const aborted = ctrl.signal.aborted || (err && err.name === 'AbortError');
     for (let i = 0; i < entry.files.length; i++) {
@@ -4108,7 +4217,9 @@ function recommendedCardHtml(item, busy) {
   if (downloading) {
     actionHtml = `<button class="btn btn--sm" type="button" data-download-cancel="${escapeAttr(item.id)}">取消下载</button>`;
   } else if (record) {
-    actionHtml = `<button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-rec-load="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${loaded ? '重新加载' : '加载模型'}</button>`;
+    const saving = savingLocalIds.has(record.id);
+    actionHtml = `<button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-rec-load="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${loaded ? '重新加载' : '加载模型'}</button>` +
+      `<button class="btn btn--sm" type="button" data-rec-save-local="${escapeAttr(record.id)}" ${saving ? 'disabled' : ''}>${saving ? '保存中…' : '保存到本地'}</button>`;
   } else {
     actionHtml = `<button class="btn btn--sm btn--primary" type="button" data-rec-download="${escapeAttr(item.id)}">后台下载</button>`;
   }
@@ -4150,8 +4261,10 @@ function onlineCardHtml(repo, busy) {
     actionHtml = `<button class="btn btn--sm" type="button" data-download-cancel="${escapeAttr(dl.id)}">取消下载</button>`;
     statusText = downloadStatusText(dl);
   } else if (record) {
-    actionHtml = `<button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${busy ? 'disabled' : ''}>${loaded ? '重新加载' : '加载已下载'}</button>`;
-    statusText = loaded ? '已加载' : '已下载，点击加载';
+    const saving = savingLocalIds.has(record.id);
+    actionHtml = `<button class="btn btn--sm${loaded ? '' : ' btn--primary'}" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${busy ? 'disabled' : ''}>${loaded ? '重新加载' : '加载已下载'}</button>` +
+      `<button class="btn btn--sm" type="button" data-rec-save-local="${escapeAttr(record.id)}" ${saving ? 'disabled' : ''}>${saving ? '保存中…' : '保存到本地'}</button>`;
+    statusText = loaded ? '已加载' : '已下载，可加载或保存到本地';
   } else {
     actionHtml = `<button class="btn btn--sm btn--primary" type="button" data-hf-load="${escapeAttr(repo.repoId)}" ${disabled ? 'disabled' : ''}>${resolving ? '解析中…' : '解析并后台下载'}</button>`;
     if (resolving) statusText = '正在解析仓库文件…';
@@ -4653,6 +4766,391 @@ function pluginPromptText() {
   return parts.join('\n\n');
 }
 
+/* ============================================================
+ * 酒馆融合：旧版酒馆世界书 / 预设 / 数据迁移 / 资源广场
+ * ============================================================ */
+
+const DEFAULT_WORLDBOOK = [
+  { id: 'w1', title: '大肥鱼', keys: '大肥鱼,鲸鱼,鲸鱼少年', content: '大肥鱼是住在手机里的鲸鱼少年（男性），蓝紫色头发，性格直率慵懒但很可靠。他是「男版」Level2D 形象。', order: 10, enabled: true, constant: false },
+  { id: 'w2', title: '巳泷资源库', keys: '资源库,巳泷酒馆,HakuGen,HakuTavern', content: '巳泷资源库是巳泷的个人工作台，包含浏览器、AI 聊天、本地模型、多模态、终端、下载与阅读模式。', order: 20, enabled: true, constant: false },
+];
+
+const DEFAULT_LEGACY_PRESETS = [
+  { id: 'standard', name: '标准酒馆（高质推荐）', system: '你正在进行沉浸式角色扮演：你就是当前角色本人，请保持角色性格、说话习惯与世界观一致，使用简体中文，回答自然、具体、有画面感；不要跳出角色，不要像客服或 AI 助手，不要提及界面或系统。', temperature: 0.72, topP: 0.92, topK: 40, maxTokens: 1024 },
+  { id: 'resource', name: 'DSH-GO 资源管家', system: '你是巳泷资源库的智能管家 DSH-GO。优先使用联网检索结果回答问题，给出可点击的完整链接；不确定的内容要说明不确定。回答分点、清晰、可执行。', temperature: 0.55, topP: 0.9, topK: 40, maxTokens: 1024 },
+  { id: 'concise', name: '极速直答（不降质）', system: '直接回答用户，先给结论，再给必要细节。不要寒暄，不要重复问题，不要省略关键信息。', temperature: 0.6, topP: 0.9, topK: 40, maxTokens: 1024 },
+  { id: 'immersive', name: '沉浸角色扮演', system: '你正在扮演当前角色，保持角色语气、口头禅与世界观一致。描写具体、有画面感，但不要替用户做决定，篇幅适中。', temperature: 0.88, topP: 0.95, topK: 50, maxTokens: 1536 },
+];
+
+let editingWorldId = null;
+let editingPresetId = null;
+let resourceModalCat = '';
+let resourceModalQuery = '';
+
+function ensureLegacyTavernState() {
+  if (!Array.isArray(state.worldbook) || !state.worldbook.length) {
+    const saved = lsGetJson(KEYS.worldbook, null);
+    state.worldbook = Array.isArray(saved) && saved.length
+      ? saved.filter(w => w && w.title).map(w => ({
+          id: String(w.id || uid('w')),
+          title: String(w.title || '未命名条目').slice(0, 60),
+          keys: String(w.keys || ''),
+          content: String(w.content || ''),
+          order: Number(w.order) || 10,
+          enabled: w.enabled !== false,
+          constant: w.constant === true,
+        }))
+      : DEFAULT_WORLDBOOK.map(w => ({ ...w }));
+    saveWorldbook();
+  }
+  if (!Array.isArray(state.presetsLegacy) || !state.presetsLegacy.length) {
+    const saved = lsGetJson(KEYS.presetsLegacy, null);
+    state.presetsLegacy = Array.isArray(saved) && saved.length
+      ? saved.filter(p => p && p.name).map(p => ({
+          id: String(p.id || uid('p')),
+          name: String(p.name).slice(0, 50),
+          system: String(p.system || p.systemPrompt || ''),
+          temperature: clampNumber(p.temperature, 0, 2, 0.7),
+          topP: clampNumber(p.topP ?? p.top_p, 0.05, 1, 0.9),
+          topK: Math.round(clampNumber(p.topK ?? p.top_k, 0, 200, 40)),
+          maxTokens: Math.max(0, Math.round(Number(p.maxTokens ?? p.max_tokens) || 0)),
+          context: Math.max(0, Math.round(Number(p.context) || 0)),
+          threads: Math.max(0, Math.round(Number(p.threads) || 0)),
+        }))
+      : DEFAULT_LEGACY_PRESETS.map(p => ({ ...p }));
+    saveLegacyPresets();
+  }
+  if (!state.activePresetId) state.activePresetId = lsGet(KEYS.activePreset, '');
+  state.worldbookLoaded = true;
+}
+
+function saveWorldbook() {
+  try { lsSet(KEYS.worldbook, JSON.stringify(state.worldbook || [])); } catch (e) {}
+}
+function saveLegacyPresets() {
+  try { lsSet(KEYS.presetsLegacy, JSON.stringify(state.presetsLegacy || [])); } catch (e) {}
+}
+function saveActivePresetId(id) {
+  state.activePresetId = id || '';
+  try { if (id) lsSet(KEYS.activePreset, id); else lsDel(KEYS.activePreset); } catch (e) {}
+}
+
+function worldBookPromptFor(char, persona) {
+  if (!Array.isArray(state.worldbook) || !state.worldbook.length) return '';
+  const recent = (state.messages || []).slice(-8).map(m => contentToText(m && m.content)).join('\n');
+  const hay = `${recent}\n${char && char.name || ''}\n${char && char.description || ''}\n${persona && persona.name || ''}`;
+  const lower = hay.toLowerCase();
+  const picked = [];
+  for (const w of state.worldbook) {
+    if (!w || w.enabled === false || !String(w.content || '').trim()) continue;
+    const keys = String(w.keys || '').split(/[,，、\n]+/).map(k => k.trim()).filter(Boolean);
+    const hit = w.constant || !keys.length || keys.some(k => lower.includes(k.toLowerCase()));
+    if (hit) picked.push(w);
+  }
+  picked.sort((a, b) => (Number(a.order) || 10) - (Number(b.order) || 10));
+  if (!picked.length) return '';
+  return picked.slice(0, 6).map(w => `【世界书 · ${w.title}】\n${String(w.content).trim().slice(0, 1400)}`).join('\n\n');
+}
+
+function renderWorldbookUI() {
+  ensureLegacyTavernState();
+  const listEl = $('worldbookList');
+  const countEl = $('worldbookCount');
+  if (countEl) countEl.textContent = `${state.worldbook.length} 条`;
+  if (!listEl) return;
+  if (!state.worldbook.length) {
+    listEl.innerHTML = '<div class="model-empty">还没有世界书条目。点击「新建世界书条目」添加关键词触发设定。</div>';
+    return;
+  }
+  listEl.innerHTML = state.worldbook.map(w => {
+    const badge = w.constant ? '常驻' : (w.enabled === false ? '已停用' : '关键词触发');
+    const preview = `${w.keys ? '关键词：' + w.keys + ' · ' : ''}${String(w.content || '').slice(0, 130)}`;
+    return `<div class="plugin-card${w.enabled === false ? '' : ' is-installed'}">
+      <div class="plugin-card-main"><div class="plugin-card-title"><strong>${escapeHtml(w.title)}</strong><span class="plugin-badge">${badge}</span></div><p>${escapeHtml(preview)}</p></div>
+      <div class="plugin-card-actions">
+        <button class="btn btn--sm" type="button" data-world-toggle="${escapeAttr(w.id)}">${w.enabled === false ? '启用' : '停用'}</button>
+        <button class="btn btn--sm" type="button" data-world-edit="${escapeAttr(w.id)}">编辑</button>
+        <button class="btn btn--sm btn--danger-ghost" type="button" data-world-delete="${escapeAttr(w.id)}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderLegacyPresetsUI() {
+  ensureLegacyTavernState();
+  const listEl = $('presetListLegacy');
+  const countEl = $('presetCount');
+  if (countEl) countEl.textContent = `${state.presetsLegacy.length} 个`;
+  if (!listEl) return;
+  if (!state.presetsLegacy.length) {
+    listEl.innerHTML = '<div class="model-empty">还没有预设。点击「新建预设」创建一套系统提示词与采样参数。</div>';
+    return;
+  }
+  listEl.innerHTML = state.presetsLegacy.map(p => {
+    const active = p.id === state.activePresetId;
+    return `<div class="plugin-card${active ? ' is-installed' : ''}">
+      <div class="plugin-card-main"><div class="plugin-card-title"><strong>${escapeHtml(p.name)}</strong><span class="plugin-badge">${active ? '使用中' : `温度 ${Number(p.temperature).toFixed(2)} · TopP ${Number(p.topP).toFixed(2)}`}</span></div><p>${escapeHtml(String(p.system || '').slice(0, 150))}</p></div>
+      <div class="plugin-card-actions">
+        <button class="btn btn--sm${active ? '' : ' btn--primary'}" type="button" data-preset-apply="${escapeAttr(p.id)}">${active ? '重新应用' : '应用'}</button>
+        <button class="btn btn--sm" type="button" data-preset-edit="${escapeAttr(p.id)}">编辑</button>
+        <button class="btn btn--sm" type="button" data-preset-dup="${escapeAttr(p.id)}">复制</button>
+        <button class="btn btn--sm btn--danger-ghost" type="button" data-preset-delete="${escapeAttr(p.id)}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function openWorldEditor(id) {
+  ensureLegacyTavernState();
+  editingWorldId = id || null;
+  const w = id ? state.worldbook.find(x => x.id === id) : null;
+  const editor = $('worldEditor');
+  if (!editor) return;
+  $('worldTitle').value = w ? w.title : '';
+  $('worldKeys').value = w ? w.keys : '';
+  $('worldContent').value = w ? w.content : '';
+  $('worldConstant').checked = w ? w.constant === true : false;
+  editor.hidden = false;
+  try { $('worldTitle').focus(); } catch (e) {}
+}
+
+function saveWorldEditor() {
+  const title = ($('worldTitle') && $('worldTitle').value || '').trim();
+  const keys = ($('worldKeys') && $('worldKeys').value || '').trim();
+  const content = ($('worldContent') && $('worldContent').value || '').trim();
+  if (!title) { showToast('请填写世界书标题', 2200); return; }
+  if (!content) { showToast('请填写世界书内容', 2200); return; }
+  const constant = !!($('worldConstant') && $('worldConstant').checked);
+  if (editingWorldId) {
+    state.worldbook = state.worldbook.map(w => w.id === editingWorldId
+      ? { ...w, title: title.slice(0, 60), keys, content, constant } : w);
+  } else {
+    state.worldbook.push({ id: uid('w'), title: title.slice(0, 60), keys, content, order: (state.worldbook.length + 1) * 10, enabled: true, constant });
+  }
+  saveWorldbook();
+  if ($('worldEditor')) $('worldEditor').hidden = true;
+  editingWorldId = null;
+  renderWorldbookUI();
+  showToast('世界书条目已保存', 2200);
+}
+
+function openPresetEditor(id) {
+  ensureLegacyTavernState();
+  editingPresetId = id || null;
+  const p = id ? state.presetsLegacy.find(x => x.id === id) : null;
+  if (!$('presetEditor')) return;
+  $('presetName').value = p ? p.name : '';
+  $('presetSystem').value = p ? p.system : (state.settings.systemPrompt || DEFAULT_SYSTEM_PROMPT);
+  $('presetTemp').value = String(p ? p.temperature : state.settings.temperature);
+  $('presetTopP').value = String(p ? p.topP : state.settings.topP);
+  $('presetTopK').value = String(p ? p.topK : state.settings.topK);
+  $('presetMaxTokens').value = String(p ? p.maxTokens : state.settings.maxTokens);
+  $('presetEditor').hidden = false;
+  try { $('presetName').focus(); } catch (e) {}
+}
+
+function savePresetEditor() {
+  const name = ($('presetName') && $('presetName').value || '').trim();
+  const system = ($('presetSystem') && $('presetSystem').value || '').trim();
+  if (!name) { showToast('请填写预设名称', 2200); return; }
+  if (!system) { showToast('请填写系统提示词', 2200); return; }
+  const p = {
+    id: editingPresetId || uid('p'),
+    name: name.slice(0, 50),
+    system,
+    temperature: clampNumber($('presetTemp') && $('presetTemp').value, 0, 2, 0.7),
+    topP: clampNumber($('presetTopP') && $('presetTopP').value, 0.05, 1, 0.9),
+    topK: Math.round(clampNumber($('presetTopK') && $('presetTopK').value, 0, 200, 40)),
+    maxTokens: Math.max(0, Math.round(Number($('presetMaxTokens') && $('presetMaxTokens').value) || 0)),
+  };
+  if (editingPresetId) state.presetsLegacy = state.presetsLegacy.map(x => x.id === editingPresetId ? { ...x, ...p } : x);
+  else state.presetsLegacy.push(p);
+  saveLegacyPresets();
+  if ($('presetEditor')) $('presetEditor').hidden = true;
+  editingPresetId = null;
+  renderLegacyPresetsUI();
+  showToast('预设已保存', 2200);
+}
+
+function applyLegacyPreset(id) {
+  ensureLegacyTavernState();
+  const p = state.presetsLegacy.find(x => x.id === id);
+  if (!p) return;
+  const s = state.settings;
+  s.systemPrompt = p.system || DEFAULT_SYSTEM_PROMPT;
+  s.temperature = clampNumber(p.temperature, 0, 2, s.temperature);
+  s.topP = clampNumber(p.topP, 0.05, 1, s.topP);
+  s.topK = Math.round(clampNumber(p.topK, 0, 200, s.topK));
+  s.maxTokens = Math.max(0, Math.round(Number(p.maxTokens) || 0));
+  if (p.context > 0) s.contextSize = Math.max(256, Math.min(32768, Math.round(p.context)));
+  saveActivePresetId(p.id);
+  writeSettings();
+  if (els.settingsModal && !els.settingsModal.hidden) populateSettingsForm();
+  renderLegacyPresetsUI();
+  showToast(`已应用预设：${p.name}（系统提示词与采样参数已同步）`, 2800);
+}
+
+async function importLegacyTavernData() {
+  const statusEl = $('legacyImportStatus');
+  const btn = $('legacyImportBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const oldWorld = lsGetJson('hg_tavern_world', null);
+    const oldPresets = lsGetJson('hg_tavern_presets', null);
+    const oldChars = lsGetJson('hg_tavern_chars', null);
+    const oldPersona = lsGetJson('hg_tavern_persona', null);
+    const oldApi = lsGetJson('hg_tavern_api', null);
+    const oldChats = lsGetJson('hg_tavern_chats', null);
+    const oldPlugins = lsGetJson('hg_tavern_plugins', null);
+    const oldCurPreset = lsGet('hg_tavern_curpreset', '');
+    let worldAdded = 0, presetAdded = 0, charAdded = 0, chatAdded = 0, pluginAdded = 0;
+    ensureLegacyTavernState();
+
+    if (Array.isArray(oldWorld)) {
+      const ids = new Set(state.worldbook.map(w => w.id));
+      for (const w of oldWorld) {
+        if (!w || !w.title || ids.has(w.id)) continue;
+        state.worldbook.push({ id: String(w.id || uid('w')), title: String(w.title).slice(0, 60), keys: String(w.keys || ''), content: String(w.content || ''), order: Number(w.order) || 10, enabled: w.enabled !== false, constant: w.constant === true });
+        ids.add(w.id); worldAdded++;
+      }
+      saveWorldbook();
+    }
+    if (Array.isArray(oldPresets)) {
+      const ids = new Set(state.presetsLegacy.map(p => p.id));
+      for (const p of oldPresets) {
+        if (!p || !p.name || ids.has(p.id)) continue;
+        state.presetsLegacy.push({ id: String(p.id || uid('p')), name: String(p.name).slice(0, 50), system: String(p.system || ''), temperature: clampNumber(p.temperature, 0, 2, 0.7), topP: clampNumber(p.top_p ?? p.topP, 0.05, 1, 0.9), topK: Math.round(clampNumber(p.top_k ?? p.topK, 0, 200, 40)), maxTokens: Math.max(0, Math.round(Number(p.max_tokens ?? p.maxTokens) || 0)), context: Math.max(0, Math.round(Number(p.context) || 0)) });
+        ids.add(p.id); presetAdded++;
+      }
+      saveLegacyPresets();
+      if (oldCurPreset && state.presetsLegacy.some(p => p.id === oldCurPreset)) saveActivePresetId(oldCurPreset);
+    }
+    if (Array.isArray(oldChars)) {
+      const existingChars = (await tvGetAll('characters')).map(c => normalizeCharacter(c));
+      const ids = new Set(existingChars.map(c => c.id));
+      for (const c of oldChars) {
+        if (!c || !c.name || !c.id) continue;
+        let newId = String(c.id);
+        if (ids.has(newId)) newId = uid('legacy_char');
+        const mapped = normalizeCharacter({
+          ...c, id: newId,
+          desc: c.desc || c.tagline || '',
+          description: c.description || '',
+          firstMes: c.firstMes ?? c.firstMessage ?? c.first_mes ?? '',
+          mesExample: c.mesExample ?? c.examples ?? c.mes_example ?? '',
+          systemPrompt: c.systemPrompt ?? c.system_prompt ?? '',
+          creatorNotes: c.creatorNotes ?? c.tagline ?? '',
+          builtin: false,
+        });
+        if (await tvPut('characters', mapped)) {
+          state.characters.push(mapped); ids.add(newId); charAdded++;
+        }
+      }
+    }
+    if (oldPersona && oldPersona.name) {
+      const existing = state.personas.find(p => p.name === oldPersona.name);
+      if (!existing) {
+        const mappedP = normalizePersona({ id: uid('persona'), name: oldPersona.name, avatar: oldPersona.avatar || '', desc: oldPersona.description || oldPersona.desc || '' });
+        if (await tvPut('personas', mappedP)) state.personas.push(mappedP);
+      }
+    }
+    if (oldChats && typeof oldChats === 'object') {
+      const charIds = new Set(state.characters.map(c => c.id));
+      for (const [charId, arr] of Object.entries(oldChats)) {
+        if (!Array.isArray(arr) || !arr.length || !charIds.has(charId)) continue;
+        const exists = await tvGet('chats', charId);
+        if (exists && Array.isArray(exists.messages) && exists.messages.length) continue;
+        const msgs = arr.map(normalizeMessage).filter(Boolean);
+        if (msgs.length && await tvPut('chats', { charId, messages: trimMessagesForStorage(msgs), updatedAt: Date.now() })) chatAdded++;
+      }
+    }
+    if (oldApi && typeof oldApi === 'object' && oldApi.api_base) {
+      if (!state.settings.apiKey && state.settings.apiBase.startsWith('https://api.openai.com')) {
+        state.settings.apiBase = normalizeApiBase(oldApi.api_base) || state.settings.apiBase;
+        state.settings.apiKey = String(oldApi.api_key || state.settings.apiKey || '');
+        state.settings.apiModel = String(oldApi.api_model || state.settings.apiModel || '');
+        if ((oldApi.backend || '') === 'api') state.settings.connectionMode = 'api';
+        writeSettings();
+      }
+    }
+    if (Array.isArray(oldPlugins)) {
+      state.settings.customPlugins = state.settings.customPlugins || [];
+      const names = new Set(state.settings.customPlugins.map(p => p.name));
+      for (const p of oldPlugins) {
+        if (!p || !p.name || !p.prompt || names.has(p.name)) continue;
+        const item = { id: uid('plugin'), name: String(p.name).slice(0, 30), prompt: String(p.prompt), builtin: false, source: 'legacy', note: String(p.desc || '旧版酒馆插件') };
+        state.settings.customPlugins.push(item);
+        state.settings.plugins = state.settings.plugins || {};
+        state.settings.plugins[item.id] = p.enabled !== false;
+        names.add(p.name); pluginAdded++;
+      }
+      if (pluginAdded) writeSettings();
+    }
+
+    renderWorldbookUI();
+    renderLegacyPresetsUI();
+    renderCharacterList();
+    renderPersonaList();
+    if (els.settingsModal && !els.settingsModal.hidden) populateSettingsForm();
+    const total = worldAdded + presetAdded + charAdded + chatAdded + pluginAdded;
+    const msg = total
+      ? `融合完成：新增 ${worldAdded} 条世界书、${presetAdded} 个预设、${charAdded} 个角色、${chatAdded} 份聊天、${pluginAdded} 个插件。`
+      : (oldWorld || oldPresets || oldChars || oldChats)
+        ? '检测到旧版酒馆数据，但内容已经全部合并过，无需重复导入。'
+        : '当前设备没有检测到旧版酒馆数据（旧版酒馆需与当前页面同源并曾打开过）。';
+    if (statusEl) statusEl.textContent = msg;
+    showToast(msg, 4200);
+  } catch (e) {
+    const msg = `旧版数据融合失败：${e && e.message ? e.message : e}`;
+    if (statusEl) statusEl.textContent = msg;
+    showToast(msg, 4200);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function resourceAllItems() {
+  const data = window.SL_RESOURCES;
+  if (!data || !Array.isArray(data.categories)) return { cats: [], items: [] };
+  const cats = [];
+  const items = [];
+  for (const cat of data.categories) {
+    const list = Array.isArray(cat.items) ? cat.items : [];
+    if (!list.length) continue;
+    cats.push({ id: cat.id, name: cat.name || '未分类', group: cat.group || '' });
+    for (const it of list) {
+      if (!it || !it.url) continue;
+      items.push({ ...it, catId: cat.id, catName: cat.name || '' });
+    }
+  }
+  return { cats, items };
+}
+
+function renderResourceModal() {
+  const data = resourceAllItems();
+  const catsEl = $('resModalCats');
+  const sitesEl = $('resModalSites');
+  const searchEl = $('resModalSearch');
+  if (!catsEl || !sitesEl) return;
+  if (searchEl && searchEl.value !== resourceModalQuery) searchEl.value = resourceModalQuery;
+  catsEl.innerHTML = `<button class="seg-tab${resourceModalQuery ? '' : ' is-active'}" type="button" data-res-cat="">全部</button>` +
+    data.cats.map(c => `<button class="seg-tab${!resourceModalQuery && resourceModalCat === c.id ? ' is-active' : ''}" type="button" data-res-cat="${escapeAttr(c.id)}">${escapeHtml(c.name)}</button>`).join('');
+  const q = resourceModalQuery.trim().toLowerCase();
+  const filtered = data.items.filter(it => {
+    if (!q && resourceModalCat && it.catId !== resourceModalCat) return false;
+    if (!q) return true;
+    const hay = [it.title, it.desc, it.url, (it.tags || []).join(' '), it.catName].join(' ').toLowerCase();
+    return q.split(/\s+/).filter(Boolean).every(word => hay.includes(word));
+  });
+  sitesEl.innerHTML = filtered.length
+    ? filtered.slice(0, 240).map(it => `<a class="plugin-card" href="${escapeAttr(it.url)}" target="_blank" rel="noopener" data-res-url="${escapeAttr(it.url)}" style="text-decoration:none;color:inherit">
+        <div class="plugin-card-main"><div class="plugin-card-title"><strong>${escapeHtml(it.title || it.url)}</strong><span class="plugin-badge">${escapeHtml(it.catName || '资源')}</span></div>
+        <p>${escapeHtml(it.desc || '')}${it.tags && it.tags.length ? ' · ' + escapeHtml(it.tags.slice(0, 3).join(' / ')) : ''}</p>
+        <p style="opacity:.65;font-size:10px">${escapeHtml(String(it.url).replace(/^https?:\/\//, '').slice(0, 80))}</p></div>
+      </a>`).join('')
+    : '<div class="model-empty">没有找到匹配的资源站点，换个关键词试试。</div>';
+}
+
 function activeInjectionText() {
   const s = state.settings;
   const raw = String(s.injectPrompt || '').trim();
@@ -4673,6 +5171,8 @@ function buildSystemPrompt(char, persona) {
   const fastLocal = state.settings.connectionMode !== 'api' && state.settings.fastLocal !== false;
   if (char.mesExample && !fastLocal) sections.push(`【示例对话】\n${substituteVars(char.mesExample, char, persona)}`);
   sections.push(`【对话规则】\n始终以 ${char.name} 的身份与 ${persona.name} 对话，保持角色设定连贯，使用自然的口语化中文回复。`);
+  const worldText = worldBookPromptFor(char, persona);
+  if (worldText) sections.push(`【世界书设定】\n${worldText}`);
   const pluginText = pluginPromptText();
   if (pluginText) sections.push(`【已安装插件】\n${pluginText}`);
   const injectText = activeInjectionText();
@@ -5951,6 +6451,10 @@ function openModal(name) {
   } else if (name === 'contextOverflow') {
     const m = $('contextOverflowModal');
     if (m) m.hidden = false;
+  } else if (name === 'resource') {
+    const m = $('resourceModal');
+    if (m) m.hidden = false;
+    renderResourceModal();
   }
 }
 
@@ -5973,6 +6477,7 @@ function closeModal(name) {
     if (state.previewDocUrl) { try { URL.revokeObjectURL(state.previewDocUrl); } catch (e) {} state.previewDocUrl = ''; }
   } else if (name === 'groupChat') { const m = $('groupChatModal'); if (m) m.hidden = true; }
   else if (name === 'contextOverflow') { const m = $('contextOverflowModal'); if (m) m.hidden = true; }
+  else if (name === 'resource') { const m = $('resourceModal'); if (m) m.hidden = true; }
 }
 
 function openModelModal() {
@@ -6002,7 +6507,7 @@ function updateModelCurrentUI() {
  * ============================================================ */
 
 function switchSettingsTab(tab) {
-  const allowed = ['connection', 'params', 'appearance', 'voice', 'plugins', 'backup'];
+  const allowed = ['connection', 'params', 'appearance', 'voice', 'plugins', 'tavern', 'backup'];
   const next = allowed.includes(tab) ? tab : 'connection';
   state.settingsTab = next;
   els.settingsTabs.querySelectorAll('.seg-tab').forEach(btn => {
@@ -6013,6 +6518,11 @@ function switchSettingsTab(tab) {
   els.settingsModal.querySelectorAll('.stab-panel[data-sp]').forEach(panel => {
     panel.hidden = panel.dataset.sp !== next;
   });
+  if (next === 'tavern') {
+    ensureLegacyTavernState();
+    renderWorldbookUI();
+    renderLegacyPresetsUI();
+  }
 }
 
 function updateLocalSummary() {
@@ -6416,7 +6926,7 @@ async function testApiConnection() {
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
 const TERMINAL_ADDR_KEY = 'llama_chat_terminal_addr_v1';
-const TERMINAL_VERSION = '2026.12.23.10';
+const TERMINAL_VERSION = '2026.12.23.11';
 const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
 const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
 
@@ -8701,6 +9211,11 @@ function bindEvents() {
       cancelBackgroundDownload(cancelBtn.dataset.downloadCancel);
       return;
     }
+    const saveLocalBtn = e.target.closest('[data-rec-save-local]');
+    if (saveLocalBtn) {
+      saveDownloadedRecordToLocal(saveLocalBtn.dataset.recSaveLocal);
+      return;
+    }
     const hfBtn = e.target.closest('[data-hf-load]');
     if (hfBtn) {
       loadOnlineHfRepo(hfBtn.dataset.hfLoad);
@@ -8754,6 +9269,79 @@ function bindEvents() {
     const tab = e.target.closest('.seg-tab');
     if (tab) switchSettingsTab(tab.dataset.stab);
   });
+  const legacyImportBtn = $('legacyImportBtn');
+  if (legacyImportBtn) legacyImportBtn.addEventListener('click', importLegacyTavernData);
+  const openResourceBoardBtn = $('openResourceBoardBtn');
+  if (openResourceBoardBtn) openResourceBoardBtn.addEventListener('click', () => openModal('resource'));
+  const newWorldEntryBtn = $('newWorldEntryBtn');
+  if (newWorldEntryBtn) newWorldEntryBtn.addEventListener('click', () => openWorldEditor(null));
+  const worldSaveBtn = $('worldSaveBtn');
+  if (worldSaveBtn) worldSaveBtn.addEventListener('click', saveWorldEditor);
+  const worldCancelBtn = $('worldCancelBtn');
+  if (worldCancelBtn) worldCancelBtn.addEventListener('click', () => { if ($('worldEditor')) $('worldEditor').hidden = true; editingWorldId = null; });
+  const worldbookList = $('worldbookList');
+  if (worldbookList) worldbookList.addEventListener('click', (e) => {
+    const toggle = e.target.closest('[data-world-toggle]');
+    if (toggle) {
+      state.worldbook = state.worldbook.map(w => w.id === toggle.dataset.worldToggle ? { ...w, enabled: w.enabled === false } : w);
+      saveWorldbook(); renderWorldbookUI(); return;
+    }
+    const edit = e.target.closest('[data-world-edit]');
+    if (edit) { openWorldEditor(edit.dataset.worldEdit); return; }
+    const del = e.target.closest('[data-world-delete]');
+    if (del && window.confirm('删除这条世界书？')) {
+      state.worldbook = state.worldbook.filter(w => w.id !== del.dataset.worldDelete);
+      saveWorldbook(); renderWorldbookUI();
+    }
+  });
+  const newPresetBtn = $('newPresetBtn');
+  if (newPresetBtn) newPresetBtn.addEventListener('click', () => openPresetEditor(null));
+  const presetSaveBtn = $('presetSaveBtn');
+  if (presetSaveBtn) presetSaveBtn.addEventListener('click', savePresetEditor);
+  const presetCancelBtn = $('presetCancelBtn');
+  if (presetCancelBtn) presetCancelBtn.addEventListener('click', () => { if ($('presetEditor')) $('presetEditor').hidden = true; editingPresetId = null; });
+  const presetListLegacy = $('presetListLegacy');
+  if (presetListLegacy) presetListLegacy.addEventListener('click', (e) => {
+    const apply = e.target.closest('[data-preset-apply]');
+    if (apply) { applyLegacyPreset(apply.dataset.presetApply); return; }
+    const edit = e.target.closest('[data-preset-edit]');
+    if (edit) { openPresetEditor(edit.dataset.presetEdit); return; }
+    const dup = e.target.closest('[data-preset-dup]');
+    if (dup) {
+      const p = state.presetsLegacy.find(x => x.id === dup.dataset.presetDup);
+      if (p) { const n = { ...p, id: uid('p'), name: `${p.name} 副本`.slice(0, 50) }; state.presetsLegacy.push(n); saveLegacyPresets(); renderLegacyPresetsUI(); showToast('已复制预设', 2000); }
+      return;
+    }
+    const del = e.target.closest('[data-preset-delete]');
+    if (del && window.confirm('删除这个预设？')) {
+      if (state.presetsLegacy.length <= 1) { showToast('至少保留一个预设', 2200); return; }
+      state.presetsLegacy = state.presetsLegacy.filter(x => x.id !== del.dataset.presetDelete);
+      if (state.activePresetId === del.dataset.presetDelete) saveActivePresetId('');
+      saveLegacyPresets(); renderLegacyPresetsUI();
+    }
+  });
+  const resModalCats = $('resModalCats');
+  if (resModalCats) resModalCats.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-res-cat]');
+    if (!btn) return;
+    resourceModalCat = btn.dataset.resCat || '';
+    resourceModalQuery = '';
+    if ($('resModalSearch')) $('resModalSearch').value = '';
+    renderResourceModal();
+  });
+  const resModalSearch = $('resModalSearch');
+  if (resModalSearch) resModalSearch.addEventListener('input', () => { resourceModalQuery = resModalSearch.value; resourceModalCat = ''; renderResourceModal(); });
+  const resModalSites = $('resModalSites');
+  if (resModalSites) resModalSites.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-res-url]');
+    if (!a) return;
+    const url = a.getAttribute('href') || a.dataset.resUrl;
+    if (window.Android && typeof window.Android.openExternal === 'function') {
+      e.preventDefault();
+      window.Android.openExternal(url);
+    }
+  });
+
   const exportBackupBtn = document.getElementById('exportBackupBtn');
   if (exportBackupBtn) exportBackupBtn.addEventListener('click', exportBackupData);
   const importBackupBtn = document.getElementById('importBackupBtn');
@@ -9209,6 +9797,7 @@ async function init() {
   try { theme = lsGet(KEYS.theme, 'light') || 'light'; } catch (e) {}
   applyTheme(theme);
   loadDownloadedManifest();
+  ensureLegacyTavernState();
   loadSlotAssignments();
   bindEvents();
   bindQuickNav();

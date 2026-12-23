@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 巳泷酒馆 · 终端直连一键脚本
-# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.10" | bash
+# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.11" | bash
 # 指定模型：... | MODEL=/path/to/model.gguf bash
 # 低配快速版：... | AUTO_MODEL=2 bash （不询问，直接下载 Qwen2.5-0.5B）
 set -u
 
 PAGE_BASE="https://haku-gen.github.io/Gay.Pro/llamachat"
-VERSION="2026.12.23.10"
+VERSION="2026.12.23.11"
 BRIDGE_PORT="${BRIDGE_PORT:-18082}"
 TARGET_PORT="${TARGET_PORT:-18080}"
 TARGET="${LLAMA_SERVER_URL:-http://127.0.0.1:${TARGET_PORT}}"
