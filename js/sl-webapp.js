@@ -1,4 +1,5 @@
-/* 巳泷资源库网页版 10.6.3 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 内嵌浏览 / 全屏 / 内置加速器入口 */
+/* 巳泷资源库 10.6.4 · 应用外壳：底部导航 / 标签页 / 收藏 / 设置 / 精简模式 / 元素屏蔽 / 全屏 / 内置加速器入口
+   网页端不再启用本外壳；所有外链直接跳转，不再内嵌 iframe。 */
 (function(){
   'use strict';
   if(window.__SL_WEBAPP__) return;
@@ -7,6 +8,8 @@
   var BASE=new URL('./', location.href).href;
   var FRAME_TOOLS_URL=new URL('js/sl-frame-tools.js?v=10.6.3', BASE).href;
   var IS_APP=!!(window.Android || window.SilongBlock || window.SilongCors || /SilongResource|silong\.gay/i.test(navigator.userAgent||''));
+  // 只有软件 APK 内才启用应用外壳与底部导航；网页版保持原生网页结构，不显示底部栏
+  if(!IS_APP) return;
   var NATIVE_OPEN=window.open ? window.open.bind(window) : null;
   var PREFIX='sl_web_v105_';
   var K_TABS=PREFIX+'tabs', K_FAVS=PREFIX+'favs', K_BLOCKS=PREFIX+'blocks', K_SITE_BLOCKS=PREFIX+'site_blocks', K_COMPACT=PREFIX+'compact', K_NAV=PREFIX+'nav_on';
@@ -178,7 +181,7 @@
     renderNav();
   }
 
-  // ------------------------------------------------------------ 内嵌浏览器
+  // ------------------------------------------------------------ 外部跳转（旧内嵌代码已停用，仅保留兼容函数）
   var embedRoot=null, embedIframe=null, embedLoading=null, embedFail=null;
   function ensureEmbedDom(){
     if(embedRoot) return;
@@ -326,59 +329,21 @@
       return true;
     }catch(e){ return false; }
   }
-  function showEmbed(url){
+  function openExternalDirect(url){
     var target=absUrl(url); if(!target){ toast('网址无效'); return; }
     if(isHomeUrl(target)){ goHome(); return; }
-    var u; try{ u=new URL(target); }catch(e){ toast('网址无效'); return; }
+    closeSheet();
     try{
-      var siteLayer=document.querySelector('.layer[data-layer="search"]');
-      if(siteLayer){ var closeSite=siteLayer.querySelector('.panel__close'); if(closeSite) closeSite.click(); }
+      if(NATIVE_OPEN){
+        var w=NATIVE_OPEN(target,'_blank');
+        if(w){ try{ w.opener=null; }catch(e){} return; }
+      }
     }catch(e){}
-    ensureEmbedDom(); closeSheet(); hideEmbedFail();
-    try{ document.body.classList.remove('sl-site-modal'); }catch(e){}
-    var same=u.origin===location.origin;
-    var token=Date.now()+Math.random();
-    state.embed={url:target,sameOrigin:same,token:token,hasTools:false,iframe:null};
-    try{ if(embedIframe && embedIframe.parentNode) embedIframe.parentNode.removeChild(embedIframe); }catch(e){}
-    embedIframe=document.createElement('iframe'); embedIframe.id='sl-embed-frame';
-    if(same){
-      // 同源页面直接内嵌，加载后注入工具脚本
-      setFrameAttrs(embedIframe,false,false);
-      embedIframe.addEventListener('load',function(){
-        if(!state.embed || state.embed.token!==token) return;
-        var ok=injectFrameTools(embedIframe,target);
-        state.embed.hasTools=!!ok; setLoader(false); hideEmbedFail();
-      });
-      embedIframe.src=target;
-    }else{
-      // 外部网站：先走跨域桥/代理取 HTML 改写为 srcdoc，避免 X-Frame-Options / CSP 限制；失败再退回直连 iframe
-      setLoader(true,'正在加载页面...'); hideEmbedFail();
-      (async function(){
-        var got=await Promise.race([fetchPageHtml(target), new Promise(function(r){ setTimeout(function(){ r(null); },8500); })]);
-        if(!state.embed || state.embed.token!==token) return;
-        if(got && got.html){
-          setFrameAttrs(embedIframe,true,true);
-          var docHtml=buildEmbedHtml(got.html,target);
-          embedIframe.addEventListener('load',function(){
-            if(!state.embed || state.embed.token!==token) return;
-            state.embed.hasTools=true; setLoader(false); hideEmbedFail();
-          },{once:true});
-          embedIframe.srcdoc=docHtml;
-        }else{
-          // 直连兜底：若站点允许被 iframe 嵌入也能显示
-          setFrameAttrs(embedIframe,true,false);
-          var loaded=false;
-          embedIframe.addEventListener('load',function(){ if(!state.embed||state.embed.token!==token) return; loaded=true; state.embed.hasTools=false; setLoader(false); },{once:true});
-          embedIframe.src=target;
-          setTimeout(function(){ if(state.embed && state.embed.token===token && !loaded){ setLoader(false); showEmbedFail(target); } }, 7000);
-        }
-      })();
-    }
-    embedRoot.insertBefore(embedIframe,embedFail);
-    embedRoot.classList.add('on');
-    document.body.classList.add('sl-embed-open');
-    state.embed.iframe=embedIframe;
-    renderNav();
+    try{ location.href=target; }catch(e){}
+  }
+  function showEmbed(url){
+    // 已移除内嵌 iframe 浏览：所有网站一律直接跳转到目标站点，不再受 X-Frame-Options / CSP 限制
+    openExternalDirect(url);
   }
   function hideEmbed(){
     if(embedRoot) embedRoot.classList.remove('on');
@@ -481,7 +446,8 @@
     state.favorites.unshift({id:uid(),title:(title||hostOf(u)).slice(0,60),url:u}); saveFavs(); toast('已加入收藏');
   }
   function addFavoriteCurrent(){
-    var tab=activeEmbedTab(); if(!tab){ toast('打开内嵌网页后再收藏'); return; }
+    var tab=activeEmbedTab() || state.tabs.filter(function(t){ return t&&!t.home; }).slice(-1)[0];
+    if(!tab || !tab.url){ toast('先打开一个网站，再回来收藏'); return; }
     addFav(tab.url,tab.title); renderSheetIfOpen();
   }
   function openFavSheet(){
@@ -936,7 +902,7 @@
   function mpOnClick(e){ try{ if(!mp.active) return; if(mpInUi(e.target,e)) return; e.preventDefault(); e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation(); if(Date.now()<mp.suppressUntil) return; mpChoose(e.target,false); }catch(err){} }
   function mpOnContext(e){ try{ if(!mp.active||mpInUi(e.target,e)) return; e.preventDefault(); e.stopPropagation(); mp.suppressUntil=Date.now()+520; mpChoose(e.target,true); }catch(err){} }
 
-  // 屏蔽管理弹层（主页 + 内嵌站点规则）
+  // 屏蔽管理弹层（主页 + 站点规则）
   function openManagerSheet(){
     closeSheet();
     openSheet('屏蔽管理',function(body){
@@ -954,7 +920,7 @@
       }
       var siteKeys=Object.keys(state.siteBlocks).filter(function(k){ return (state.siteBlocks[k]||[]).length; });
       if(siteKeys.length){
-        body.appendChild(h('div',{class:'sl-sheet-label',style:'margin-top:12px',text:'内嵌站点（'+siteKeys.length+'）'}));
+        body.appendChild(h('div',{class:'sl-sheet-label',style:'margin-top:12px',text:'站点规则（'+siteKeys.length+'）'}));
         var slist=h('div',{class:'sl-list'});
         siteKeys.forEach(function(k){
           var arr=state.siteBlocks[k]||[];
@@ -972,7 +938,7 @@
     });
   }
 
-  // ------------------------------------------------------------ 精简模式（主页 + 内嵌页面）
+  // ------------------------------------------------------------ 精简模式（主页 + 站点规则）
   var jmStyleEl=null;
   function ensureJmStyle(){
     if(jmStyleEl) return jmStyleEl;
@@ -1068,7 +1034,7 @@
     openSheet('菜单',function(body){
       var isEmbed=!!state.embed;
       var addrRow=h('div',{class:'sl-input-row'});
-      var inp=h('input',{class:'sl-input',type:'url',placeholder:'输入网址打开内嵌浏览',autocomplete:'off',spellcheck:'false'});
+      var inp=h('input',{class:'sl-input',type:'url',placeholder:'输入网址，直接打开目标网站',autocomplete:'off',spellcheck:'false'});
       if(isEmbed){ try{ inp.value=state.embed.url; }catch(e){} }
       var go=h('button',{class:'sl-btn accent',type:'button',style:'min-width:58px',text:'打开'});
       go.addEventListener('click',function(){ var u=normalizeUrl(inp.value); if(!u){ toast('请输入正确网址'); return; } var t=activeEmbedTab(); if(t){ var hist=t.history.slice(0,t.hi+1); hist.push(u); t.history=hist; t.hi=hist.length-1; t.url=u; t.title=hostOf(u); saveTabs(); closeSheet(); showEmbed(u); } else openUrl(u,{newTab:true}); });
@@ -1080,7 +1046,7 @@
       if(isEmbed){
         if(tab && tab.hi>0) addBtn('后退','small',goBackTab);
         if(tab && tab.hi<tab.history.length-1) addBtn('前进','small',goForwardTab);
-        addBtn('刷新','small',function(){ closeSheet(); reloadEmbed(); toast('已刷新内嵌页面'); });
+        addBtn('刷新','small',function(){ closeSheet(); reloadEmbed(); toast('已重新打开目标网站'); });
         addBtn('回到主页','small accent',function(){ goHome(); });
         addBtn('全屏','small',function(){ toggleFullscreen(); });
         addBtn('收藏当前页','small',function(){ addFavoriteCurrent(); });
@@ -1099,7 +1065,7 @@
         addBtn('收藏','small',function(){ openFavSheet(); });
       }
       body.appendChild(grid);
-      if(!isEmbed) body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:9px',text:'点击资源卡片会在本页内嵌打开，其他元素自动隐藏'}));
+      if(!isEmbed) body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:9px',text:'点击资源卡片会直接跳转到目标网站，不再内嵌打开'}));
     });
   }
   function openSettingsSheet(){
@@ -1249,7 +1215,7 @@
     if(state.compactMask>0) applyMainCompact(state.compactMask);
     applyMainBlockRules();
     initObservers();
-    initLinkInterception();
+    // 不再做全站链接拦截与 iframe 内嵌，外链走 WebView / 浏览器正常跳转
     wrapSiteOpen();
     // 页面已加载后再次包一层（防其他脚本后置覆盖）
     setTimeout(wrapSiteOpen,800);
