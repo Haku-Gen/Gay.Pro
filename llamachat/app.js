@@ -6733,6 +6733,10 @@ async function autoConnectNativeApp() {
   const s = state.settings;
   const externalApi = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase) && String(s.apiKey || '').trim();
   if (externalApi) return;
+  try {
+    const savedLocalModel = s.connectionMode !== 'api' && lsGet(KEYS.lastLoadedChat, '');
+    if (savedLocalModel) return;
+  } catch (e) {}
   for (let i = 0; i < 12; i++) {
     const probe = await probeTerminalBase(nativeBase, 1400);
     if (probe.ok) {
