@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <update>
-    <version>10.6.6</version>
+    <version>10.6.5</version>
     <log>
 巳泷资源库 v10.6.6 更新公告
 1. 彻底移除「检测到新版本时自动清缓存」功能及开关：新版本只弹窗提示升级，不再清理 WebView 缓存、浏览历史、表单、Cookie 或应用缓存目录。
@@ -8,5 +8,5 @@
 3. 10.6.5 的全部功能保持不变：AI 资源管家融合网页版酒馆、世界书/预设/资源广场、内置巳泷终端与原生模型桥接、下载模型保存到本地、全量备份迁移。
 4. 本包与旧版同包名、同签名，versionCode 1027 高于旧版，直接覆盖安装即可。
     </log>
-    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6.apk</url>
+    <url></url>
 </update>
