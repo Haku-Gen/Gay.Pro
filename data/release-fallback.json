@@ -1,48 +1,48 @@
 {
-  "tag_name": "v10.6.6",
-  "published_at": "2026-12-23T06:38:53Z",
-  "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v10.6.6",
-  "body": "巳泷资源库 10.6.6 全平台统一发行：全部平台共用同一套最新版内容，Android / Android TV / Windows / macOS / Linux 安装包与 iOS 描述文件、Xcode 源码包均已同步到本 Release。\n\n### 本次更新\n- 移除「检测到新版本时自动清缓存」开关与全部更新清理逻辑，新版本只提示升级，不再清理 WebView 缓存、历史、表单或缓存目录；同包名同签名覆盖安装，完整保留聊天、收藏、设置与登录状态。\n- 资源库首页恢复左侧边栏底部「下载应用」入口，直接打开全平台软件发布页；下载面板与发布页实时读取 GitHub Release 最新版本。\n- 新增独立软件发布页 `release.html`，实时同步版本号、平台安装包、体积与更新说明，包含 Android / Android TV / Windows / macOS（Intel 与 Apple Silicon）/ Linux / iOS 全平台入口。\n- AI 资源管家与网页版酒馆内容融合：世界书、预设、资源广场、旧数据合并，以及聊天、收藏、操作记录全量备份迁移。\n\n### 各平台说明\n- **Android / HarmonyOS**：`SilongResource-10.6.6.apk`，Android 7.0+，arm64-v8a，覆盖安装保留数据。\n- **Android TV**：`SilongResource-10.6.6-android-tv.apk`，增加 Leanback 启动入口与电视横幅，遥控器可用。\n- **Windows 10/11 x64**：`SilongResource-10.6.6-windows-x64.zip`，解压运行 `SilongResource.exe`。\n- **macOS Apple Silicon / Intel**：`SilongResource-10.6.6-macos-arm64.zip` / `SilongResource-10.6.6-macos-x64.zip`，解压打开 `.app`（未签名，首次需在隐私与安全性中允许）。\n- **Linux x64**：`SilongResource-10.6.6-linux-x64.zip`，解压运行 `SilongResource`。\n- **iOS / iPadOS**：`SilongResource-10.6.6-ios-webclip.mobileconfig` 安装后添加到主屏幕；`SilongResource-10.6.6-ios-xcode-source.zip` 为 WKWebView 壳源码，可在 macOS 用 Xcode 自签 IPA。\n",
+  "tag_name": "v10.6.10",
+  "published_at": "2026-12-24T14:59:52Z",
+  "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v10.6.10",
+  "body": "巳泷资源库 10.6.10 全平台统一发行：Android / Android TV / Windows / macOS / Linux 安装包与 iOS 描述文件、Xcode 源码包全部同步为安卓 10.6.10 同一套最新内容。\n\n### 本次更新\n- 更新提醒分层：默认弱提醒，发现新版本不强制弹窗，仅在底栏右下角「设置」按钮和设置内「公告与更新 / 检查更新」区域显示红点；点击进入后检查新版本并更新。开启「新版本强提示」后弹窗提供「立即更新」「后台更新」「暂不更新」三个按钮。\n- 底部导航栏极简化：移除每个导航按钮的独立容器、边框和圆角底托，统一为一条顶部细线 + 无边框导航键，底栏常驻。\n- 全局界面简化：快捷菜单、设置常用入口、弹窗按钮与卡片统一为扁平无边框风格；常用入口改为三列紧凑归类，功能全部保留，重复入口继续合并。\n- 沿用并包含启动闪退修复、终端桥接、网页访问黑屏与加载提示修复、AI资源管家融合、模型保存到本地等全部改进。\n- 覆盖安装保留数据，不清理缓存；无账号系统可通过应用内备份迁移收藏、聊天记录与操作记录。\n- 全平台安装包、发布页与在线更新配置同步到 10.6.10。\n\n### 各平台说明\n- **Android / HarmonyOS**：`SilongResource-10.6.10.apk`，Android 7.0+，覆盖安装保留数据。\n- **Android TV**：`SilongResource-10.6.10-android-tv.apk`，同一份 10.6.10 内容与大屏布局，遥控器可用。\n- **Windows 10/11 x64**：`SilongResource-10.6.10-windows-x64.zip`，解压运行 `SilongResource.exe`。\n- **macOS Apple Silicon / Intel**：`SilongResource-10.6.10-macos-arm64.zip` / `SilongResource-10.6.10-macos-x64.zip`，解压打开 `.app`。\n- **Linux x64**：`SilongResource-10.6.10-linux-x64.zip`，解压运行 `SilongResource`。\n- **iOS / iPadOS**：`SilongResource-10.6.10-ios-webclip.mobileconfig` 安装后添加到主屏幕；`SilongResource-10.6.10-ios-xcode-source.zip` 为 WKWebView 壳源码。\n",
   "assets": [
     {
-      "name": "SilongResource-10.6.6-android-tv.apk",
-      "size": 81212628,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-android-tv.apk"
+      "name": "SilongResource-10.6.10-android-tv.apk",
+      "size": 81233108,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-android-tv.apk"
     },
     {
-      "name": "SilongResource-10.6.6-ios-webclip.mobileconfig",
-      "size": 23167,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-ios-webclip.mobileconfig"
+      "name": "SilongResource-10.6.10-ios-webclip.mobileconfig",
+      "size": 24836,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-ios-webclip.mobileconfig"
     },
     {
-      "name": "SilongResource-10.6.6-ios-xcode-source.zip",
-      "size": 21244,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-ios-xcode-source.zip"
+      "name": "SilongResource-10.6.10-ios-xcode-source.zip",
+      "size": 21245,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-ios-xcode-source.zip"
     },
     {
-      "name": "SilongResource-10.6.6-linux-x64.zip",
-      "size": 114808216,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-linux-x64.zip"
+      "name": "SilongResource-10.6.10-linux-x64.zip",
+      "size": 114808220,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-linux-x64.zip"
     },
     {
-      "name": "SilongResource-10.6.6-macos-arm64.zip",
-      "size": 112443797,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-macos-arm64.zip"
+      "name": "SilongResource-10.6.10-macos-arm64.zip",
+      "size": 112443811,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-macos-arm64.zip"
     },
     {
-      "name": "SilongResource-10.6.6-macos-x64.zip",
-      "size": 112793005,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-macos-x64.zip"
+      "name": "SilongResource-10.6.10-macos-x64.zip",
+      "size": 112793019,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-macos-x64.zip"
     },
     {
-      "name": "SilongResource-10.6.6-windows-x64.zip",
-      "size": 125816691,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6-windows-x64.zip"
+      "name": "SilongResource-10.6.10-windows-x64.zip",
+      "size": 125816693,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10-windows-x64.zip"
     },
     {
-      "name": "SilongResource-10.6.6.apk",
-      "size": 81200265,
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.6/SilongResource-10.6.6.apk"
+      "name": "SilongResource-10.6.10.apk",
+      "size": 81233108,
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10.apk"
     }
   ]
 }

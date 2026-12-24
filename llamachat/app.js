@@ -7039,7 +7039,7 @@ async function testApiConnection() {
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
 const TERMINAL_ADDR_KEY = 'llama_chat_terminal_addr_v1';
-const TERMINAL_VERSION = '2026.12.23.11';
+const TERMINAL_VERSION = '2026.12.24.1';
 const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
 const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
 
@@ -9991,3 +9991,39 @@ async function init() {
 }
 
 init();
+/* ============================================================
+   原生 Java 底部栏桥接 · 10.6.7
+   软件内任何界面都常驻原生底栏，底栏按钮通过这里操作酒馆界面。
+   ============================================================ */
+window.__silongNav = function (action) {
+  try {
+    const act = String(action || '').toLowerCase();
+    if (act === 'sessions' || act === 'favorites') {
+      if (typeof openSessionsModal === 'function') { openSessionsModal(); return 'sessions'; }
+    }
+    if (act === 'characters' || act === 'menu') {
+      if (typeof openCharacterLibrary === 'function') { openCharacterLibrary(); return 'characters'; }
+    }
+    if (act === 'terminal') {
+      if (window.Android && typeof window.Android.openTerminal === 'function') { window.Android.openTerminal(); return 'terminal-native'; }
+      if (typeof openSettings === 'function') { openSettings('terminal'); return 'terminal-settings'; }
+    }
+    if (act === 'settings') {
+      if (typeof openSettings === 'function') { openSettings('connection'); return 'settings'; }
+    }
+    if (act === 'home') {
+      if (window.Android && typeof window.Android.openMain === 'function') { window.Android.openMain(); return 'home-native'; }
+      location.href = '../index.html';
+      return 'home-web';
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('操作失败：' + (e && e.message ? e.message : e), 2600);
+  }
+  return '';
+};
+window.__silongCurrentView = function () {
+  try {
+    const open = document.querySelector('.modal.is-open, .modal-bg.is-open, .sheet.is-open, .drawer.is-open, [role="dialog"].is-open');
+    return open ? (open.id || 'open') : 'chat';
+  } catch (e) { return 'chat'; }
+};
