@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2D立绘拆层 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:74px}
+  .studio{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:12px;align-items:start}
+  @media(max-width:880px){.studio{grid-template-columns:1fr}}
+  .canvas-box{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#120c2c;min-height:320px;display:flex;align-items:center;justify-content:center;touch-action:none}
+  #view{background-image:linear-gradient(45deg,#1b1438 25%,transparent 25%),linear-gradient(-45deg,#1b1438 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1b1438 75%),linear-gradient(-45deg,transparent 75%,#1b1438 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;max-height:60vh}
+  @media(max-width:880px){.canvas-box{position:sticky;top:56px;z-index:10;max-height:46vh}#view{max-height:44vh}}
+  .drop{border:1px dashed var(--line2);border-radius:12px;padding:16px;text-align:center;color:var(--txt2);font-size:13px;background:rgba(167,139,250,.06)}
+  .layers{display:grid;gap:6px}
+  .layer{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--line);border-radius:10px;background:rgba(16,10,38,.55);font-size:12.5px}
+  .layer.on{border-color:var(--line2);background:rgba(167,139,250,.14)}
+  .layer .thumb{width:34px;height:34px;border-radius:6px;background:repeating-conic-gradient(#2a204b 0 25%,#1a1334 0 50%) 0 0/10px 10px;object-fit:contain;flex:none}
+  .layer .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .layer .act{display:flex;gap:2px}
+  .layer .act button{width:24px;height:24px;border-radius:6px;font-size:11px;color:var(--txt2);background:rgba(255,255,255,.05)}
+  .layer .act button:hover{color:#fff}
+  .toolrow{display:flex;gap:6px;flex-wrap:wrap}
+  .toolrow button{font-size:12px}
+  .hint{font-size:11.5px;color:var(--txt3);line-height:1.5}
+  .mode-seg{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:10px;background:rgba(10,6,25,.4)}
+  .mode-seg button{flex:1;padding:7px 6px;border-radius:8px;font-size:12px;color:var(--txt2)}
+  .mode-seg button.on{background:var(--grad);color:#fff;font-weight:600}
+  .task{font-size:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:rgba(12,7,30,.5)}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>2D立绘拆层</h1><span class="tag">2D 与动画制作</span></div>
+<div class="wrap">
+  <div class="hero">
+    <h2>2D 立绘拆层 · 自动去背 · 补全 · 分层导出</h2>
+    <p>上传立绘即可自动按颜色/区域拆层，支持框选拆层、魔棒拆层、画笔擦除、透明洞补全、图层合并与排序、单层/全部 PNG 导出、ZIP 打包与项目保存。全部可在本地离线完成，也可配置云端 AI 拆层接口处理复杂图片。</p>
+  </div>
+  <div class="studio">
+    <div>
+      <div class="canvas-box" id="canvasBox">
+        <canvas id="view"></canvas>
+      </div>
+      <div class="card" style="margin-top:10px">
+        <div class="row between">
+          <div class="toolrow">
+            <button class="btn pri sm" id="btnPick">上传立绘</button>
+            <button class="btn sm" id="btnAutoSplit">自动拆层</button>
+            <button class="btn sm" id="btnAutoCut">智能去背</button>
+            <button class="btn sm" id="btnInpaint">补全透明洞</button>
+            <button class="btn sm" id="btnUndo">撤销</button>
+            <button class="btn sm" id="btnCloud">云端 AI 拆层</button>
+          </div>
+          <span class="pill" id="sizeTag">未载入</span>
+        </div>
+        <div class="sep"></div>
+        <div class="mode-seg" id="modeSeg" style="max-width:340px">
+          <button data-tool="select" class="on">框选拆层</button>
+          <button data-tool="wand">魔棒拆层</button>
+          <button data-tool="erase">画笔擦除</button>
+          <button data-tool="move">拖动图层</button>
+        </div>
+        <div class="ctrl-grid" style="margin-top:8px">
+          <label class="ctrl"><span class="lab"><b>魔棒容差</b><span id="vTol">28</span></span><input type="range" id="pTol" min="4" max="120" step="1" value="28"></label>
+          <label class="ctrl"><span class="lab"><b>画笔大小</b><span id="vBrush">24</span></span><input type="range" id="pBrush" min="4" max="120" step="1" value="24"></label>
+        </div>
+        <p class="hint" style="margin:8px 0 0">框选：在画布上拖动一个矩形，松手后该区域会成为新图层，原图层自动补全；魔棒：点一下与点击处颜色相近的连通区域，分离成新图层；擦除：按住涂抹把当前层擦成透明；拖动：移动当前图层位置。</p>
+      </div>
+    </div>
+
+    <div class="panel" style="display:grid;gap:10px">
+      <div class="card">
+        <h3>图层 <span class="pill" id="layerCount">0 层</span></h3>
+        <div class="layers" id="layerList"><div class="empty">上传立绘后开始拆层</div></div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm" id="btnAddLayer">新建空层</button>
+          <button class="btn sm" id="btnMergeDown">向下合并</button>
+          <button class="btn sm dan" id="btnDelLayer">删除当前层</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="ctrl" style="flex:1"><span class="lab"><b>图层不透明度</b><span id="vOpa">100%</span></span><input type="range" id="pOpa" min="0" max="100" value="100"></label>
+        </div>
+      </div>
+      <div class="card">
+        <h3>导出与项目</h3>
+        <div class="row">
+          <button class="btn pri sm" id="btnExportCur">导出当前层 PNG</button>
+          <button class="btn sm" id="btnExportAll">导出全部图层</button>
+          <button class="btn sm" id="btnExportZip">打包 ZIP</button>
+          <button class="btn sm" id="btnSaveProj">保存项目</button>
+          <button class="btn sm" id="btnLoadProj">读取项目</button>
+          <button class="btn sm" id="btnImportProj">导入项目 JSON</button>
+        </div>
+        <div class="sep"></div>
+        <div class="row">
+          <button class="btn sm" id="btnSaveApi">保存 API 配置</button>
+          <span class="hint">云端接口：<span class="mono">POST {base}/2d/split 或 /2d/inpaint</span>，返回 image dataURL 或 layers 数组。</span>
+        </div>
+        <label class="field" style="margin-top:6px"><span>API 地址（可选）</span><input class="input" id="apiEndpoint" placeholder="https://your-server/v1"></label>
+      </div>
+      <div class="card">
+        <h3>拆层任务记录</h3>
+        <div class="list" id="taskList"><div class="empty">暂无任务</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const view=$('#view'), ctx=view.getContext('2d',{willReadFrequently:true});
+let layers=[], active=-1, W=0, H=0, tool='select', drag=null, undoStack=[], projectName='未命名立绘';
+const off=document.createElement('canvas'); const offc=off.getContext('2d',{willReadFrequently:true});
+function toast(m){ SLX.toast(m); }
+function newCanvas(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
+function snapshot(){ if(!layers.length) return; try{ undoStack.push({layers:layers.map(l=>({id:l.id,name:l.name,visible:l.visible,opacity:l.opacity,ox:l.ox,oy:l.oy,data:l.canvas.width<=1600?l.canvas.toDataURL('image/png'):null, w:l.canvas.width,h:l.canvas.height})),active}); if(undoStack.length>8) undoStack.shift(); }catch(e){} }
+function restore(s){ if(!s) return; Promise.all(s.layers.map(l=>new Promise(res=>{ if(!l.data){ res(Object.assign({},l,{canvas:newCanvas(W||l.w,H||l.h)})); return; } const im=new Image(); im.onload=()=>{ const c=newCanvas(l.w,l.h); c.getContext('2d').drawImage(im,0,0); res({id:l.id,name:l.name,visible:l.visible,opacity:l.opacity,ox:l.ox,oy:l.oy,canvas:c}); }; im.onerror=()=>res(Object.assign({},l,{canvas:newCanvas(l.w,l.h)})); im.src=l.data; }))).then(ls=>{ layers=ls; active=s.active; render(); }); }
+function activeLayer(){ return layers[active]||null; }
+function setSize(){ const box=$('#canvasBox'); const maxW=box.clientWidth-16, maxH=Math.max(220,Math.min(window.innerHeight*0.52,620)); if(!W||!H){ view.style.width='0px'; view.style.height='0px'; return; } const s=Math.min(maxW/W,maxH/H); view.style.width=Math.round(W*s)+'px'; view.style.height=Math.round(H*s)+'px'; view.width=W; view.height=H; $('#sizeTag').textContent=W+' × '+H+' px'; render(); }
+window.addEventListener('resize',setSize);
+function render(){ if(!W||!H){ ctx.clearRect(0,0,view.width,view.height); return; } ctx.clearRect(0,0,W,H); for(const l of layers){ if(!l.visible) continue; ctx.globalAlpha=l.opacity==null?1:l.opacity; ctx.drawImage(l.canvas, (l.ox||0)|0, (l.oy||0)|0); } ctx.globalAlpha=1; renderLayers(); }
+function renderLayers(){ $('#layerCount').textContent=layers.length+' 层'; const box=$('#layerList'); if(!layers.length){ box.innerHTML='<div class="empty">上传立绘后开始拆层</div>'; return; } box.innerHTML=layers.map((l,i)=>{ let th=''; try{ th=l.canvas.toDataURL('image/png'); }catch(e){} return '<div class="layer '+(i===active?'on':'')+'" data-i="'+i+'"><img class="thumb" src="'+th+'" alt=""><span class="nm">'+SLX.esc(l.name)+(l.ox||l.oy?' · 偏移':'')+'</span><span class="act"><button data-a="up" title="上移">↑</button><button data-a="down" title="下移">↓</button><button data-a="eye" title="显示/隐藏">'+(l.visible?'◉':'○')+'</button><button data-a="del" title="删除">✕</button></span></div>'; }).join(''); const op=activeLayer(); $('#pOpa').value=Math.round((op&&op.opacity!=null?op.opacity:1)*100); $('#vOpa').textContent=$('#pOpa').value+'%'; }
+$('#layerList').onclick=async e=>{ const row=e.target.closest('.layer'); if(!row) return; const i=Number(row.dataset.i), b=e.target.closest('button'); if(!b){ active=i; render(); return; } const a=b.dataset.a; if(a==='eye'){ layers[i].visible=!layers[i].visible; render(); } else if(a==='del'){ snapshot(); layers.splice(i,1); active=Math.min(active,layers.length-1); render(); } else if(a==='up'&&i<layers.length-1){ [layers[i],layers[i+1]]=[layers[i+1],layers[i]]; if(active===i) active=i+1; else if(active===i+1) active=i; render(); } else if(a==='down'&&i>0){ [layers[i],layers[i-1]]=[layers[i-1],layers[i]]; if(active===i) active=i-1; else if(active===i-1) active=i; render(); } };
+$('#pOpa').oninput=e=>{ const l=activeLayer(); if(l){ l.opacity=Number(e.target.value)/100; $('#vOpa').textContent=e.target.value+'%'; render(); } };
+$('#pTol').oninput=e=>$('#vTol').textContent=e.target.value; $('#pBrush').oninput=e=>$('#vBrush').textContent=e.target.value;
+$('#modeSeg').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; tool=b.dataset.tool; $$('#modeSeg button').forEach(x=>x.classList.toggle('on',x===b)); };
+
+/* ---------- 上传 ---------- */
+$('#btnPick').onclick=async()=>{ const f=await SLX.pickFile('image/*'); if(f) loadImageFile(f); };
+function loadImageFile(f){ const im=new Image(); im.onload=()=>{ W=im.naturalWidth; H=im.naturalHeight; layers=[]; undoStack=[]; const base=newCanvas(W,H); base.getContext('2d').drawImage(im,0,0); layers.push({id:SLX.uid('ly'),name:'原图',visible:true,opacity:1,ox:0,oy:0,canvas:base}); active=0; projectName=f.name.replace(/\.[^.]+$/,''); setSize(); render(); toast('已载入 '+W+'×'+H); }; im.onerror=()=>toast('图片读取失败'); im.src=URL.createObjectURL(f); }
+['dragover','drop'].forEach(ev=>$('#canvasBox').addEventListener(ev,e=>{ e.preventDefault(); if(ev==='drop'){ const f=e.dataTransfer.files&&e.dataTransfer.files[0]; if(f&&/^image\//.test(f.type)) loadImageFile(f); } }));
+
+/* ---------- 画布坐标 ---------- */
+function pt(e){ const r=view.getBoundingClientRect(); const x=((e.clientX-r.left)/r.width)*W, y=((e.clientY-r.top)/r.height)*H; return {x:Math.max(0,Math.min(W,x)),y:Math.max(0,Math.min(H,y))}; }
+let tmpShape=null;
+view.addEventListener('pointerdown',e=>{ if(!W||!activeLayer()) return; view.setPointerCapture(e.pointerId); const p=pt(e); snapshot(); if(tool==='select'){ drag={type:'rect',x0:p.x,y0:p.y,x1:p.x,y1:p.y}; } else if(tool==='erase'){ drag={type:'erase',brush:Number($('#pBrush').value),last:p}; eraseAt(activeLayer().canvas,p.x,p.y,drag.brush); render(); } else if(tool==='move'){ drag={type:'move',last:p,ox:activeLayer().ox||0,oy:activeLayer().oy||0}; } else if(tool==='wand'){ wandCut(p.x,p.y); drag=null; } });
+view.addEventListener('pointermove',e=>{ if(!drag) return; const p=pt(e); if(drag.type==='rect'){ drag.x1=p.x; drag.y1=p.y; render(); ctx.save(); ctx.setLineDash([8,6]); ctx.lineWidth=Math.max(2,W/400); ctx.strokeStyle='#7fe3ff'; ctx.fillStyle='rgba(127,227,255,.12)'; const x=Math.min(drag.x0,drag.x1),y=Math.min(drag.y0,drag.y1),w=Math.abs(drag.x1-drag.x0),h=Math.abs(drag.y1-drag.y0); ctx.fillRect(x,y,w,h); ctx.strokeRect(x,y,w,h); ctx.restore(); } else if(drag.type==='erase'){ lineErase(activeLayer().canvas,drag.last,p,drag.brush); drag.last=p; render(); } else if(drag.type==='move'){ const l=activeLayer(); l.ox=drag.ox+(p.x-drag.last.x); l.oy=drag.oy+(p.y-drag.last.y); render(); } });
+view.addEventListener('pointerup',e=>{ if(!drag) return; const p=pt(e); if(drag.type==='rect'){ const x=Math.floor(Math.min(drag.x0,drag.x1)),y=Math.floor(Math.min(drag.y0,drag.y1)),w=Math.ceil(Math.abs(drag.x1-drag.x0)),h=Math.ceil(Math.abs(drag.y1-drag.y0)); if(w>3&&h>3) cutRectToLayer(x,y,w,h); } drag=null; render(); });
+view.addEventListener('pointercancel',()=>{ drag=null; render(); });
+function eraseAt(cv,x,y,r){ const c=cv.getContext('2d'); c.save(); c.globalCompositeOperation='destination-out'; c.beginPath(); c.arc(x,y,r/2,0,Math.PI*2); c.fill(); c.restore(); }
+function lineErase(cv,a,b,r){ const c=cv.getContext('2d'); const d=Math.hypot(b.x-a.x,b.y-a.y); const steps=Math.max(1,Math.floor(d/Math.max(1,r*0.25))); for(let i=0;i<=steps;i++){ const t=i/steps; eraseAt(cv,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,r); } }
+
+/* ---------- 拆层算法 ---------- */
+function cutRectToLayer(x,y,w,h){
+  const src=activeLayer(); if(!src) return; const tmp=newCanvas(W,H), tc=tmp.getContext('2d'); tc.drawImage(src.canvas,src.ox||0,src.oy||0);
+  const data=tc.getImageData(x,y,w,h); const lay=newCanvas(W,H); lay.getContext('2d').putImageData(data,x,y);
+  const lname='图层 '+(layers.length+1)+' · 框选'; layers.splice(active+1,0,{id:SLX.uid('ly'),name:lname,visible:true,opacity:1,ox:0,oy:0,canvas:lay}); active=active+1;
+  // 原层挖空并补全
+  tc.clearRect(x,y,w,h); const sc=src.canvas.getContext('2d'); sc.clearRect(0,0,W,H); sc.drawImage(tmp,0,0); inpaintCanvas(src.canvas, 6, {x,y,w,h});
+  render(); toast('已拆出新图层并补全原层');
+}
+function wandCut(px,py){
+  const src=activeLayer(); if(!src) return; snapshot();
+  const tmp=newCanvas(W,H), tc=tmp.getContext('2d'); tc.drawImage(src.canvas,src.ox||0,src.oy||0);
+  const d=tc.getImageData(0,0,W,H), a=d.data; const idx=((Math.floor(py))*W+Math.floor(px))*4; if(a[idx+3]<8){ toast('点到了透明区域'); return; }
+  const sr=a[idx],sg=a[idx+1],sb=a[idx+2]; const tol=Number($('#pTol').value); const mask=new Uint8Array(W*H); const stack=[Math.floor(py)*W+Math.floor(px)]; mask[stack[0]]=1;
+  const ok=i=>{ const k=i*4; if(a[k+3]<8) return false; return Math.abs(a[k]-sr)+Math.abs(a[k+1]-sg)+Math.abs(a[k+2]-sb) <= tol*3; };
+  while(stack.length){ const i=stack.pop(); const x=i%W,y=(i/W)|0; if(x>0&&!mask[i-1]&&ok(i-1)){mask[i-1]=1;stack.push(i-1);} if(x<W-1&&!mask[i+1]&&ok(i+1)){mask[i+1]=1;stack.push(i+1);} if(y>0&&!mask[i-W]&&ok(i-W)){mask[i-W]=1;stack.push(i-W);} if(y<H-1&&!mask[i+W]&&ok(i+W)){mask[i+W]=1;stack.push(i+W);} }
+  const out=newCanvas(W,H), oc=out.getContext('2d'); const nd=new ImageData(new Uint8ClampedArray(a),W,H);
+  let count=0; for(let i=0;i<W*H;i++){ if(mask[i]){ nd.data[i*4+3]=a[i*4+3]; count++; } else nd.data[i*4+3]=0; }
+  oc.putImageData(nd,0,0);
+  // 原层去掉该区域
+  for(let i=0;i<W*H;i++){ if(mask[i]) a[i*4+3]=0; }
+  tc.putImageData(d,0,0); const sc=src.canvas.getContext('2d'); sc.clearRect(0,0,W,H); sc.drawImage(tmp,0,0); inpaintCanvas(src.canvas,4);
+  layers.splice(active+1,0,{id:SLX.uid('ly'),name:'图层 '+(layers.length+1)+' · 魔棒',visible:true,opacity:1,ox:0,oy:0,canvas:out}); active++;
+  render(); toast('已分离 '+count+' 像素为新图层');
+}
+function inpaintCanvas(cv, passes, rect){
+  if(!passes) passes=3; const c=cv.getContext('2d'); const w=cv.width,h=cv.height; const im=c.getImageData(0,0,w,h), d=im.data;
+  const alpha=new Uint8ClampedArray(w*h); for(let i=0;i<w*h;i++) alpha[i]=d[i*4+3];
+  const x0=rect?Math.max(1,rect.x):1, y0=rect?Math.max(1,rect.y):1, x1=rect?Math.min(w-1,rect.x+rect.w):w-1, y1=rect?Math.min(h-1,rect.y+rect.h):h-1;
+  for(let p=0;p<passes;p++){ const nd=new Uint8ClampedArray(d); for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const i=(y*w+x)*4; if(d[i+3]>10) continue; let r=0,g=0,b=0,n=0; const nb=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]; for(const [dx,dy] of nb){ const j=((y+dy)*w+(x+dx))*4; if(d[j+3]>20){ r+=d[j];g+=d[j+1];b+=d[j+2];n++; } } if(n){ nd[i]=r/n; nd[i+1]=g/n; nd[i+2]=b/n; nd[i+3]=Math.min(255,Math.round(60+p*45)); } } d.set(nd); }
+  im.data.set(d); c.putImageData(im,0,0);
+}
+$('#btnInpaint').onclick=()=>{ const l=activeLayer(); if(!l){ toast('先上传图片'); return; } snapshot(); inpaintCanvas(l.canvas,6); render(); toast('已补全透明区域'); };
+$('#btnAutoCut').onclick=()=>{ const l=activeLayer(); if(!l){ toast('先上传图片'); return; } snapshot(); const c=l.canvas.getContext('2d'); const d=c.getImageData(0,0,W,H), a=d.data; const pts=[[2,2],[W-3,2],[2,H-3],[W-3,H-3],[W>>1,2]]; const cols=pts.map(([x,y])=>{const i=(y*W+x)*4;return [a[i],a[i+1],a[i+2],a[i+3]];}); const tol=42; const mask=new Uint8Array(W*H); const st=[]; for(const [x,y] of pts){ const i=y*W+x; const k=i*4; if(a[k+3]<8||cols.some(c=>Math.abs(a[k]-c[0])+Math.abs(a[k+1]-c[1])+Math.abs(a[k+2]-c[2])<=tol*3)){ if(!mask[i]){mask[i]=1;st.push(i);} } }
+  while(st.length){ const i=st.pop(); const x=i%W,y=(i/W)|0; const check=(j)=>{ if(mask[j]) return; const k=j*4; if(a[k+3]<8){mask[j]=1;st.push(j);return;} if(cols.some(c=>Math.abs(a[k]-c[0])+Math.abs(a[k+1]-c[1])+Math.abs(a[k+2]-c[2])<=tol*3)){mask[j]=1;st.push(j);} }; if(x>0)check(i-1); if(x<W-1)check(i+1); if(y>0)check(i-W); if(y<H-1)check(i+W); }
+  const bg=newCanvas(W,H), bc=bg.getContext('2d'); const fg=newCanvas(W,H), fc=fg.getContext('2d'); const bd=new ImageData(new Uint8ClampedArray(a),W,H), fd=new ImageData(new Uint8ClampedArray(a),W,H); let n=0; for(let i=0;i<W*H;i++){ if(mask[i]){ n++; bd.data[i*4+3]=a[i*4+3]; fd.data[i*4+3]=0; } else { bd.data[i*4+3]=0; } } bc.putImageData(bd,0,0); fc.putImageData(fd,0,0);
+  layers[active]={...l,canvas:fg,name:'前景（去背）'}; layers.splice(active,0,{id:SLX.uid('ly'),name:'背景（分离）',visible:true,opacity:1,ox:0,oy:0,canvas:bg}); active++; render(); toast('已按边缘背景色去背，拆出前景/背景'); };
+$('#btnAutoSplit').onclick=()=>{ const l=activeLayer(); if(!l){ toast('先上传图片'); return; } snapshot(); const c=l.canvas.getContext('2d'); const d=c.getImageData(0,0,W,H), a=d.data; const buckets={}; const bin=3; const step=Math.max(1,Math.round(Math.sqrt(W*H/90000)));
+  for(let y=0;y<H;y+=step) for(let x=0;x<W;x+=step){ const i=(y*W+x)*4; if(a[i+3]<16) continue; const r=Math.round(a[i]/(255/bin)), g=Math.round(a[i+1]/(255/bin)), b=Math.round(a[i+2]/(255/bin)); const key=r+'_'+g+'_'+b; (buckets[key]=buckets[key]||[]).push([x,y,r,g,b]); }
+  const keys=Object.keys(buckets).sort((k1,k2)=>buckets[k2].length-buckets[k1].length).slice(0,6); if(!keys.length){ toast('没有可拆分的前景'); return; }
+  // 用最近主色给每个像素归类
+  const centers=keys.map(k=>{ const kk=k.split('_').map(Number); return [kk[0]*(255/bin),kk[1]*(255/bin),kk[2]*(255/bin)]; });
+  const canv=centers.map(()=>newCanvas(W,H)); const ctxs=canv.map(cv=>cv.getContext('2d')); const imgs=ctxs.map(cv=>cv.createImageData(W,H));
+  for(let i=0;i<W*H;i++){ if(a[i*4+3]<16) continue; let bi=0,bd=1e9; for(let c2=0;c2<centers.length;c2++){ const c0=centers[c2]; const dd=Math.abs(a[i*4]-c0[0])+Math.abs(a[i*4+1]-c0[1])+Math.abs(a[i*4+2]-c0[2]); if(dd<bd){bd=dd;bi=c2;} } const dst=imgs[bi].data; dst[i*4]=a[i*4]; dst[i*4+1]=a[i*4+1]; dst[i*4+2]=a[i*4+2]; dst[i*4+3]=a[i*4+3]; }
+  const baseName=l.name.replace(/ ·.*$/,''); layers.splice(active,1); const newLayers=imgs.map((im,i)=>{ ctxs[i].putImageData(im,0,0); return {id:SLX.uid('ly'),name:baseName+' · 色块'+(i+1),visible:true,opacity:1,ox:0,oy:0,canvas:canv[i]}; }); layers.splice(active,0,...newLayers); active=active; render(); toast('已按颜色拆出 '+newLayers.length+' 层'); };
+$('#btnUndo').onclick=()=>{ if(!undoStack.length){ toast('没有可撤销的操作'); return; } restore(undoStack.pop()); toast('已撤销'); };
+$('#btnAddLayer').onclick=()=>{ if(!W){ toast('先上传图片'); return; } snapshot(); layers.push({id:SLX.uid('ly'),name:'空图层 '+(layers.length+1),visible:true,opacity:1,ox:0,oy:0,canvas:newCanvas(W,H)}); active=layers.length-1; render(); };
+$('#btnMergeDown').onclick=()=>{ if(active<1){ toast('当前层下方没有图层'); return; } snapshot(); const top=layers[active], bot=layers[active-1]; const c=bot.canvas.getContext('2d'); c.save(); c.globalAlpha=bot.opacity==null?1:bot.opacity; c.clearRect(0,0,W,H); // 重新画底 + 顶
+  const merged=newCanvas(W,H), mc=merged.getContext('2d'); mc.drawImage(bot.canvas,((bot.ox||0)-(bot.ox||0)),0); // 先清空重画
+  mc.clearRect(0,0,W,H); mc.globalAlpha=bot.opacity==null?1:bot.opacity; mc.drawImage(bot.canvas,0,0); mc.globalAlpha=top.opacity==null?1:top.opacity; mc.drawImage(top.canvas,(top.ox||0)-(bot.ox||0),(top.oy||0)-(bot.oy||0)); mc.globalAlpha=1; c.restore();
+  layers[active-1]={...bot,canvas:merged,opacity:1,ox:bot.ox||0,oy:bot.oy||0}; layers.splice(active,1); active=active-1; render(); toast('已向下合并'); };
+$('#btnDelLayer').onclick=()=>{ if(active<0){ toast('没有图层'); return; } snapshot(); layers.splice(active,1); active=Math.min(active,layers.length-1); render(); };
+
+/* ---------- 导出 ---------- */
+function layerFile(l,i){ return {name:('layer-'+(i+1)+'-'+l.name.replace(/[^\w\u4e00-\u9fa5-]+/g,'_')+'.png'), canvas:l.canvas}; }
+function exportCanvasPNG(cv,name){ cv.toBlob(b=>SLX.downloadBlob(name,b),'image/png'); }
+$('#btnExportCur').onclick=()=>{ const l=activeLayer(); if(!l){ toast('没有图层'); return; } exportCanvasPNG(l.canvas,'2d-'+projectName+'-'+l.name+'.png'); };
+$('#btnExportAll').onclick=()=>{ if(!layers.length){ toast('没有图层'); return; } layers.forEach((l,i)=>setTimeout(()=>exportCanvasPNG(l.canvas,'2d-'+projectName+'-'+(i+1)+'.png'),i*260)); toast('正在逐张导出 '+layers.length+' 层 PNG'); };
+function crc32(buf){ let c=0xffffffff; for(let i=0;i<buf.length;i++){ c^=buf[i]; for(let k=0;k<8;k++) c=(c>>>1)^((c&1)?0xedb88320:0); } return (c^0xffffffff)>>>0; }
+async function makeZip(files){ const enc=new TextEncoder(); const parts=[]; const central=[]; let offset=0; function u16(n){return [n&255,(n>>8)&255];} function u32(n){return [n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255];}
+  for(const f of files){ const data=new Uint8Array(await f.blob.arrayBuffer()); const name=enc.encode(f.name); const crc=crc32(data); const local=[].concat([0x50,0x4b,0x03,0x04],u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0)); parts.push(new Uint8Array(local),name,data); central.push({name,crc,len:data.length,offset}); offset+=local.length+name.length+data.length; }
+  const cd=[]; for(const f of central){ const h=[].concat([0x50,0x4b,0x01,0x02],u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(f.crc),u32(f.len),u32(f.len),u16(f.name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(f.offset)); cd.push(new Uint8Array(h),f.name); }
+  let cdLen=cd.reduce((a,b)=>a+b.length,0); const end=[].concat([0x50,0x4b,0x05,0x06],u16(0),u16(0),u16(central.length),u16(central.length),u32(cdLen),u32(offset),u16(0)); return new Blob([...parts,...cd,new Uint8Array(end)],{type:'application/zip'}); }
+$('#btnExportZip').onclick=async()=>{ if(!layers.length){ toast('没有图层'); return; } const files=[]; for(let i=0;i<layers.length;i++){ const l=layers[i]; const blob=await new Promise(res=>l.canvas.toBlob(res,'image/png')); files.push({name:'layer-'+(i+1)+'.png',blob}); } const meta=JSON.stringify({app:'silong-2d',v:1,w:W,h:H,layers:layers.map(l=>({name:l.name,visible:l.visible,opacity:l.opacity,ox:l.ox,oy:l.oy}))},null,2); files.push({name:'project.json',blob:new Blob([meta],{type:'application/json'})}); const zip=await makeZip(files); SLX.downloadBlob('2d-'+projectName+'-layers.zip',zip); };
+$('#btnSaveProj').onclick=()=>{ if(!W){ toast('没有项目'); return; } const list=SLX.store.get('slx_2d_projects',[]); const data={id:SLX.uid('p2d'),name:projectName,at:Date.now(),w:W,h:H,layers:layers.map(l=>({name:l.name,visible:l.visible,opacity:l.opacity,ox:l.ox,oy:l.oy,data:l.canvas.toDataURL('image/png')}))}; try{ list.unshift(data); SLX.store.set('slx_2d_projects',list.slice(0,6)); toast('项目已保存（最多保留6个）'); }catch(e){ toast('保存失败：存储空间不足，请导出项目 JSON'); } };
+$('#btnLoadProj').onclick=()=>{ const list=SLX.store.get('slx_2d_projects',[]); if(!list.length){ toast('没有保存的项目'); return; } const p=list[0]; loadProject(p); };
+$('#btnImportProj').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const p=JSON.parse(await SLX.readText(f)); loadProject(p); }catch(e){ toast('导入失败：'+e.message); } };
+function loadProject(p){ projectName=p.name||'立绘'; W=p.w; H=p.h; Promise.all((p.layers||[]).map(l=>new Promise(res=>{ if(l.data){ const im=new Image(); im.onload=()=>{ const c=newCanvas(W,H); c.getContext('2d').drawImage(im,0,0); res({...l,canvas:c}); }; im.onerror=()=>res({...l,canvas:newCanvas(W,H)}); im.src=l.data; } else res({...l,canvas:newCanvas(W,H)}); }))).then(ls=>{ layers=ls; active=0; undoStack=[]; setSize(); render(); toast('项目已载入'); }); }
+
+/* ---------- 云端 AI 拆层 ---------- */
+function addTask(type,status,msg){ const list=SLX.store.get('slx_2d_tasks',[]); list.unshift({type,status,msg,at:Date.now()}); SLX.store.set('slx_2d_tasks',list.slice(0,20)); renderTasks(); }
+function renderTasks(){ const list=SLX.store.get('slx_2d_tasks',[]); const box=$('#taskList'); box.innerHTML=list.length?list.map(t=>'<div class="task"><b>'+SLX.esc(t.type)+'</b> · <span class="'+(t.status==='done'?'pill ok':t.status==='err'?'pill err':'pill warn')+'">'+(t.status==='done'?'完成':t.status==='err'?'失败':'进行中')+'</span><div class="muted small">'+SLX.esc(t.msg)+'</div><div class="muted small">'+SLX.timeAgo(t.at)+'</div></div>').join(''):'<div class="empty">暂无任务</div>'; }
+$('#btnCloud').onclick=async()=>{
+  const l=activeLayer(); if(!l){ toast('先上传图片'); return; } const cfg=SLX.apiConfig(); if(!cfg.endpoint){ toast('请先填写 API 地址'); return; }
+  snapshot(); addTask('云端 AI 拆层','run','提交图片中…'); const btn=$('#btnCloud'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> 处理中';
+  try{
+    const data=l.canvas.toDataURL('image/png'); const headers={'Content-Type':'application/json'}; if(cfg.key) headers.Authorization='Bearer '+cfg.key;
+    const base=cfg.endpoint.replace(/\/+$/,''); const url=/\/2d\/split$/.test(base)?base:base+'/2d/split';
+    const r=await SLX.http('POST',url,headers,JSON.stringify({image:data,mode:'layers',inpaint:true}),120000);
+    if(!r.ok) throw new Error(r.error||('HTTP '+r.status));
+    const j=r.json||{}; let added=0;
+    const imgs=[]; if(j.image) imgs.push({name:'云端拆层结果',data:j.image}); if(Array.isArray(j.layers)) j.layers.forEach((x,i)=>imgs.push({name:x.name||('云端图层 '+(i+1)),data:x.image||x.data}));
+    for(const it of imgs){ if(!it.data) continue; await new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>{ const c=newCanvas(W,H); c.getContext('2d').drawImage(im,0,0,Math.min(W,im.width),Math.min(H,im.height)); layers.push({id:SLX.uid('ly'),name:it.name,visible:true,opacity:1,ox:0,oy:0,canvas:c}); added++; res(); }; im.onerror=rej; im.src=it.data; }); }
+    if(!added) throw new Error('返回中没有可用的 image/layers');
+    active=layers.length-1; render(); addTask('云端 AI 拆层','done','新增 '+added+' 个图层'); toast('云端拆层完成，新增 '+added+' 层');
+  }catch(e){ addTask('云端 AI 拆层','err',e.message); toast('云端拆层失败：'+e.message); }
+  btn.disabled=false; btn.textContent='云端 AI 拆层';
+};
+$('#btnSaveApi').onclick=()=>{ const c=SLX.apiConfig(); SLX.saveApiConfig({endpoint:$('#apiEndpoint').value.trim()}); toast('API 地址已保存'); };
+(function init(){ const c=SLX.apiConfig(); $('#apiEndpoint').value=c.endpoint||''; renderTasks(); setSize(); })();
+})();
+</script>
+</body>
+</html>

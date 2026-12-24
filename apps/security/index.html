@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>安全检测中心 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:80px}
+  .verdict{border-radius:14px;padding:14px;border:1px solid var(--line);margin-top:10px}
+  .verdict.safe{border-color:rgba(99,226,171,.45);background:rgba(99,226,171,.08)}
+  .verdict.warn{border-color:rgba(255,202,115,.45);background:rgba(255,202,115,.08)}
+  .verdict.bad{border-color:rgba(255,132,148,.5);background:rgba(255,132,148,.1)}
+  .verdict.unknown{border-color:var(--line);background:rgba(167,139,250,.07)}
+  .verdict .big{font-size:20px;font-weight:800;margin-bottom:4px}
+  .verdict.safe .big{color:var(--ok)}.verdict.warn .big{color:var(--warn)}.verdict.bad .big{color:var(--err)}
+  .reason{display:flex;gap:7px;font-size:12.5px;padding:4px 0;color:var(--txt2)}
+  .reason .dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--ac);margin-top:6px}
+  .reason.bad .dot{background:var(--err)}.reason.warn .dot{background:var(--warn)}.reason.ok .dot{background:var(--ok)}
+  .scorebar{height:8px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin:7px 0}
+  .scorebar i{display:block;height:100%;background:linear-gradient(90deg,#63e2ab,#ffca73 60%,#ff8494);width:0}
+  .kv{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:0}
+  .hist-v{font-size:11px;padding:2px 8px;border-radius:99px}
+  .hist-v.safe{background:rgba(99,226,171,.15);color:var(--ok)}.hist-v.warn{background:rgba(255,202,115,.15);color:var(--warn)}.hist-v.bad{background:rgba(255,132,148,.15);color:var(--err)}.hist-v.unknown{background:rgba(167,139,250,.15);color:var(--txt2)}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>安全检测中心</h1><span class="tag">多引擎 · 可开关提示</span></div>
+<div class="wrap">
+  <div class="hero">
+    <h2>网站与文件安全检测 · 可选提示 · 多引擎聚合</h2>
+    <p>访问网站或下载文件前，按你的开关设置提示「是否进行安全检测」；检测出风险会明确警告，安全则正常继续；任何时候都可以选择无视风险继续访问/下载。判断仅作辅助，不能保证 100% 准确，请勿输入敏感信息。</p>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="home">开关与概览</button>
+      <button class="tab" data-t="url">网站检测</button>
+      <button class="tab" data-t="file">文件检测</button>
+      <button class="tab" data-t="hist">检测历史</button>
+      <button class="tab" data-t="api">检测引擎设置</button>
+    </div>
+  </div>
+
+  <section data-pane="home">
+    <div class="card">
+      <h3>提示开关 <span class="pill" id="masterState">—</span></h3>
+      <div class="switch"><div><b>访问网站时提示安全检测</b><small>点击外部网站前先询问是否检测；关闭后该场景不再提示</small></div><input type="checkbox" id="swWeb"></div>
+      <div class="switch"><div><b>下载文件时提示安全检测</b><small>触发下载前先询问是否检测；关闭后该场景不再提示</small></div><input type="checkbox" id="swFile"></div>
+      <div class="switch"><div><b>检测到风险时再次提示</b><small>检测结果有风险/可疑时显示醒目警告与原因</small></div><input type="checkbox" id="swWarn"></div>
+      <p class="small muted" style="margin:6px 0 0">两个开关相互独立：只开网站就只在访问网站时提示，只开文件就只在下载文件时提示，两个都关则完全不提示；默认全部开启。设置保存在本机并纳入整包备份。</p>
+      <div class="sep"></div>
+      <div class="row"><span class="small muted">当前生效：</span><span class="pill" id="effWeb">—</span><span class="pill" id="effFile">—</span></div>
+    </div>
+    <div class="card">
+      <h3>快速检测</h3>
+      <div class="grid g2">
+        <button class="btn pri" id="goUrl">检测一个网站</button>
+        <button class="btn" id="goFile">检测一个文件</button>
+      </div>
+      <div class="sep"></div>
+      <div class="kv"><span>本地规则引擎</span><b>内置 · 离线可用</b></div>
+      <div class="kv"><span>URLhaus（滥用网址）</span><b>公开 API · 无需 Key</b></div>
+      <div class="kv"><span>Google Safe Browsing</span><b id="engineGsb">未配置 Key</b></div>
+      <div class="kv"><span>VirusTotal</span><b id="engineVt">未配置 Key</b></div>
+      <div class="kv"><span>MalwareBazaar（文件哈希）</span><b>公开 API · 无需 Key</b></div>
+      <div class="kv"><span>自建安全后端</span><b id="engineSelf">未配置</b></div>
+    </div>
+  </section>
+
+  <section data-pane="url" class="hidden">
+    <div class="card">
+      <h3>网站链接检测</h3>
+      <div class="row"><input class="input" id="urlInput" placeholder="https://example.com/path" style="flex:1;min-width:180px"><button class="btn pri" id="btnCheckUrl">开始检测</button></div>
+      <div class="small muted" style="margin-top:6px">本地规则 + URLhaus + Google Safe Browsing（若已配置）+ VirusTotal（若已配置）。</div>
+      <div id="urlReport"></div>
+    </div>
+  </section>
+
+  <section data-pane="file" class="hidden">
+    <div class="card">
+      <h3>文件安全检测</h3>
+      <p class="small muted" style="margin:0 0 8px">计算文件 SHA-256 指纹，结合本地扩展名/双后缀/可执行风险规则、MalwareBazaar 与 VirusTotal（若配置 Key）给出结果；文件只读，不上传到第三方网盘。</p>
+      <div class="row"><button class="btn pri" id="btnPickFile">选择文件开始检测</button><input type="file" id="fileInput" class="hidden"><span class="small muted" id="fileMeta">未选择文件</span></div>
+      <div id="fileReport"></div>
+    </div>
+  </section>
+
+  <section data-pane="hist" class="hidden">
+    <div class="card">
+      <div class="row between"><h3 style="margin:0">检测历史</h3><button class="btn sm dan" id="btnClearHist">清空历史</button></div>
+      <div class="list" id="histList" style="margin-top:8px"><div class="empty">暂无检测记录</div></div>
+    </div>
+  </section>
+
+  <section data-pane="api" class="hidden">
+    <div class="card">
+      <h3>多引擎配置</h3>
+      <div class="grid g2">
+        <label class="field"><span>Google Safe Browsing API Key（可选）</span><input class="input" id="gsbKey" type="password" placeholder="AIza..."></label>
+        <label class="field"><span>VirusTotal API Key（可选）</span><input class="input" id="vtKey" type="password" placeholder="..."></label>
+        <label class="field"><span>自建安全后端地址（可选）</span><input class="input" id="selfUrl" placeholder="https://your-server/v1"></label>
+        <label class="field"><span>自建后端 Token（可选）</span><input class="input" id="selfKey" type="password" placeholder="Bearer token"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="btnSaveApi">保存引擎配置</button><span class="small muted">Key 只保存在本机；公开引擎有速率限制，失败会自动跳过并标注。</span></div>
+      <p class="small muted" style="margin:8px 0 0">自建后端协议：<span class="mono">POST {base}/security/check-url {url}</span> 或 <span class="mono">/security/check-file {name,sha256,size}</span>，返回 <span class="mono">{verdict,score,reasons:[...]}</span>。</p>
+    </div>
+  </section>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const SK='slx_security_settings', HK='slx_security_history';
+function settings(){ return Object.assign({web:true,file:true,warnAgain:true},SLX.store.get(SK,{})||{}); }
+function syncNative(s){ try{ if(window.SilongNative&&window.SilongNative.setSecurity){ window.SilongNative.setSecurity(JSON.stringify({web:!!s.web,file:!!s.file})); } }catch(e){} }
+function saveSettings(s){ SLX.store.set(SK,s); syncNative(s); renderSettings(); }
+try{ syncNative(settings()); }catch(e){}
+function renderSettings(){ const s=settings(); $('#swWeb').checked=!!s.web; $('#swFile').checked=!!s.file; $('#swWarn').checked=!!s.warnAgain; const both=s.web||s.file; $('#masterState').textContent=both?'已启用提示':'全部关闭'; $('#masterState').className='pill '+(both?'ok':'err'); $('#effWeb').textContent=s.web?'访问网站：提示':'访问网站：不提示'; $('#effWeb').className='pill '+(s.web?'ok':'warn'); $('#effFile').textContent=s.file?'下载文件：提示':'下载文件：不提示'; $('#effFile').className='pill '+(s.file?'ok':'warn'); const c=SLX.apiConfig(); $('#engineGsb').textContent=c.gsbKey?'已配置 Key ✓':'未配置 Key'; $('#engineVt').textContent=c.vtKey?'已配置 Key ✓':'未配置 Key'; $('#engineSelf').textContent=c.endpoint?'已配置 ✓':'未配置'; }
+['swWeb','swFile','swWarn'].forEach(id=>$('#'+id).onchange=()=>{ const s=settings(); s.web=$('#swWeb').checked; s.file=$('#swFile').checked; s.warnAgain=$('#swWarn').checked; saveSettings(s); SLX.toast('安全提示设置已保存'); });
+$('#goUrl').onclick=()=>switchTab('url'); $('#goFile').onclick=()=>switchTab('file');
+function switchTab(t){ $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t)); $$('[data-pane]').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==t)); }
+$('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(b) switchTab(b.dataset.t); };
+
+/* ---------- 本地规则 ---------- */
+function analyzeUrlLocal(u){ const reasons=[]; let score=0; let parsed; try{ parsed=new URL(u); }catch(e){ return {reasons:[{level:'bad',text:'链接格式无效'}],score:100}; }
+  const host=parsed.hostname.toLowerCase(); const repo=u; const add=(lv,txt)=>{ reasons.push({level:lv,text:txt}); score+=lv==='bad'?35:lv==='warn'?15:0; };
+  if(parsed.protocol==='http:') add('warn','未使用 HTTPS 加密（http://）');
+  if(/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) add('warn','使用纯 IP 地址访问，无法验证网站身份');
+  if(host.includes('xn--')) add('bad','域名使用 Punycode 编码，可能仿冒常见品牌');
+  if(/@/.test(u.split('?')[0])) add('bad','链接包含 @ 符号，可能隐藏真实域名');
+  const tld=host.split('.').pop(); if(['top','xyz','click','loan','work','gq','tk','ml','cf','zip','mov','rest','quest'].includes(tld)) add('warn','域名后缀 .'+tld+' 常被滥用，请核实来源');
+  if(/(bit\.ly|tinyurl\.com|t\.cn|dwz\.cn|goo\.gl|is\.gd|rebrand\.ly|shorturl)/.test(host)) add('warn','短链接会隐藏最终目标地址');
+  const subs=host.split('.').length-2; if(subs>=4) add('warn','子域名层级过多（'+subs+' 级），可能伪装官方域名');
+  if(/(login|signin|verify|account|password|wallet|airdrop|bank|security|update|confirm|free|gift|prize|claim)/i.test(parsed.pathname+u)) add('warn','链接含登录/验证/钱包/免费领取等诱导词');
+  if(/(登录|验证|中奖|领取|免费|红包|客服|退款|解冻|实名)/.test(decodeURIComponent(u))) add('warn','链接含中文诱导词');
+  if(parsed.port && !['80','443',''].includes(parsed.port)) add('warn','使用非标准端口 '+parsed.port);
+  if(u.length>220) add('warn','链接过长（'+u.length+' 字符），可能携带追踪或隐藏参数');
+  if(/\.(apk|exe|scr|bat|cmd|msi|vbs|js)$/i.test(parsed.pathname)) add('warn','链接直接指向可执行文件（'+parsed.pathname.split('.').pop()+'）');
+  if(!reasons.length) reasons.push({level:'ok',text:'本地规则未发现明显特征'});
+  return {host,reasons,score:Math.min(100,score)};
+}
+function verdictOf(score,reasons){ if(reasons.some(r=>r.level==='bad')||score>=60) return 'bad'; if(score>=20||reasons.some(r=>r.level==='warn')) return 'warn'; return 'safe'; }
+async function queryUrlhaus(url){ try{ const r=await SLX.http('POST','https://urlhaus-api.abuse.ch/v1/url/',{'Content-Type':'application/x-www-form-urlencoded'},'url='+encodeURIComponent(url),12000); if(!r.ok||!r.json) return {engine:'URLhaus',state:'skip',note:'不可达/限流'}; const q=r.json.query_status; if(q==='ok'||r.json.url_status==='online'||r.json.url_status==='offline') return {engine:'URLhaus',state:r.json.url_status==='online'?'bad':'warn',note:'已被 URLhaus 收录（'+(r.json.threat||r.json.url_status||'恶意网址')+'）'}; if(q==='no_results') return {engine:'URLhaus',state:'clean',note:'未命中滥用网址库'}; return {engine:'URLhaus',state:'skip',note:q||'未知返回'}; }catch(e){ return {engine:'URLhaus',state:'skip',note:'请求失败'}; } }
+async function queryGsb(url,key){ if(!key) return {engine:'Google Safe Browsing',state:'off',note:'未配置 Key'}; try{ const body={client:{clientId:'silong-resource',clientVersion:SLX.APP_VERSION},threatInfo:{threatTypes:['MALWARE','SOCIAL_ENGINEERING','UNWANTED_SOFTWARE','POTENTIALLY_HARMFUL_APPLICATION'],platformTypes:['ANY_PLATFORM'],threatEntryTypes:['URL'],threatEntries:[{url}]}}; const r=await SLX.http('POST','https://safebrowsing.googleapis.com/v4/threatMatches:find?key='+encodeURIComponent(key),{'Content-Type':'application/json'},JSON.stringify(body),12000); if(!r.ok) return {engine:'Google Safe Browsing',state:'skip',note:r.error||('HTTP '+r.status)}; const m=r.json&&r.json.matches; return m&&m.length?{engine:'Google Safe Browsing',state:'bad',note:'命中威胁类型：'+[...new Set(m.map(x=>x.threatType))].join(', ')}:{engine:'Google Safe Browsing',state:'clean',note:'未命中威胁库'}; }catch(e){ return {engine:'Google Safe Browsing',state:'skip',note:'请求失败'}; } }
+async function queryVtUrl(url,key){ if(!key) return {engine:'VirusTotal',state:'off',note:'未配置 Key'}; try{ const sub=await SLX.http('POST','https://www.virustotal.com/api/v3/urls',{'x-apikey':key,'Content-Type':'application/x-www-form-urlencoded'},'url='+encodeURIComponent(url),12000); if(!sub.ok||!sub.json||!sub.json.data) return {engine:'VirusTotal',state:'skip',note:sub.error||('HTTP '+sub.status)}; const id=sub.json.data.id; const ana=await SLX.http('GET','https://www.virustotal.com/api/v3/analyses/'+id,{'x-apikey':key},'',12000); const st=ana.json&&ana.json.data&&ana.json.data.attributes||{}; const stats=st.stats||{}; const bad=(stats.malicious||0)+(stats.suspicious||0); return bad>0?{engine:'VirusTotal',state:'bad',note:'恶意 '+(stats.malicious||0)+' / 可疑 '+(stats.suspicious||0)+'（共 '+(stats.harmless||0)+' 项未发现）'}:{engine:'VirusTotal',state:'clean',note:'未发现恶意标记'+(st.status==='queued'?'（分析排队中）':'')}; }catch(e){ return {engine:'VirusTotal',state:'skip',note:'请求失败'}; } }
+async function querySelfUrl(url){ const c=SLX.apiConfig(); if(!c.endpoint) return {engine:'自建安全后端',state:'off',note:'未配置'}; try{ const h={'Content-Type':'application/json'}; if(c.key) h.Authorization='Bearer '+c.key; const base=c.endpoint.replace(/\/+$/,''); const r=await SLX.http('POST',base+'/security/check-url',h,JSON.stringify({url}),15000); if(!r.ok||!r.json) return {engine:'自建安全后端',state:'skip',note:r.error||('HTTP '+r.status)}; const j=r.json; const st=j.verdict==='safe'?'clean':j.verdict==='bad'||j.verdict==='malicious'?'bad':'warn'; return {engine:'自建安全后端',state:st,note:(j.reasons||[]).join('；')||('评分 '+(j.score||0)),score:j.score||0}; }catch(e){ return {engine:'自建安全后端',state:'skip',note:'请求失败'}; } }
+async function checkUrl(url,opt){ opt=opt||{}; let u=String(url||'').trim(); if(!/^https?:\/\//i.test(u)&&u) u='https://'+u; const local=analyzeUrlLocal(u); const cfg=SLX.apiConfig(); const engines=[await queryUrlhaus(u), await queryGsb(u,cfg.gsbKey), await queryVtUrl(u,cfg.vtKey), await querySelfUrl(u)];
+  let score=local.score, verdict=verdictOf(score,local.reasons); const allReasons=local.reasons.slice(); let badEngines=0, warnEngines=0;
+  engines.forEach(e=>{ if(e.state==='bad'){ badEngines++; verdict='bad'; score=Math.max(score,85); allReasons.push({level:'bad',text:e.engine+'：'+e.note}); } else if(e.state==='warn'){ warnEngines++; if(verdict!=='bad') verdict='warn'; score=Math.max(score,45); allReasons.push({level:'warn',text:e.engine+'：'+e.note}); } });
+  if(verdict==='safe'&&allReasons.every(r=>r.level==='ok')) allReasons.unshift({level:'ok',text:'未发现明显风险，可正常访问'});
+  const result={type:'url',target:u,verdict,score:Math.min(100,score),reasons:allReasons,engines,at:Date.now()}; if(!opt.noSave) addHistory(result); return result;
+}
+function analyzeFileLocal(file){ const name=file.name||''; const ext=(name.split('.').pop()||'').toLowerCase(); const reasons=[]; let score=0; const add=(lv,txt)=>{ reasons.push({level:lv,text:txt}); score+=lv==='bad'?40:15; };
+  const exe=['apk','exe','scr','bat','cmd','msi','vbs','js','jar','dll','ps1','sh']; const risky=['apk','exe','scr','bat','cmd','msi','vbs','ps1']; if(exe.includes(ext)){ if(risky.includes(ext)) add('bad','可执行/安装包类型（.'+ext+'）风险较高，请确认来源可信'); else add('warn','脚本或可执行类型（.'+ext+'）可能执行代码'); }
+  if(/\.(pdf|doc|docx|xls|xlsx|jpg|png|txt|mp4|zip)\.(exe|scr|bat|js|apk|cmd)$/i.test(name)) add('bad','检测到双扩展名伪装（如 .pdf.exe）');
+  if(/\.(pdf|docx?|xlsx?)\.(js|vbs|scr|exe)$/i.test(name)) add('bad','文档后缀后接可执行后缀，常见钓鱼手法');
+  if(/[\u202e\u200f\u200e]/.test(name)) add('bad','文件名包含双向控制字符，可能伪装扩展名');
+  if(/\s{3,}/.test(name)||name.length>180) add('warn','文件名异常过长或含大量空格');
+  if(file.size===0) add('warn','文件大小为 0，可能下载不完整');
+  if(file.size>200*1024*1024) add('warn','文件超过 200MB，哈希计算可能需要一些时间');
+  if(!reasons.length) reasons.push({level:'ok',text:'本地规则未发现明显特征'});
+  return {reasons,score:Math.min(100,score),ext};
+}
+async function queryBazaar(hash){ try{ const body='query=get_info&hash='+encodeURIComponent(hash); const r=await SLX.http('POST','https://mb-api.abuse.ch/api/v1/',{'Content-Type':'application/x-www-form-urlencoded'},body,12000); if(!r.ok||!r.json) return {engine:'MalwareBazaar',state:'skip',note:'不可达/限流'}; const q=r.json.query_status; if(q==='ok'&&r.json.data&&r.json.data.length) return {engine:'MalwareBazaar',state:'bad',note:'已命中恶意样本库：'+(r.json.data[0].signature||'未知家族')}; if(q==='hash_not_found'||q==='no_results') return {engine:'MalwareBazaar',state:'clean',note:'未命中恶意样本库'}; return {engine:'MalwareBazaar',state:'skip',note:q||'未知返回'}; }catch(e){ return {engine:'MalwareBazaar',state:'skip',note:'请求失败'}; } }
+async function queryVtFile(hash,key){ if(!key) return {engine:'VirusTotal',state:'off',note:'未配置 Key'}; try{ const r=await SLX.http('GET','https://www.virustotal.com/api/v3/files/'+hash,{'x-apikey':key},'',12000); if(r.status===404) return {engine:'VirusTotal',state:'clean',note:'样本不在库中（未发现记录）'}; if(!r.ok||!r.json||!r.json.data) return {engine:'VirusTotal',state:'skip',note:r.error||('HTTP '+r.status)}; const st=r.json.data.attributes.last_analysis_stats||{}; const bad=(st.malicious||0)+(st.suspicious||0); return bad>0?{engine:'VirusTotal',state:'bad',note:'恶意 '+(st.malicious||0)+' / 可疑 '+(st.suspicious||0)}:{engine:'VirusTotal',state:'clean',note:'未发现恶意标记'}; }catch(e){ return {engine:'VirusTotal',state:'skip',note:'请求失败'}; } }
+async function checkFile(file,opt){ opt=opt||{}; const local=analyzeFileLocal(file); const buf=await file.arrayBuffer(); const hash=await SLX.sha256(buf); const cfg=SLX.apiConfig(); const engines=[await queryBazaar(hash), await queryVtFile(hash,cfg.vtKey)]; let score=local.score, verdict=verdictOf(score,local.reasons); const allReasons=local.reasons.slice(); engines.forEach(e=>{ if(e.state==='bad'){ verdict='bad'; score=Math.max(score,90); allReasons.push({level:'bad',text:e.engine+'：'+e.note}); } else if(e.state==='warn'){ if(verdict!=='bad') verdict='warn'; allReasons.push({level:'warn',text:e.engine+'：'+e.note}); } });
+  const result={type:'file',target:(file.name||'文件')+' · '+SLX.fmtSize(file.size),verdict,score:Math.min(100,score),reasons:allReasons,engines,hash,size:file.size,at:Date.now()}; if(!opt.noSave) addHistory(result); return result;
+}
+
+/* ---------- 渲染报告 ---------- */
+const VTXT={safe:'安全',warn:'可疑',bad:'危险',unknown:'未知'}; const VICON={safe:'✓',warn:'⚠',bad:'✕',unknown:'?'};
+function reportHtml(r,continueBtn){ const v=r.verdict; let html='<div class="verdict '+v+'"><div class="big">'+VICON[v]+' '+VTXT[v]+' <span class="small muted" style="font-weight:400">风险评分 '+r.score+'/100</span></div><div class="scorebar"><i style="width:'+r.score+'%"></i></div>'; html+='<div class="small muted" style="word-break:break-all;margin-bottom:6px">'+SLX.esc(r.target)+'</div>'; r.reasons.forEach(x=>{ html+='<div class="reason '+x.level+'"><span class="dot"></span><span>'+SLX.esc(x.text)+'</span></div>'; }); if(r.engines){ html+='<div class="sep"></div>'; r.engines.forEach(e=>{ const st=e.state==='bad'?'bad':e.state==='warn'?'warn':e.state==='clean'?'safe':'unknown'; html+='<div class="kv"><span>'+SLX.esc(e.engine)+'</span><span class="hist-v '+st+'">'+SLX.esc(e.note||e.state)+'</span></div>'; }); } if(r.hash) html+='<div class="kv"><span>SHA-256</span><span class="mono" style="word-break:break-all;text-align:right">'+SLX.esc(r.hash)+'</span></div>'; if(continueBtn!==false){ html+='<div class="row" style="margin-top:10px">'+(v==='bad'?'<button class="btn dan" id="ignoreRisk">'+SLX.esc(continueBtn||'无视风险继续访问')+'</button>':'<button class="btn pri" id="continueSafe">'+SLX.esc(continueBtn||'继续访问')+'</button>'+(v==='warn'?'<button class="btn dan" id="ignoreRisk">无视风险继续</button>':''))+'</div>'; } html+='</div>'; return html; }
+function bindReportButtons(container,r,onContinue){ const c=container.querySelector('#continueSafe'), ig=container.querySelector('#ignoreRisk'); if(c&&onContinue) c.onclick=()=>onContinue(r); if(ig&&onContinue) ig.onclick=()=>{ SLX.confirm('无视风险继续？','该链接/文件存在风险，继续操作可能导致信息泄露或设备受损。','我已了解，继续',()=>onContinue(r),true); }; }
+
+/* ---------- 检测 UI ---------- */
+let lastUrlResult=null, lastFileResult=null, lastFileObj=null;
+async function runUrlCheck(url,opt){ const input=url||$('#urlInput').value.trim(); if(!input){ SLX.toast('请输入网址'); return null; } $('#urlInput').value=input; const box=$('#urlReport'); box.innerHTML='<div class="verdict unknown"><div class="big">正在检测…</div><div class="small muted">本地规则 + 多引擎查询中，请稍候</div></div>'; const r=await checkUrl(input); lastUrlResult=r; box.innerHTML=reportHtml(r,'无视风险继续访问'); bindReportButtons(box,r,(rr)=>{ let u=rr.target; if(/^https?:\/\//i.test(u)){ SLX.openExternal(u); } }); return r; }
+$('#btnCheckUrl').onclick=()=>runUrlCheck(); $('#urlInput').addEventListener('keydown',e=>{ if(e.key==='Enter') runUrlCheck(); });
+$('#btnPickFile').onclick=()=>$('#fileInput').click();
+$('#fileInput').onchange=async e=>{ const f=e.target.files&&e.target.files[0]; if(!f) return; lastFileObj=f; $('#fileMeta').textContent=f.name+' · '+SLX.fmtSize(f.size); const box=$('#fileReport'); box.innerHTML='<div class="verdict unknown"><div class="big">正在检测…</div><div class="small muted">计算 SHA-256 并查询多引擎，请稍候</div></div>'; const r=await checkFile(f); lastFileResult=r; box.innerHTML=reportHtml(r,'无视风险使用'); bindReportButtons(box,r,()=>{ SLX.toast('已确认，可继续处理该文件'); }); };
+function addHistory(r){ const l=SLX.store.get(HK,[]); l.unshift({type:r.type,target:r.target,verdict:r.verdict,score:r.score,hash:r.hash||'',reasons:r.reasons,engines:r.engines||[],at:r.at}); SLX.store.set(HK,l.slice(0,100)); renderHist(); }
+function renderHist(){ const l=SLX.store.get(HK,[]); const box=$('#histList'); if(!l.length){ box.innerHTML='<div class="empty">暂无检测记录</div>'; return; } box.innerHTML=l.map((h,i)=>'<div class="item" data-hi="'+i+'"><div class="main"><div class="title">'+(h.type==='url'?'🌐 ':'📄 ')+SLX.esc(h.target)+'</div><div class="sub">评分 '+h.score+' · '+SLX.timeAgo(h.at)+'</div></div><span class="hist-v '+h.verdict+'">'+VTXT[h.verdict]+'</span></div>').join('');
+  $$('#histList .item').forEach(el=>el.onclick=()=>{ const h=l[Number(el.dataset.hi)]; SLX.sheet(h.type==='url'?'历史报告 · 网站':'历史报告 · 文件',reportHtml(h,false)); }); }
+$('#btnClearHist').onclick=()=>SLX.confirm('清空检测历史','将删除全部本地检测记录，不影响安全设置。','清空',()=>{ SLX.store.set(HK,[]); renderHist(); },true);
+
+/* ---------- API 设置 ---------- */
+(function initApi(){ const c=SLX.apiConfig(); $('#gsbKey').value=c.gsbKey||''; $('#vtKey').value=c.vtKey||''; $('#selfUrl').value=c.endpoint||''; $('#selfKey').value=c.key||''; })();
+$('#btnSaveApi').onclick=()=>{ SLX.saveApiConfig({gsbKey:$('#gsbKey').value.trim(),vtKey:$('#vtKey').value.trim(),endpoint:$('#selfUrl').value.trim().replace(/\/+$/,''),key:$('#selfKey').value.trim()}); renderSettings(); SLX.toast('检测引擎配置已保存'); };
+
+/* ---------- 暴露给外部页面/原生调用 ---------- */
+window.SLXSecurity={ settings, checkUrl, checkFile, getHistory:()=>SLX.store.get(HK,[]) };
+window.__SLX_CHECK_URL=async function(url){ return await checkUrl(url,{noSave:false}); };
+
+(function init(){ renderSettings(); renderHist(); const p=new URLSearchParams(location.search); const u=p.get('url')||p.get('checkUrl')||p.get('u'); if(u){ switchTab('url'); setTimeout(()=>runUrlCheck(u),250); } else if(p.get('file')){ switchTab('file'); SLX.toast('请选择要检测的文件'); } })();
+})();
+</script>
+</body>
+</html>

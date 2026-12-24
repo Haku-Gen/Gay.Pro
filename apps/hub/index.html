@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>功能板块 · 巳泷资源库</title>
+<link rel="stylesheet" href="slx.css">
+<style>body{padding-bottom:76px}.mod{display:flex;gap:11px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(160deg,rgba(167,139,250,.1),rgba(16,10,38,.55));color:var(--txt);transition:.16s}.mod:hover{border-color:var(--line2);transform:translateY(-1px)}.mod .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:rgba(167,139,250,.16);flex:none}.mod b{font-size:14px}.mod p{margin:3px 0 0;font-size:11.5px;color:var(--txt3);line-height:1.5}.mod .arrow{margin-left:auto;color:var(--txt3);flex:none;align-self:center}</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>功能板块</h1><span class="tag">巳泷 10.7.0</span></div>
+<div class="wrap">
+  <div class="hero"><h2>统一功能板块</h2><p>所有新增能力统一收纳在这里，不改底部导航；收藏、记录、设置、进度、历史全部纳入软件整包备份，覆盖安装/升级不清理数据。点击进入对应模块。</p></div>
+  <div class="card" style="margin-bottom:10px"><div class="row between"><div><b>无账号数据搬家</b><div class="small muted">主界面 → 设置 → 局域网互联 → 导出/导入数据包（含扩展模块）,或覆盖安装新版本自动保留。</div></div><a class="btn sm pri" href="../../index.html">去主界面</a></div></div>
+  <div class="grid g2" id="mods"></div>
+</div>
+<script src="slx.js"></script>
+<script>
+(function(){
+const MODS=[
+ ['../3d/index.html','🧊','3D与人物动画制作','Three.js 离线单文件 · 捏人/轻量AI建模/本地与云端绑骨/防穿模/动画/GLB导出'],
+ ['../2d/index.html','🎭','2D与动画制作 · 立绘拆层','自动去背、颜色拆层、框选/魔棒拆层、补全、图层编辑、PNG/ZIP 导出'],
+ ['../live2d/index.html','💫','L2D 与动图制作（原有）','原有 Live2D / 动图制作入口保留，已接入立绘拆层'],
+ ['../books/index.html','📚','Breeze 漫画与书库','插件书源、搜索、书架、阅读进度、离线缓存、批量下载、TXT导入、WebDAV同步'],
+ ['../gittok/index.html','⭐','GitTok 开源项目发现','竖版 GitHub 信息流、README 摘要、收藏、关注、搜索、离线缓存'],
+ ['../music/index.html','🎵','巳泷音乐 · 音律','原音乐功能融合重构：内置歌单、变声器、音效、全设备自适应'],
+ ['../video/index.html','🎬','影视与短剧聚合','与首页搜索板块短剧、影视乐园融合，收藏与播放记录同步'],
+ ['../cloud/index.html','☁️','网盘聚合','WebDAV / Alist / 直链 / 局域网挂载、目录浏览、在线播放、字幕倍速续播、下载收藏'],
+ ['../remote/index.html','📡','远控与设备管理','PiuLink 两台手机互控、Windows 电脑助手、Docker/容器/虚拟机、AI 编码远程'],
+ ['../lan/index.html','📤','文件互传 Nekodrop','局域网发现、收发现一体、Download/SilongShare、WebDAV 中转、传输记录'],
+ ['../llm/index.html','🧠','本地大模型调优','量化/上下文/线程/GPU-NPU/KV缓存/批量/分片/内存估算/速度测试，直连 AI 资源管家'],
+ ['../security/index.html','🛡️','安全检测中心','访问网站/下载文件独立开关提示、本地规则 + 多引擎、报告与历史'],
+ ['../tools/index.html','🧰','自媒体免费工具合集','24 个工具分类、搜索、收藏、外链跳转与使用记录'],
+ ['../news/index.html','📰','3D 与 AI 资讯','官方模型库/3D大模型/发布跟踪外链入口，不搬运内容'],
+ ['../llamachat/','🤖','AI 资源管家（原有）','模型下载、本地持久化、切换、聊天、酒馆与备份，已补调优面板入口']
+];
+const box=document.getElementById('mods');
+box.innerHTML=MODS.map(m=>'<a class="mod" href="'+m[0]+'"><span class="ic">'+m[1]+'</span><div><b>'+SLX.esc(m[2])+'</b><p>'+SLX.esc(m[3])+'</p></div><span class="arrow">›</span></a>').join('');
+})();
+</script>
+</body>
+</html>

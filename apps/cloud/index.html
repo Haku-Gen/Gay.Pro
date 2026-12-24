@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>网盘聚合 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:80px}
+  .layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;align-items:start}
+  @media(max-width:800px){.layout{grid-template-columns:1fr}}
+  .mount{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:11px;border:1px solid var(--line);background:rgba(16,10,38,.5);cursor:pointer;font-size:13px}
+  .mount.on{border-color:var(--line2);background:rgba(167,139,250,.16)}
+  .mount .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:rgba(167,139,250,.16);flex:none}
+  .crumbs{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--txt2)}
+  .crumbs button{color:var(--ac3);font-size:12.5px;padding:2px 4px}
+  .filegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .fitem{padding:10px;border:1px solid var(--line);border-radius:12px;background:rgba(16,10,38,.5);cursor:pointer;min-width:0}
+  .fitem:hover{border-color:var(--line2)}
+  .fitem .fn{font-size:12.5px;font-weight:600;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .fitem .fi{font-size:22px;margin-bottom:5px}
+  .fitem .fs{font-size:11px;color:var(--txt3);margin-top:3px}
+  .viewer{position:fixed;inset:0;z-index:100;background:#0b0720;display:flex;flex-direction:column}
+  .viewer .vhead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:rgba(14,9,35,.94)}
+  .viewer .vhead .vt{flex:1;min-width:0;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .viewer .vbody{flex:1;overflow:auto;padding:12px;max-width:1000px;width:100%;margin:0 auto}
+  .viewer .vfoot{padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;background:rgba(14,9,35,.94)}
+  .viewer video,.viewer audio{width:100%;max-height:56vh;border-radius:12px;background:#000}
+  .viewer video{aspect-ratio:16/9}
+  .viewer .textview{white-space:pre-wrap;font-size:13.5px;line-height:1.75;color:var(--txt2);background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .viewer .imgview{max-width:100%;max-height:58vh;margin:0 auto;border-radius:12px}
+  .urlbar{display:flex;gap:6px}
+  .urlbar .input{flex:1;min-width:0}
+  .progress{height:5px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>网盘聚合</h1><span class="tag">统一文件 · 在线播放</span></div>
+<div class="wrap">
+  <div class="hero">
+    <h2>网盘挂载 · 目录浏览 · 在线播放 · 字幕 · 断点续播</h2>
+    <p>统一管理 WebDAV、Alist/OpenList、直链文件与局域网共享；支持目录浏览、分享链接解析、视频/音频/图片/文本在线预览、字幕挂载、0.5–2× 倍速、断点续播、下载队列、收藏和整包备份。登录凭证只保存在本机。</p>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="files">文件管理</button>
+      <button class="tab" data-t="parse">分享链接解析</button>
+      <button class="tab" data-t="fav">收藏与续播</button>
+      <button class="tab" data-t="mounts">网盘挂载</button>
+      <button class="tab" data-t="dl">下载与传输</button>
+    </div>
+  </div>
+
+  <!-- 文件管理 -->
+  <section data-pane="files">
+    <div class="layout">
+      <div class="card">
+        <h3>已挂载存储 <span class="pill" id="mountCount">0</span></h3>
+        <div class="list" id="mountList"></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnQuickAdd">+ 添加挂载</button><button class="btn sm" id="btnGoLan">局域网互传</button></div>
+      </div>
+      <div class="card" style="min-width:0">
+        <div class="row between" style="margin-bottom:8px">
+          <div class="crumbs" id="crumbs"><span class="muted">未选择存储</span></div>
+          <div class="row"><button class="btn sm" id="btnUp">↑ 上级</button><button class="btn sm" id="btnRefresh">刷新</button></div>
+        </div>
+        <div class="urlbar" style="margin-bottom:8px"><input class="input" id="pathInput" placeholder="输入目录路径，如 /电影 或文件夹路径" ><button class="btn pri sm" id="btnGoPath">前往</button></div>
+        <div id="fileArea"><div class="empty">在左侧选择一个已挂载存储开始浏览；也可点击「+ 添加挂载」接入 WebDAV / Alist / OpenList / 直链。</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 分享解析 -->
+  <section data-pane="parse" class="hidden">
+    <div class="card">
+      <h3>分享链接解析</h3>
+      <p class="small muted" style="margin:0 0 8px">粘贴网盘分享链接或文件直链：可识别常见网盘域名、提取访问码并尝试解析直链；受官方鉴权/加密限制的分享会给出提示，不会尝试绕过平台限制。</p>
+      <textarea id="shareUrl" placeholder="粘贴分享链接，例如 https://pan.example.com/s/xxxx 提取码: abcd 或 https://example.com/file.mp4"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="btnParseShare">解析链接</button><button class="btn" id="btnDirectOpen">作为直链打开/播放</button><button class="btn" id="btnDirectAdd">收藏到我的收藏</button></div>
+      <div id="parseResult" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <!-- 收藏与续播 -->
+  <section data-pane="fav" class="hidden">
+    <div class="row between" style="margin-bottom:8px"><b>收藏 <span class="pill" id="favCount">0</span></b><button class="btn sm" id="btnRefreshFav">刷新</button></div>
+    <div class="list" id="favList"></div>
+    <div class="sep"></div>
+    <b>最近播放与续播进度</b>
+    <div class="list" id="posList" style="margin-top:8px"></div>
+  </section>
+
+  <!-- 挂载 -->
+  <section data-pane="mounts" class="hidden">
+    <div class="card">
+      <h3>添加网盘 / 文件服务挂载</h3>
+      <div class="grid g2">
+        <label class="field"><span>类型</span><select id="mType"><option value="webdav">WebDAV（坚果云/Nextcloud/Alist WebDAV 等）</option><option value="alist">Alist / OpenList（API）</option><option value="direct">直链文件收藏</option><option value="lan">局域网共享（巳泷互传）</option></select></label>
+        <label class="field"><span>显示名称</span><input class="input" id="mName" placeholder="例如：我的坚果云"></label>
+      </div>
+      <div class="grid g2" style="margin-top:8px">
+        <label class="field" id="fUrl"><span>服务地址</span><input class="input" id="mUrl" placeholder="https://dav.example.com/remote.php/dav/files/me"></label>
+        <label class="field" id="fUser"><span>账号（可选）</span><input class="input" id="mUser" placeholder="用户名 / 邮箱"></label>
+        <label class="field" id="fPass"><span>密码 / Token（只存本机）</span><input class="input" id="mPass" type="password" placeholder="应用密码或令牌"></label>
+        <label class="field" id="fPath"><span>初始目录</span><input class="input" id="mPath" placeholder="/"></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn pri" id="btnAddMount">保存并测试连接</button><button class="btn" id="btnResetMount">清空表单</button></div>
+      <div class="code small hidden" id="mountLog" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h3>整包备份（挂载 + 收藏 + 播放进度 + 字幕设置）</h3>
+      <div class="row"><button class="btn" id="btnExportCloud">导出备份 JSON</button><button class="btn" id="btnImportCloud">导入备份 JSON</button></div>
+      <p class="small muted" style="margin:8px 0 0">凭证明文存于本机，备份文件含凭证请妥善保管。备份同时纳入软件主设置里的全量数据包。</p>
+    </div>
+  </section>
+
+  <!-- 下载 -->
+  <section data-pane="dl" class="hidden">
+    <div class="card">
+      <h3>下载队列</h3>
+      <p class="small muted" style="margin:0 0 8px">点击文件后可「下载」保存到本机浏览器下载目录；大文件建议在 Wi-Fi 下进行。播放过的音频/视频进度自动保存在本机。</p>
+      <div class="list" id="dlList"><div class="empty">暂无下载记录</div></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="btnClearDl">清空下载记录</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- 播放器/查看器 -->
+<div class="viewer hidden" id="viewer">
+  <div class="vhead"><button class="btn sm" id="vClose">‹ 返回</button><div class="vt" id="vTitle">文件</div><button class="btn sm" id="vFav">☆ 收藏</button></div>
+  <div class="vbody" id="vBody"></div>
+  <div class="vfoot" id="vFoot"></div>
+</div>
+
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const K={mounts:'slx_cloud_mounts',fav:'slx_cloud_fav',pos:'slx_cloud_pos',dl:'slx_cloud_dl',sub:'slx_cloud_sub_settings'};
+let currentMount=null, currentPath='/', currentFiles=[], viewerCtx=null;
+function mounts(){ return SLX.store.get(K.mounts,[]); }
+function saveMounts(m){ SLX.store.set(K.mounts,m); renderMounts(); }
+function favs(){ return SLX.store.get(K.fav,[]); }
+function b64(s){ return btoa(unescape(encodeURIComponent(s))); }
+function basic(user,pass){ return 'Basic '+b64((user||'')+':'+(pass||'')); }
+function joinPath(a,b){ a=(a||'/').replace(/\/+$/,''); b=(b||'').replace(/^\/+/,''); return (a+'/'+b).replace(/\/+/g,'/')||'/'; }
+function dirname(p){ p=(p||'/').replace(/\/+$/,''); const i=p.lastIndexOf('/'); return i<=0?'/':p.slice(0,i); }
+function fileName(p){ const a=String(p||'').replace(/\/+$/,'').split('/'); return a[a.length-1]||'/'; }
+function fileIcon(name,isDir){ if(isDir) return '📁'; const e=(name.split('.').pop()||'').toLowerCase(); if(['mp4','mkv','webm','mov','m4v','avi'].includes(e)) return '🎬'; if(['mp3','flac','wav','m4a','aac','ogg'].includes(e)) return '🎵'; if(['jpg','jpeg','png','gif','webp','bmp','svg'].includes(e)) return '🖼️'; if(['txt','md','json','js','html','css','py','java','kt','xml','srt','vtt','log'].includes(e)) return '📄'; if(['zip','rar','7z','tar','gz','apk'].includes(e)) return '📦'; return '📎'; }
+
+/* ---------- 统一存储接口 ---------- */
+function reqHeaders(m,extra){ const h=Object.assign({},extra||{}); if(m.type==='webdav'){ if(m.user||m.pass) h.Authorization=basic(m.user,m.pass); } else if(m.type==='alist'){ const tk=SLX.store.get('slx_cloud_alist_token_'+m.id,''); if(tk) h.Authorization=tk; } return h; }
+async function alistLogin(m){ const base=m.url.replace(/\/+$/,''); const r=await SLX.http('POST',base+'/api/auth/login',{'Content-Type':'application/json'},JSON.stringify({username:m.user||'',password:m.pass||''}),20000); if(r.ok&&r.json&&r.json.code===200){ const tk=r.json.data&&r.json.data.token; if(tk){ SLX.store.set('slx_cloud_alist_token_'+m.id,tk); return tk; } } return ''; }
+async function alistReq(m,path,body){ const base=m.url.replace(/\/+$/,''); let tk=SLX.store.get('slx_cloud_alist_token_'+m.id,''); if(!tk&&m.user) tk=await alistLogin(m); const r=await SLX.http('POST',base+path,Object.assign({'Content-Type':'application/json'},tk?{Authorization:tk}:{}),JSON.stringify(body||{}),25000); if(r.json&&r.json.code===401&&m.user){ tk=await alistLogin(m); if(tk){ const r2=await SLX.http('POST',base+path,{'Content-Type':'application/json',Authorization:tk},JSON.stringify(body||{}),25000); return r2; } } return r; }
+async function listWebDAV(m,path){ const url=m.url.replace(/\/+$/,'')+(path==='/'?'':path.split('/').map(encodeURIComponent).join('/')); const body='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:getcontentlength/><d:getlastmodified/><d:resourcetype/><d:getcontenttype/></d:prop></d:propfind>'; const r=await SLX.http('PROPFIND',url||m.url,reqHeaders(m,{'Depth':'1','Content-Type':'application/xml; charset=utf-8'}),body,25000); if(!r.ok) throw new Error(r.error||('WebDAV HTTP '+r.status)); return parsePropfind(r.text,path); }
+function parsePropfind(xml,path){ const doc=new DOMParser().parseFromString(xml||'','application/xml'); const res=Array.from(doc.getElementsByTagNameNS('*','response')); const out=[]; const base=(path||'/').replace(/\/+$/,''); for(const r of res){ const hrefEl=r.getElementsByTagNameNS('*','href')[0]; let href=hrefEl?hrefEl.textContent:''; try{ href=decodeURIComponent(href); }catch(e){} const name=fileName(href.replace(/\/$/,'')); if(!name||name==='/'||name===fileName(base||'/')) continue; const isDir=r.getElementsByTagNameNS('*','collection').length>0; const lenEl=r.getElementsByTagNameNS('*','getcontentlength')[0]; const modEl=r.getElementsByTagNameNS('*','getlastmodified')[0]; const ctEl=r.getElementsByTagNameNS('*','getcontenttype')[0]; const full=joinPath(path,name); if(href.replace(/\/$/,'')===(base||'').replace(/\/$/,'')) continue; out.push({name,path:full,isDir,size:Number(lenEl?lenEl.textContent:0)||0,modified:modEl?modEl.textContent:'',mime:ctEl?ctEl.textContent:''}); } return out.sort((a,b)=>(b.isDir-a.isDir)||a.name.localeCompare(b.name)); }
+async function listAlist(m,path){ const r=await alistReq(m,'/api/fs/list',{path:path==='/'?'/':path,password:'',page:1,per_page:200,refresh:false}); if(!r.ok||!r.json||r.json.code!==200) throw new Error((r.json&&r.json.message)||r.error||('Alist HTTP '+r.status)); return (r.json.data&&r.json.data.content||[]).map(x=>({name:x.name,path:joinPath(path,x.name),isDir:!!x.is_dir,size:Number(x.size)||0,modified:x.modified||'',mime:x.type==1?'':''})); }
+async function listMount(m,path){ if(m.type==='webdav') return listWebDAV(m,path); if(m.type==='alist') return listAlist(m,path); if(m.type==='direct'){ return (m.files||[]).map(f=>({name:f.name,path:f.path,isDir:false,size:f.size||0,modified:'',mime:f.mime||'',direct:true,url:f.url})); } if(m.type==='lan'){ if(window.SLX&&SLX.lan&&SLX.lan.available()){ const info=SLX.lan.info(); if(info&&info.running){ const r=await SLX.http('GET','http://127.0.0.1:'+info.port+'/files/list?path='+encodeURIComponent(path)+'&code='+encodeURIComponent(info.code||''),{},'',15000); if(r.ok) return (r.json&&r.json.files||[]).map(f=>({name:f.name,path:joinPath(path,f.name),isDir:!!f.isDir,size:f.size||0,modified:'',mime:''})); } throw new Error('本机局域网共享服务未启动，请到局域网互传页启动'); } throw new Error('需要安装巳泷资源库 APP 并开启局域网共享'); } throw new Error('未知挂载类型'); }
+async function resolveRawUrl(m,f){ if(f.url) return {url:f.url,headers:{}}; if(m.type==='webdav'){ const u=m.url.replace(/\/+$/,'')+(f.path==='/'?'':f.path.split('/').map(encodeURIComponent).join('/')); return {url:u,headers:reqHeaders(m)}; } if(m.type==='alist'){ const r=await alistReq(m,'/api/fs/get',{path:f.path,password:''}); if(r.ok&&r.json&&r.json.code===200&&r.json.data){ return {url:r.json.data.raw_url||r.json.data.url||'',headers:r.json.data.sign?{}:{Authorization:SLX.store.get('slx_cloud_alist_token_'+m.id,'')}}; } throw new Error('获取直链失败'); } if(m.type==='lan'){ const info=SLX.lan.info(); return {url:'http://127.0.0.1:'+info.port+'/files/get?path='+encodeURIComponent(f.path)+'&code='+encodeURIComponent(info.code||''),headers:{}}; } throw new Error('无法解析直链'); }
+async function fetchBlobWithProgress(m,f,onProg){ const info=await resolveRawUrl(m,f); const h=info.headers||{}; // 优先直接 fetch（WebDAV 直链带 Basic 头，可播放）
+  if(window.Android && typeof window.Android.httpRequest==='function'){ const r=await SLX.http('GET',info.url,h,'',120000); if(!r.ok) throw new Error(r.error||('HTTP '+r.status)); return {text:r.text,headers:info.headers,url:info.url}; }
+  const r=await fetch(info.url,{headers:h}); if(!r.ok) throw new Error('HTTP '+r.status); if(!onProg){ return {blob:await r.blob(),headers:h,url:info.url}; } const total=Number(r.headers.get('content-length')||f.size||0); const reader=r.body.getReader(); const chunks=[]; let got=0; while(true){ const {done,value}=await reader.read(); if(done) break; chunks.push(value); got+=value.length; if(onProg) onProg(total?got/total:0,got,total); } return {blob:new Blob(chunks,{type:r.headers.get('content-type')||f.mime||'application/octet-stream'}),headers:h,url:info.url}; }
+
+/* ---------- 挂载列表与文件浏览 ---------- */
+function renderMounts(){ const ms=mounts(); $('#mountCount').textContent=ms.length; const box=$('#mountList'); if(!ms.length){ box.innerHTML='<div class="empty">还没有挂载，点下面添加</div>'; return; } box.innerHTML=ms.map(m=>'<div class="mount '+(currentMount&&currentMount.id===m.id?'on':'')+'" data-id="'+m.id+'"><span class="ic">'+(m.type==='webdav'?'☁️':m.type==='alist'?'🗂️':m.type==='lan'?'📡':'🔗')+'</span><div style="flex:1;min-width:0"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+SLX.esc(m.name)+'</div><div class="small muted">'+({webdav:'WebDAV',alist:'Alist / OpenList',direct:'直链收藏',lan:'局域网共享'}[m.type]||m.type)+'</div></div><button class="btn sm" data-edit="'+m.id+'">编辑</button></div>').join('');
+  $$('#mountList .mount').forEach(el=>{ el.onclick=e=>{ if(e.target.closest('[data-edit]')) return; openMount(el.dataset.id); }; });
+  $$('#mountList [data-edit]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const m=mounts().find(x=>x.id===b.dataset.edit); fillMountForm(m); switchTab('mounts'); });
+}
+async function openMount(id,path){ const m=mounts().find(x=>x.id===id); if(!m) return; currentMount=m; currentPath=path||m.rootPath||'/'; renderMounts(); switchTab('files'); await browse(currentPath); }
+async function browse(path){ if(!currentMount) return; currentPath=path||'/'; $('#pathInput').value=currentPath; const area=$('#fileArea'); area.innerHTML='<div class="empty">正在读取目录…</div>'; renderCrumbs(); try{ let list=await listMount(currentMount,currentPath); currentFiles=list; renderFiles(list); }catch(e){ area.innerHTML='<div class="empty">读取失败：'+SLX.esc(e.message)+'<br><br><button class="btn sm pri" id="retryBrowse">重试</button></div>'; const b=$('#retryBrowse'); if(b) b.onclick=()=>browse(currentPath); } }
+function renderCrumbs(){ const c=$('#crumbs'); if(!currentMount){ c.innerHTML='<span class="muted">未选择存储</span>'; return; } const parts=currentPath.split('/').filter(Boolean); let acc=''; let html='<button data-p="/">'+SLX.esc(currentMount.name)+'</button>'; for(const p of parts){ acc+= '/'+p; html+='<span class="muted">/</span><button data-p="'+SLX.esc(acc)+'">'+SLX.esc(p)+'</button>'; } c.innerHTML=html; $$('#crumbs button').forEach(b=>b.onclick=()=>browse(b.dataset.p)); }
+function renderFiles(list){ const q=($('#fileSearch')&&$('#fileSearch').value||'').trim().toLowerCase(); if(q) list=list.filter(f=>f.name.toLowerCase().includes(q)); const area=$('#fileArea'); if(!list.length){ area.innerHTML='<div class="empty">此目录为空</div>'; return; } area.innerHTML='<div class="filegrid">'+list.map((f,i)=>'<div class="fitem" data-i="'+i+'"><div class="fi">'+fileIcon(f.name,f.isDir)+'</div><div class="fn">'+SLX.esc(f.name)+'</div><div class="fs">'+(f.isDir?'文件夹':(f.size?SLX.fmtSize(f.size):'未知大小'))+'</div></div>').join('')+'</div>';
+  $$('#fileArea .fitem').forEach(el=>{ const f=list[Number(el.dataset.i)]; el.onclick=()=>{ if(f.isDir) browse(f.path); else openFileViewer(f); }; }); }
+$('#btnUp').onclick=()=>{ if(currentMount) browse(dirname(currentPath)); }; $('#btnRefresh').onclick=()=>{ if(currentMount) browse(currentPath); else SLX.toast('先选择挂载'); };
+$('#btnGoPath').onclick=()=>{ if(!currentMount){ SLX.toast('先选择挂载'); return; } browse($('#pathInput').value.trim()||'/'); }; $('#pathInput').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#btnGoPath').click(); });
+$('#btnQuickAdd').onclick=()=>switchTab('mounts'); $('#btnGoLan').onclick=()=>location.href='../lan/index.html';
+$('#mType').onchange=()=>{ const t=$('#mType').value; $('#fUser').style.display=t==='direct'?'none':''; $('#fPass').style.display=t==='direct'?'none':''; $('#fPath').style.display=t==='direct'?'none':''; };
+function fillMountForm(m){ if(!m) return; $('#mType').value=m.type||'webdav'; $('#mName').value=m.name||''; $('#mUrl').value=m.url||''; $('#mUser').value=m.user||''; $('#mPass').value=m.pass||''; $('#mPath').value=m.rootPath||'/'; $('#mType').onchange(); $('#btnAddMount').dataset.edit=m.id||''; }
+$('#btnResetMount').onclick=()=>{ fillMountForm(null); $('#mType').value='webdav'; $('#btnAddMount').dataset.edit=''; };
+$('#btnAddMount').onclick=async()=>{
+  const type=$('#mType').value, name=$('#mName').value.trim()||'未命名存储', url=$('#mUrl').value.trim().replace(/\/+$/,''), user=$('#mUser').value.trim(), pass=$('#mPass').value, rootPath=$('#mPath').value.trim()||'/';
+  if(type!=='direct'&&!url){ SLX.toast('请填写服务地址'); return; }
+  const log=$('#mountLog'); log.classList.remove('hidden'); log.textContent='保存中…';
+  const m={id:$('#btnAddMount').dataset.edit||SLX.uid('mnt'),type,name,url,user,pass,rootPath,at:Date.now()}; if(type==='direct'){ m.files=m.files||[]; }
+  const list=mounts(); const i=list.findIndex(x=>x.id===m.id); if(i>=0) list[i]=m; else list.push(m); saveMounts(list);
+  try{ if(type==='direct'){ log.textContent='直链收藏已保存。'; } else if(type==='lan'){ log.textContent='局域网共享挂载已保存（请安装 APP 并启动共享服务）。'; } else { const files=await listMount(m,rootPath); log.textContent='连接成功，读到 '+files.length+' 个项目。'; SLX.toast('连接成功'); } currentMount=m; if(type==='direct') addDirectToMount(m,url,name); switchTab('files'); if(type!=='direct') browse(rootPath); }
+  catch(e){ log.textContent='连接测试失败：'+e.message+'（挂载已保存，可稍后重试）'; SLX.toast('连接失败：'+e.message); }
+};
+function addDirectToMount(m,url,name){ const list=mounts(); const mm=list.find(x=>x.id===m.id); if(!mm) return; mm.files=mm.files||[]; mm.files.unshift({name:name||fileName(url),path:'/'+ (name||fileName(url)),url,size:0,mime:'',at:Date.now()}); saveMounts(list); }
+
+/* ---------- 分享解析 ---------- */
+const KNOWN=[['pan.baidu.com','百度网盘'],['pan.quark.cn','夸克网盘'],['www.aliyundrive.com','阿里云盘'],['alipan.com','阿里云盘'],['pan.xunlei.com','迅雷云盘'],['cloud.189.cn','天翼云盘'],['drive.uc.cn','UC 网盘'],['pan.115.com','115 网盘'],['123pan.com','123 云盘'],['aliyundrive.com','阿里云盘'],['lanzou','蓝奏云']];
+function extractUrl(s){ const m=String(s||'').match(/https?:\/\/[^\s，,]+/i); return m?m[0]:''; }
+function extractCode(s){ const m=String(s||'').match(/(?:提取码|访问码|密码|pwd|code)[：:\s=]*([a-zA-Z0-9]{4,8})/i); if(m) return m[1]; const u=extractUrl(s); try{ const q=new URL(u).searchParams; return q.get('pwd')||q.get('code')||''; }catch(e){ return ''; } }
+function parseShareInput(s){ const url=extractUrl(s); if(!url) return {ok:false,error:'没有识别到 http/https 链接'}; let host='',u; try{ u=new URL(url); host=u.hostname.toLowerCase(); }catch(e){ return {ok:false,error:'链接格式无效'}; } const known=KNOWN.find(([h])=>host.includes(h)); const code=extractCode(s); const isDirect=/\.(mp4|mkv|webm|mp3|flac|jpg|png|zip|apk|pdf|txt|json)(\?|$)/i.test(u.pathname)||/\.(mp4|mkv|webm|mp3|flac|jpg|png|zip|apk|pdf|txt|json)(\?|$)/i.test(url); return {ok:true,url,host,known:known?known[1]:'',code,isDirect,name:fileName(decodeURIComponent(u.pathname||''))||host}; }
+$('#btnParseShare').onclick=()=>{ const info=parseShareInput($('#shareUrl').value); const box=$('#parseResult'); if(!info.ok){ box.innerHTML='<div class="empty">'+SLX.esc(info.error)+'</div>'; return; }
+  box.innerHTML='<div class="card"><div class="kv" style="display:flex;justify-content:space-between" class="small"><span class="muted">识别结果</span><b>'+(info.known?'来自 '+info.known:'未知站点 / 直链')+'</b></div><div class="small" style="margin:6px 0;word-break:break-all">'+SLX.esc(info.url)+'</div><div class="row">'+(info.code?'<span class="pill ok">访问码：'+SLX.esc(info.code)+'</span>':'')+(info.isDirect?'<span class="pill ok">直链文件</span>':'<span class="pill warn">分享页面</span>')+'</div><p class="small muted" style="margin:8px 0 0">'+(info.isDirect?'已识别为直链，可直接在线播放/下载或收藏。':(info.known?info.known+'分享需要官方账号/客户端鉴权，聚合端仅展示解析信息，不绕过平台风控与限制；可在对应官方 APP 打开链接或用直链方式添加。':'该链接可能是网页分享页，尝试作为直链打开；若为受保护页面需在对应平台打开。'))+'</p><div class="row" style="margin-top:8px"><button class="btn sm pri" id="pOpen">直接播放/打开</button><button class="btn sm" id="pFav">加入收藏</button><button class="btn sm" id="pExt">在系统浏览器打开</button></div></div>';
+  $('#pOpen').onclick=()=>openDirectViewer({name:info.name||'分享文件',path:'/'+(info.name||'share'),url:info.url,size:0,mime:''},null);
+  $('#pFav').onclick=()=>{ addFav({name:info.name||info.host,url:info.url,host:info.host,code:info.code,at:Date.now()}); SLX.toast('已收藏'); };
+  $('#pExt').onclick=()=>SLX.openExternal(info.url);
+};
+$('#btnDirectOpen').onclick=()=>{ const info=parseShareInput($('#shareUrl').value); if(!info.ok){ SLX.toast(info.error); return; } openDirectViewer({name:info.name||'直链文件',path:'/'+(info.name||'file'),url:info.url,size:0,mime:''},null); };
+$('#btnDirectAdd').onclick=()=>{ const info=parseShareInput($('#shareUrl').value); if(!info.ok){ SLX.toast(info.error); return; } addFav({name:info.name||info.host,url:info.url,host:info.host,code:info.code,at:Date.now()}); };
+
+/* ---------- 收藏与续播 ---------- */
+function addFav(f){ const l=favs(); if(!l.some(x=>x.url===f.url)){ l.unshift(f); SLX.store.set(K.fav,l); } renderFav(); }
+function renderFav(){ const l=favs(); $('#favCount').textContent=l.length; const box=$('#favList'); box.innerHTML=l.length?l.map((f,i)=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(f.name)+'</div><div class="sub">'+SLX.esc(f.host||'')+(f.code?' · 访问码 '+SLX.esc(f.code):'')+'</div></div><button class="btn sm pri" data-fplay="'+i+'">播放/打开</button><button class="btn sm" data-fext="'+i+'">浏览器</button><button class="btn sm dan" data-fdel="'+i+'">删</button></div>').join(''):'<div class="empty">暂无收藏，解析分享链接后可加入收藏</div>';
+  $$('#favList [data-fplay]').forEach(b=>b.onclick=()=>{ const f=l[Number(b.dataset.fplay)]; openDirectViewer({name:f.name,path:'/'+f.name,url:f.url,size:0,mime:''},null); });
+  $$('#favList [data-fext]').forEach(b=>b.onclick=()=>SLX.openExternal(l[Number(b.dataset.fext)].url));
+  $$('#favList [data-fdel]').forEach(b=>b.onclick=()=>{ const l2=favs(); l2.splice(Number(b.dataset.fdel),1); SLX.store.set(K.fav,l2); renderFav(); });
+  const pos=SLX.store.get(K.pos,{})||{}; const entries=Object.values(pos).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,20); const pb=$('#posList'); pb.innerHTML=entries.length?entries.map(p=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(p.name||'文件')+'</div><div class="sub">'+SLX.fmtSize(p.size||0)+' · 已播放至 '+formatTime(p.time||0)+' · '+SLX.timeAgo(p.at)+'</div></div><button class="btn sm" data-pdel="'+SLX.esc(p.key||'')+'">清除进度</button></div>').join(''):'<div class="empty">暂无播放记录</div>'; $$('#posList [data-pdel]').forEach(b=>b.onclick=()=>{ const p=SLX.store.get(K.pos,{}); delete p[b.dataset.pdel]; SLX.store.set(K.pos,p); renderFav(); }); }
+$('#btnRefreshFav').onclick=renderFav;
+
+/* ---------- 查看器 ---------- */
+function previewType(name,mime){ const e=(name.split('.').pop()||'').toLowerCase(); if(['mp4','mkv','webm','mov','m4v'].includes(e)||/^video\//.test(mime||'')) return 'video'; if(['mp3','flac','wav','m4a','aac','ogg'].includes(e)||/^audio\//.test(mime||'')) return 'audio'; if(['jpg','jpeg','png','gif','webp','bmp','svg'].includes(e)||/^image\//.test(mime||'')) return 'image'; if(['txt','md','json','js','html','css','py','java','kt','xml','srt','vtt','log','csv'].includes(e)||/^text\//.test(mime||'')) return 'text'; return 'other'; }
+async function openFileViewer(f){ if(!currentMount) return; try{ const info=await resolveRawUrl(currentMount,f); const ctx={mount:currentMount,file:f,rawUrl:info.url,headers:info.headers||{}}; openViewer(ctx); }catch(e){ SLX.toast('打开失败：'+e.message); } }
+function openDirectViewer(f,m){ openViewer({mount:m,file:f,rawUrl:f.url,headers:{}}); }
+function openViewer(ctx){ viewerCtx=ctx; const v=$('#viewer'); v.classList.remove('hidden'); document.body.style.overflow='hidden'; const f=ctx.file; $('#vTitle').textContent=f.name||'文件'; $('#vFav').textContent='☆ 收藏'; $('#vBody').innerHTML='<div class="empty">正在打开…</div>'; $('#vFoot').innerHTML=''; const type=previewType(f.name,f.mime); const direct=ctx.rawUrl; const vid=ctx.vid='v_'+SLX.uid(''); const key=vid;
+  if(type==='video'||type==='audio'){ const pos=SLX.store.get(K.pos,{})[vid]||{}; const el=document.createElement(type==='video'?'video':'audio'); el.controls=true; el.preload='metadata'; el.crossOrigin='anonymous'; el.src=direct; if(type==='video') el.style.width='100%'; $('#vBody').innerHTML=''; $('#vBody').appendChild(el); const rateSel=document.createElement('select'); rateSel.className='input'; rateSel.style.width='auto'; rateSel.style.minHeight='32px'; rateSel.style.fontSize='12px'; rateSel.innerHTML='<option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2.0×</option>'; rateSel.onchange=()=>el.playbackRate=Number(rateSel.value);
+    const subInp=document.createElement('input'); subInp.type='file'; subInp.accept='.srt,.vtt,text/vtt'; subInp.style.display='none'; const subBtn=document.createElement('button'); subBtn.className='btn sm'; subBtn.textContent='加载本地字幕'; subBtn.onclick=()=>subInp.click(); subInp.onchange=async()=>{ const sf=subInp.files&&subInp.files[0]; if(!sf) return; let text=await SLX.readText(sf); if(/\.srt$/i.test(sf.name)){ text=srtToVtt(text); } let track=el.querySelector('track'); if(track) track.remove(); track=document.createElement('track'); track.kind='subtitles'; track.label=sf.name; track.src=URL.createObjectURL(new Blob([text],{type:'text/vtt;charset=utf-8'})); track.default=true; el.appendChild(track); if(el.textTracks&&el.textTracks[0]) el.textTracks[0].mode='showing'; SLX.toast('字幕已加载：'+sf.name); };
+    const subUrlBtn=document.createElement('button'); subUrlBtn.className='btn sm'; subUrlBtn.textContent='字幕 URL'; subUrlBtn.onclick=()=>SLX.sheet('加载字幕 URL','<label class="field"><span>VTT / SRT 字幕地址</span><input class="input" id="subUrlInp" placeholder="https://.../sub.vtt"></label><div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri" id="subUrlOk">加载</button></div>',(b,c)=>{ b.querySelector('#subUrlOk').onclick=async()=>{ const u=b.querySelector('#subUrlInp').value.trim(); if(!u) return; const r=await SLX.http('GET',u); if(!r.ok){ SLX.toast('字幕下载失败'); return; } let text=r.text; if(/\.srt/i.test(u)) text=srtToVtt(text); let track=el.querySelector('track'); if(track) track.remove(); track=document.createElement('track'); track.kind='subtitles'; track.label='字幕'; track.src=URL.createObjectURL(new Blob([text],{type:'text/vtt;charset=utf-8'})); track.default=true; el.appendChild(track); if(el.textTracks&&el.textTracks[0]) el.textTracks[0].mode='showing'; c(); SLX.toast('字幕已加载'); }; });
+    const dlBtn=document.createElement('button'); dlBtn.className='btn sm'; dlBtn.textContent='下载'; dlBtn.onclick=()=>downloadFile(ctx);
+    $('#vFoot').append(rateSel,subBtn,subInp,subUrlBtn,dlBtn); el.addEventListener('loadedmetadata',()=>{ if(pos.time>3&&pos.key===vid){ el.currentTime=pos.time; SLX.toast('已续播至 '+formatTime(pos.time)); } }); el.addEventListener('timeupdate',()=>{ if(!el.paused&&el.currentTime>1){ const all=SLX.store.get(K.pos,{}); all[vid]={key:vid,name:f.name,time:el.currentTime,duration:el.duration||0,size:f.size||0,at:Date.now()}; SLX.store.set(K.pos,all); } });
+  } else if(type==='image'){ $('#vBody').innerHTML='<img class="imgview" src="'+SLX.esc(direct)+'" alt="">'; $('#vFoot').innerHTML='<button class="btn sm" id="dlBtn">下载图片</button>'; $('#dlBtn').onclick=()=>downloadFile(ctx); }
+  else if(type==='text'){ SLX.http('GET',direct,ctx.headers||{},'',30000).then(r=>{ $('#vBody').innerHTML=r.ok?'<div class="textview">'+SLX.esc(r.text.slice(0,300000))+'</div>':'<div class="empty">读取失败：'+SLX.esc(r.error||r.status)+'</div>'; }); $('#vFoot').innerHTML='<button class="btn sm" id="dlBtn">下载文件</button>'; $('#dlBtn').onclick=()=>downloadFile(ctx); }
+  else { $('#vBody').innerHTML='<div class="empty">此文件类型不支持直接预览（'+SLX.esc(f.name.split('.').pop()||'未知')+'），可下载后使用本机应用打开。</div>'; $('#vFoot').innerHTML='<button class="btn pri sm" id="dlBtn">下载文件</button><button class="btn sm" id="extOpen">系统打开</button>'; $('#dlBtn').onclick=()=>downloadFile(ctx); $('#extOpen').onclick=()=>SLX.openExternal(direct); }
+  // 收藏按钮
+  $('#vFav').onclick=()=>{ addFav({name:f.name,url:direct,host:ctx.mount?ctx.mount.name:'直链',at:Date.now()}); $('#vFav').textContent='★ 已收藏'; SLX.toast('已收藏'); };
+}
+function srtToVtt(s){ return 'WEBVTT\n\n'+String(s).replace(/\r/g,'').replace(/^\d+\s*\n/gm,'').replace(/(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})/g,'$1:$2:$3.$4 --> $5:$6:$7.$8'); }
+function formatTime(t){ t=Math.floor(Number(t)||0); const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60; return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
+$('#vClose').onclick=()=>{ const el=$('#vBody').querySelector('video,audio'); if(el) el.pause(); $('#viewer').classList.add('hidden'); document.body.style.overflow=''; renderFav(); };
+async function downloadFile(ctx){ const f=ctx.file; addDl({name:f.name,status:'下载中',size:f.size||0,at:Date.now()}); try{ const r=await fetchBlobWithProgress(ctx.mount&&ctx.mount.type==='direct'?null:ctx.mount,f,(a)=>{ updateDlProgress(f.name,a); }); const blob=r.blob||new Blob([r.text]); SLX.downloadBlob(f.name,blob); updateDlStatus(f.name,'完成'); }catch(e){ updateDlStatus(f.name,'失败：'+e.message); SLX.toast('下载失败：'+e.message); } }
+function addDl(d){ const l=SLX.store.get(K.dl,[]); const i=l.findIndex(x=>x.name===d.name&&x.status==='下载中'); if(i>=0) l.splice(i,1); l.unshift(d); SLX.store.set(K.dl,l.slice(0,30)); renderDl(); }
+function updateDlProgress(name,p){ const l=SLX.store.get(K.dl,[]); const it=l.find(x=>x.name===name&&x.status==='下载中'); if(it){ it.progress=Math.round(p*100); SLX.store.set(K.dl,l); renderDl(); } }
+function updateDlStatus(name,status){ const l=SLX.store.get(K.dl,[]); const it=l.find(x=>x.name===name); if(it){ it.status=status; SLX.store.set(K.dl,l); renderDl(); } }
+function renderDl(){ const l=SLX.store.get(K.dl,[]); const box=$('#dlList'); box.innerHTML=l.length?l.map(d=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(d.name)+'</div><div class="sub">'+(d.size?SLX.fmtSize(d.size)+' · ':'')+(d.status==='下载中'?('下载中 '+(d.progress||0)+'%'):d.status)+' · '+SLX.timeAgo(d.at)+'</div>'+(d.status==='下载中'?'<div class="progress"><i style="width:'+(d.progress||0)+'%"></i></div>':'')+'</div></div>').join(''):'<div class="empty">暂无下载记录</div>'; }
+$('#btnClearDl').onclick=()=>{ SLX.store.set(K.dl,[]); renderDl(); };
+
+/* ---------- 备份 ---------- */
+$('#btnExportCloud').onclick=()=>SLX.downloadText('silong-cloud-backup.json',JSON.stringify({app:'silong-cloud',v:1,at:Date.now(),mounts:mounts(),fav:SLX.store.get(K.fav,[]),pos:SLX.store.get(K.pos,{}),dl:SLX.store.get(K.dl,[])},null,2));
+$('#btnImportCloud').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const d=JSON.parse(await SLX.readText(f)); if(d.app!=='silong-cloud') throw new Error('不是网盘聚合备份'); saveMounts(d.mounts||[]); SLX.store.set(K.fav,d.fav||[]); SLX.store.set(K.pos,d.pos||{}); SLX.store.set(K.dl,d.dl||[]); renderFav(); renderDl(); SLX.toast('备份已恢复'); }catch(e){ SLX.toast('恢复失败：'+e.message); } };
+
+/* ---------- Tabs ---------- */
+function switchTab(t){ $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t)); $$('[data-pane]').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==t)); }
+$('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(b) switchTab(b.dataset.t); };
+renderMounts(); renderFav(); renderDl(); $('#mType').onchange();
+// 如从局域网互传页跳转带参数，自动挂载本机
+if(location.hash==='#lan'){ switchTab('mounts'); $('#mType').value='lan'; }
+})();
+</script>
+</body>
+</html>

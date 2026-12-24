@@ -682,6 +682,7 @@
       '<span>' + esc(item.sourceName) + '</span></div>' +
       '<p class="dt-desc">' + esc(desc) + '</p>' +
       '<div class="dt-actions"><button class="btn" data-play-first>▶ 播放第一集</button>' +
+      '<button class="btn ghost" data-fav>' + (function () { var fi = slxItem(item); try { return (fi && window.SLXMedia && window.SLXMedia.has('favs', fi)) ? '★ 已收藏' : '☆ 收藏'; } catch (e) { return '☆ 收藏'; } })() + '</button>' +
       '<button class="btn ghost" data-close>返回</button></div></div></div>' +
       '<div class="dt-body">';
     if (!roads.length) {
@@ -703,20 +704,33 @@
     state.detail = { d: d, item: item, roads: roads, road: 0 };
     renderDetailCard();
   }
-  function playTo(url, title) {
+  function slxItem(it) {
+    if (!window.SLXMedia || !it) return null;
+    return { id: String(it.id != null ? it.id : (it.name || it.title || '')), title: it.name || it.title || '未命名', source: it.sourceName || it.source || '', api: it.api || '', typeName: it.typeName || '', year: it.year || '', remarks: it.remarks || '', pic: it.pic || '' };
+  }
+  function playTo(url, title, extra) {
     if (!url) { toast('没有播放地址'); return; }
-    location.href = 'player.html?url=' + enc(url) + '&title=' + enc(title || '') + '&returnUrl=' + enc(location.href);
+    var q = 'player.html?url=' + enc(url) + '&title=' + enc(title || '') + '&returnUrl=' + enc(location.href);
+    if (extra) Object.keys(extra).forEach(function (k) { if (extra[k] != null && extra[k] !== '') q += '&' + enc(k) + '=' + enc(extra[k]); });
+    location.href = q;
   }
   function playEpisode(index) {
     var st = state.detail; if (!st || !st.roads[st.road]) return;
     var ep = st.roads[st.road].eps[index]; if (!ep) return;
     var title = (st.d.vod_name || st.item.name || '') + ' · ' + ep.name;
-    if (/\.(m3u8|mp4)(\?|$)/i.test(ep.url)) { playTo(ep.url, title); return; }
+    var it = slxItem(st.item);
+    if (it && window.SLXMedia) {
+      it.title = st.d.vod_name || it.title;
+      it.episodes = (st.roads[st.road].eps || []).slice(0, 3).map(function (e) { return { name: e.name, url: e.url }; });
+      try { window.SLXMedia.addHistory(it); } catch (e) {}
+    }
+    var extra = { source: st.item.sourceName || '', sourceName: st.item.sourceName || '', api: st.item.api || '', id: st.item.id || '', index: String(index), ep: ep.name || '' };
+    if (/\.(m3u8|mp4)(\?|$)/i.test(ep.url)) { playTo(ep.url, title, extra); return; }
     toast('正在解析播放地址…');
     if (window.XP) {
       XP.fetchHtml(ep.url, 12000).then(function (html) {
         var real = XP.sniffInHtml(html, ep.url);
-        if (real) playTo(real, title);
+        if (real) playTo(real, title, extra);
         else window.open(ep.url, '_blank');
       });
     } else window.open(ep.url, '_blank');
@@ -806,6 +820,16 @@
         var si = +srcItem.getAttribute('data-si');
         var it = state.detailGroup.items[si];
         if (it) openDetail(it);
+        return;
+      }
+      if (e.target.closest('[data-fav]')) {
+        if (!state.detail || !window.SLXMedia) { toast('共享影库不可用'); return; }
+        var fi = slxItem(state.detail.item); if (!fi) return;
+        fi.title = state.detail.d.vod_name || fi.title;
+        fi.episodes = (state.detail.roads[state.detail.road] && state.detail.roads[state.detail.road].eps || []).slice(0, 3).map(function (x) { return { name: x.name, url: x.url }; });
+        var on = window.SLXMedia.toggle('favs', fi);
+        toast(on ? '已加入收藏' : '已取消收藏');
+        renderDetailCard();
         return;
       }
       if (e.target.closest('[data-close]')) { closeDetail(); return; }

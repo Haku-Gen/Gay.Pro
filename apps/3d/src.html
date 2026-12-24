@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>3D与人物动画制作 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:70px;overflow-x:hidden}
+  .app3d{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;align-items:start}
+  @media(max-width:860px){.app3d{grid-template-columns:1fr}}
+  .stage{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:radial-gradient(ellipse at 50% 20%,#241850 0%,#0d0822 70%);height:min(62vh,560px);min-height:330px;touch-action:none}
+  @media(max-width:860px){.stage{height:44vh;min-height:300px;position:sticky;top:56px;z-index:20}}
+  .stage canvas{width:100%;height:100%;display:block}
+  .stage .hud{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+  .stage .hud .pill{background:rgba(14,9,35,.72);backdrop-filter:blur(8px)}
+  .stage .tools{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:80%}
+  .stage .tools button{background:rgba(14,9,35,.76);backdrop-filter:blur(8px);min-height:32px;padding:0 10px;font-size:12px}
+  .panel{display:grid;gap:10px;min-width:0}
+  .panel .card{max-height:none}
+  .ctrl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+  .ctrl-grid.one{grid-template-columns:1fr}
+  .ctrl{display:grid;gap:2px;font-size:12px;color:var(--txt2)}
+  .ctrl .lab{display:flex;justify-content:space-between;gap:6px}
+  .ctrl .lab b{color:var(--txt);font-weight:500}
+  .ctrl input[type=color]{height:32px;padding:2px;min-height:0;width:100%;background:rgba(0,0,0,.2)}
+  .seg-chips{display:flex;gap:6px;flex-wrap:wrap}
+  .seg-chips button{font-size:12px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--txt2)}
+  .seg-chips button.on{background:var(--grad);color:#fff;border-color:transparent}
+  .task{padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:rgba(12,7,30,.5);font-size:12px}
+  .task .row{margin-top:5px}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .file-drop{border:1px dashed var(--line2);border-radius:12px;padding:14px;text-align:center;color:var(--txt2);font-size:12.5px;background:rgba(167,139,250,.05)}
+  .api-box{display:grid;gap:6px}
+  .kv{display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:0}
+  .modebar{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+  .modebar::-webkit-scrollbar{display:none}
+  .modebar button{flex:none;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--txt2);font-size:13px}
+  .modebar button.on{background:var(--grad);border-color:transparent;color:#fff;font-weight:600}
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="back" href="../../index.html">‹ 资源库</a>
+  <h1>3D与人物动画制作</h1>
+  <span class="tag">Three.js · 离线引擎</span>
+</div>
+<div class="wrap">
+  <div class="hero">
+    <h2>3D 角色 · 捏人 · 建模 · 绑骨 · 动画</h2>
+    <p>内置免费开源 Three.js 引擎（MIT，本地离线，不到 1MB），中文界面、触控旋转缩放。支持角色捏脸捏身、参数化轻量 AI 建模、本地快速绑骨 + 云端 AI 绑骨任务、防穿模、动作动画、截图与 GLB 导出、项目保存。</p>
+    <div class="modebar" id="modebar">
+      <button data-m="char" class="on">角色捏人</button>
+      <button data-m="model">轻量 AI 建模</button>
+      <button data-m="rig">AI 绑骨 / 防穿模</button>
+      <button data-m="anim">动作动画</button>
+      <button data-m="proj">项目 · 导出 · 设置</button>
+    </div>
+  </div>
+
+  <div class="app3d">
+    <div>
+      <div class="stage" id="stage">
+        <div class="hud">
+          <span class="pill" id="hudMode">角色捏人</span>
+          <span class="pill" id="hudStat">—</span>
+        </div>
+        <div class="tools">
+          <button class="btn sm" id="btnResetCam">重置视角</button>
+          <button class="btn sm" id="btnShot">截图 PNG</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <!-- 捏人 -->
+      <div class="card mode-pane" data-pane="char">
+        <h3>角色基础</h3>
+        <div class="seg-chips" id="charPresets">
+          <button data-p="default" class="on">标准体型</button>
+          <button data-p="slim">纤细</button>
+          <button data-p="strong">健壮</button>
+          <button data-p="cute">Q版</button>
+          <button data-p="tall">高挑</button>
+        </div>
+        <div class="ctrl-grid" style="margin-top:10px">
+          <label class="ctrl"><span class="lab"><b>身高</b><span id="vHeight">1.72m</span></span><input type="range" id="pHeight" min="1.35" max="2.05" step="0.01" value="1.72"></label>
+          <label class="ctrl"><span class="lab"><b>头身比</b><span id="vHead">1.0</span></span><input type="range" id="pHeadScale" min="0.75" max="1.35" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>肩宽</b><span id="vShoulder">1.0</span></span><input type="range" id="pShoulder" min="0.7" max="1.45" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>胸围</b><span id="vChest">1.0</span></span><input type="range" id="pChest" min="0.75" max="1.4" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>腰围</b><span id="vWaist">1.0</span></span><input type="range" id="pWaist" min="0.7" max="1.5" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>臀围</b><span id="vHip">1.0</span></span><input type="range" id="pHip" min="0.75" max="1.5" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>手臂长度</b><span id="vArm">1.0</span></span><input type="range" id="pArmLen" min="0.75" max="1.3" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>腿部长度</b><span id="vLeg">1.0</span></span><input type="range" id="pLegLen" min="0.75" max="1.3" step="0.01" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>胸肌/线条</b><span id="vMuscle">0.3</span></span><input type="range" id="pMuscle" min="0" max="1" step="0.05" value="0.3"></label>
+          <label class="ctrl"><span class="lab"><b>肚腩</b><span id="vBelly">0.0</span></span><input type="range" id="pBelly" min="0" max="1" step="0.05" value="0"></label>
+        </div>
+        <div class="sep"></div>
+        <h3>外观配色</h3>
+        <div class="ctrl-grid">
+          <label class="ctrl"><span class="lab"><b>肤色</b></span><input type="color" id="cSkin" value="#f0c7a5"></label>
+          <label class="ctrl"><span class="lab"><b>发色</b></span><input type="color" id="cHair" value="#231a33"></label>
+          <label class="ctrl"><span class="lab"><b>上衣</b></span><input type="color" id="cTop" value="#6b4ce6"></label>
+          <label class="ctrl"><span class="lab"><b>下装</b></span><input type="color" id="cPants" value="#1d1b33"></label>
+          <label class="ctrl"><span class="lab"><b>鞋子</b></span><input type="color" id="cShoe" value="#f4f1ff"></label>
+          <label class="ctrl"><span class="lab"><b>眼睛</b></span><input type="color" id="cEye" value="#5e7cff"></label>
+        </div>
+        <div class="ctrl-grid" style="margin-top:8px">
+          <label class="ctrl"><span class="lab"><b>发型</b></span>
+            <select id="sHair"><option value="short">短发</option><option value="long">长发</option><option value="bun">丸子头</option><option value="spiky">刺猬头</option><option value="none">光头</option></select>
+          </label>
+          <label class="ctrl"><span class="lab"><b>配饰</b></span>
+            <select id="sAcc"><option value="none">无</option><option value="glasses">眼镜</option><option value="hat">帽子</option><option value="earring">耳饰</option><option value="mask">口罩</option></select>
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn pri" id="btnRandomChar">随机捏人</button>
+          <button class="btn" id="btnResetChar">恢复默认</button>
+        </div>
+      </div>
+
+      <!-- 轻量 AI 建模 -->
+      <div class="card mode-pane hidden" data-pane="model">
+        <h3>轻量 AI 3D 建模 <span class="pill">本地生成 / 可接 API</span></h3>
+        <p class="small muted" style="margin:0 0 8px">输入描述，立即在场景中生成可编辑 3D 模型。未配置云端 API 时用内置本地生成器（无需联网）；配置后也可走 OpenAI 兼容接口返回 JSON 图元。</p>
+        <textarea id="modelPrompt" placeholder="例如：一把带靠背的椅子、一张桌子、一座小房子、一棵树、一个小机器人、一把剑…"></textarea>
+        <div class="scroll-x" style="margin:8px 0" id="modelChips">
+          <button class="btn sm" data-q="一把带靠背的椅子">椅子</button>
+          <button class="btn sm" data-q="一张桌子">桌子</button>
+          <button class="btn sm" data-q="一座小房子">小房子</button>
+          <button class="btn sm" data-q="一棵树">树</button>
+          <button class="btn sm" data-q="一个小机器人">机器人</button>
+          <button class="btn sm" data-q="一把剑">剑</button>
+          <button class="btn sm" data-q="一辆小汽车">小汽车</button>
+        </div>
+        <div class="row">
+          <button class="btn pri" id="btnGenModel"><span>生成模型</span></button>
+          <button class="btn" id="btnGenAI">云端 AI 建模</button>
+          <button class="btn" id="btnKeepModel">固定到场景</button>
+          <button class="btn dan" id="btnClearGen">清除生成物</button>
+        </div>
+        <div class="code small" id="modelResult" style="margin-top:8px">等待生成…</div>
+      </div>
+
+      <!-- 绑骨 -->
+      <div class="card mode-pane hidden" data-pane="rig">
+        <h3>AI 自动绑骨 / 防穿模 <span class="pill">3D 模块</span></h3>
+        <p class="small muted" style="margin:0 0 8px">上传 GLB / GLTF 模型：可本地快速自动绑骨（按骨骼线段分配蒙皮权重）或提交云端 AI 绑骨任务；防穿模开启后对关节活动角度与网格外扩做保护。</p>
+        <div class="file-drop" id="rigDrop">点击选择 <b>.glb / .gltf</b> 模型，或把模型文件拖到这里</div>
+        <input type="file" id="rigFile" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" class="hidden">
+        <div class="row" style="margin-top:8px">
+          <button class="btn pri" id="btnLocalRig">本地快速绑骨</button>
+          <button class="btn" id="btnCloudRig">云端 AI 绑骨</button>
+          <button class="btn" id="btnAntiClip">防穿模：开</button>
+        </div>
+        <div class="progress" style="margin-top:8px"><i id="rigProg"></i></div>
+        <div class="code small" id="rigStatus" style="margin-top:8px">尚未上传模型。</div>
+        <h3 style="margin-top:12px">任务队列与历史</h3>
+        <div class="list" id="rigTasks"></div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm" id="btnClearTasks">清空历史</button>
+          <button class="btn sm" id="btnRigDownload" disabled>下载绑骨结果 GLB</button>
+        </div>
+      </div>
+
+      <!-- 动画 -->
+      <div class="card mode-pane hidden" data-pane="anim">
+        <h3>动作动画</h3>
+        <div class="seg-chips" id="animList">
+          <button data-a="idle" class="on">待机</button>
+          <button data-a="walk">走路</button>
+          <button data-a="run">跑步</button>
+          <button data-a="wave">挥手</button>
+          <button data-a="dance">跳舞</button>
+          <button data-a="jump">跳跃</button>
+          <button data-a="sit">坐下</button>
+        </div>
+        <div class="ctrl-grid" style="margin-top:10px">
+          <label class="ctrl"><span class="lab"><b>速度</b><span id="vSpeed">1.0×</span></span><input type="range" id="pAnimSpeed" min="0.2" max="2.5" step="0.05" value="1"></label>
+          <label class="ctrl"><span class="lab"><b>幅度</b><span id="vAmp">1.0</span></span><input type="range" id="pAnimAmp" min="0.4" max="1.6" step="0.05" value="1"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn pri" id="btnPlay">暂停动画</button>
+          <button class="btn" id="btnAction">播放一遍当前动作</button>
+        </div>
+        <div class="code small" id="animLog" style="margin-top:8px">当前：待机 · 循环播放</div>
+      </div>
+
+      <!-- 项目与设置 -->
+      <div class="card mode-pane hidden" data-pane="proj">
+        <h3>项目与导出</h3>
+        <div class="row">
+          <button class="btn pri" id="btnSaveProj">保存项目</button>
+          <button class="btn" id="btnLoadProj">读取项目</button>
+          <button class="btn" id="btnExportGlb">导出 GLB</button>
+          <button class="btn" id="btnExportJson">导出项目 JSON</button>
+          <button class="btn" id="btnImportJson">导入项目 JSON</button>
+        </div>
+        <div class="list" id="projList" style="margin-top:10px"></div>
+        <div class="sep"></div>
+        <h3>云端 API（可选）</h3>
+        <div class="api-box">
+          <label class="field"><span>API 地址（OpenAI 兼容或自建后端）</span><input class="input" id="apiEndpoint" placeholder="https://your-server/v1"></label>
+          <label class="field"><span>API Key（只存本机）</span><input class="input" id="apiKey" type="password" placeholder="sk-..."></label>
+          <label class="field"><span>模型名</span><input class="input" id="apiModel" placeholder="gpt-4o-mini / 自建模型"></label>
+          <div class="row"><button class="btn" id="btnSaveApi">保存 API 配置</button><span class="small muted">不填则全部走本地生成；配置将纳入整包备份。</span></div>
+        </div>
+        <div class="sep"></div>
+        <h3>引擎与许可</h3>
+        <div class="kv"><span>3D 引擎</span><span>Three.js r128 · MIT</span></div>
+        <div class="kv"><span>模块体积</span><span>单文件离线 &lt; 2MB</span></div>
+        <div class="kv"><span>模块版本</span><span class="mono">10.7.0</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="../hub/slx.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/GLTFExporter.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const stage=$('#stage');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+stage.insertBefore(renderer.domElement,stage.firstChild);
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x0d0822,0.028);
+const camera=new THREE.PerspectiveCamera(42,1,0.05,120);
+camera.position.set(2.3,1.75,3.6);
+const controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.target.set(0,0.95,0); controls.enableDamping=true; controls.dampingFactor=0.08;
+controls.minDistance=1.2; controls.maxDistance=9; controls.maxPolarAngle=Math.PI*0.52;
+const hemi=new THREE.HemisphereLight(0xcfc4ff,0x1a1033,1.0); scene.add(hemi);
+const key=new THREE.DirectionalLight(0xffffff,1.15); key.position.set(3,5,4); key.castShadow=true;
+key.shadow.mapSize.set(1024,1024); key.shadow.camera.near=0.5; key.shadow.camera.far=16; key.shadow.camera.left=-3; key.shadow.camera.right=3; key.shadow.camera.top=4; key.shadow.camera.bottom=-1; scene.add(key);
+const rim=new THREE.DirectionalLight(0x9d7bff,0.9); rim.position.set(-4,2,-3); scene.add(rim);
+const fill=new THREE.DirectionalLight(0x62b6ff,0.45); fill.position.set(-2,1.2,3); scene.add(fill);
+const grid=new THREE.GridHelper(12,24,0x6a50cc,0x2a1f55); grid.position.y=0; grid.material.opacity=.45; grid.material.transparent=true; scene.add(grid);
+// 地面反射圆台
+const plinth=new THREE.Mesh(new THREE.CylinderGeometry(1.25,1.4,0.08,64),new THREE.MeshStandardMaterial({color:0x241850,roughness:.35,metalness:.5}));
+plinth.position.y=-0.04; plinth.receiveShadow=true; scene.add(plinth);
+
+let character=null, characterRoot=null, importedModel=null, generated=null, rigged=null;
+let joints={}, hairMeshes=[], accessoryMeshes=[];
+let anim={name:'idle',playing:true,speed:1,amp:1,t:0,oneShot:false};
+let antiClip=true;
+const P={height:1.72,headScale:1,shoulder:1,chest:1,waist:1,hip:1,armLen:1,legLen:1,muscle:.3,belly:0,
+  skin:'#f0c7a5',hair:'#231a33',top:'#6b4ce6',pants:'#1d1b33',shoe:'#f4f1ff',eye:'#5e7cff',hairStyle:'short',acc:'none'};
+let currentMode='char';
+
+function resize(){ const w=stage.clientWidth,h=stage.clientHeight; if(w&&h){ renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); } }
+new ResizeObserver(resize).observe(stage); resize();
+
+function mat(color,opts){ return new THREE.MeshStandardMaterial(Object.assign({color:new THREE.Color(color),roughness:.55,metalness:.08},opts||{})); }
+function shadow(o){ o.traverse(x=>{ if(x.isMesh){ x.castShadow=true; x.receiveShadow=true; } }); return o; }
+function mesh(geo,material,pos,rot){ const m=new THREE.Mesh(geo,material); if(pos) m.position.set(pos[0],pos[1],pos[2]||0); if(rot) m.rotation.set(rot[0]||0,rot[1]||0,rot[2]||0); m.castShadow=true; m.receiveShadow=true; return m; }
+function limb(radius,len,material,seg){ seg=seg||14; let g; if(typeof THREE.CapsuleGeometry==='function'){ g=new THREE.CapsuleGeometry(radius,Math.max(0.01,len-radius*2),6,seg); } else { g=new THREE.CylinderGeometry(radius,radius*0.9,len,seg); } return mesh(g,material); }
+function cylinder(rt,rb,h,material,seg){ return mesh(new THREE.CylinderGeometry(rt,rb,h,seg||18),material); }
+function sphere(r,material,ws,hs){ return mesh(new THREE.SphereGeometry(r,ws||20,hs||16),material); }
+function box(w,h,d,material){ return mesh(new THREE.BoxGeometry(w,h,d),material); }
+
+function clearCharacter(){ if(characterRoot){ scene.remove(characterRoot); characterRoot=null; } joints={}; hairMeshes=[]; accessoryMeshes=[]; character=null; }
+function buildCharacter(){
+  clearCharacter();
+  const s=P.height/1.72;
+  const skin=mat(P.skin,{roughness:.68}), top=mat(P.top,{roughness:.6}), pants=mat(P.pants,{roughness:.68}), shoe=mat(P.shoe,{roughness:.4});
+  const hairM=mat(P.hair,{roughness:.5}); const eyeM=mat(P.eye,{roughness:.2,metalness:.1,emissive:new THREE.Color(P.eye).multiplyScalar(.12)});
+  const root=new THREE.Group(); characterRoot=root; scene.add(root); character=root;
+  const hipY=0.92*s*P.legLen, legHipW=0.115*s*P.hip;
+  const hips=new THREE.Group(); hips.position.set(0,hipY,0); root.add(hips); joints.hips=hips;
+  // 骨盆
+  const pelvis=sphere(0.155*s, pants); pelvis.scale.set(1.35*P.hip,0.72,0.95*P.waist+0.2); pelvis.position.y=0.02*s; hips.add(pelvis);
+  const waist=new THREE.Group(); waist.position.y=0.08*s; hips.add(waist); joints.waist=waist;
+  const torsoH=0.32*s;
+  const torso=limb(0.125*s,torsoH,top); torso.scale.set(1.15*P.shoulder,1,0.82*P.chest+0.12); torso.position.y=torsoH*0.42; waist.add(torso);
+  // 胸肌
+  if(P.muscle>0.05){
+    for(const side of [-1,1]){ const pec=sphere(0.075*s,top,16,12); pec.scale.set(1.15,0.72+0.15*P.muscle,0.55); pec.position.set(side*0.075*s*P.shoulder,torsoH*0.56,0.095*s*(0.9+0.2*P.chest)); waist.add(pec); }
+  }
+  if(P.belly>0.02){ const belly=sphere(0.135*s,top,18,14); belly.scale.set(1.1*P.waist,0.9*P.belly+0.25,0.9*P.waist); belly.position.set(0,torsoH*0.12,0.03*s); waist.add(belly); }
+  // 衣摆/裤腰
+  const belt=cylinder(0.14*s,0.15*s,0.045*s,mat('#2b2148',{roughness:.5}),20); belt.scale.set(1.25*P.waist,1,0.85*P.waist); belt.position.y=0.03*s; waist.add(belt);
+  // 脖子与头
+  const neck=new THREE.Group(); neck.position.set(0,torsoH*0.92,0); waist.add(neck); joints.neck=neck;
+  const neckMesh=cylinder(0.045*s,0.052*s,0.08*s,skin); neckMesh.position.y=0.035*s; neck.add(neckMesh);
+  const headG=new THREE.Group(); headG.position.y=0.09*s; neck.add(headG); joints.head=headG;
+  const hs=P.headScale;
+  const head=sphere(0.115*s*hs,skin,26,20); head.scale.set(0.9,1.02,0.92); head.position.y=0.1*s*hs; headG.add(head);
+  // 耳朵
+  for(const side of [-1,1]){ const ear=sphere(0.025*s*hs,skin,12,10); ear.scale.set(0.55,1,0.7); ear.position.set(side*0.102*s*hs,0.1*s*hs,0); headG.add(ear); }
+  // 眼睛
+  for(const side of [-1,1]){ const eye=sphere(0.017*s*hs,eyeM,12,10); eye.scale.set(1,1.15,0.45); eye.position.set(side*0.038*s*hs,0.108*s*hs,0.103*s*hs); headG.add(eye);
+    const brow=box(0.042*s*hs,0.008*s*hs,0.01*s*hs,mat(P.hair)); brow.position.set(side*0.038*s*hs,0.136*s*hs,0.102*s*hs); brow.rotation.z=side*-0.08; headG.add(brow); }
+  const nose=sphere(0.012*s*hs,skin,10,8); nose.scale.set(0.8,0.9,1.1); nose.position.set(0,0.088*s*hs,0.112*s*hs); headG.add(nose);
+  const mouth=box(0.04*s*hs,0.006*s*hs,0.008*s*hs,mat('#b25b6b')); mouth.position.set(0,0.058*s*hs,0.104*s*hs); headG.add(mouth);
+  // 头发
+  const hg=new THREE.Group(); headG.add(hg);
+  if(P.hairStyle!=='none'){
+    const cap=sphere(0.122*s*hs,hairM,24,18); cap.scale.set(0.95,0.98,0.98); cap.position.set(0,0.125*s*hs,-0.008*s*hs); hg.add(cap); hairMeshes.push(cap);
+    const fringe=box(0.19*s*hs,0.05*s*hs,0.06*s*hs,hairM); fringe.position.set(0,0.19*s*hs,0.065*s*hs); fringe.rotation.x=-0.25; hg.add(fringe); hairMeshes.push(fringe);
+    if(P.hairStyle==='long'||P.hairStyle==='bun'){
+      const back=limb(0.09*s*hs,0.25*s*hs,hairM,14); back.position.set(0,0.02*s*hs,-0.075*s*hs); back.scale.set(1.15,1,0.55); hg.add(back); hairMeshes.push(back);
+      for(const side of [-1,1]){ const sideHair=limb(0.045*s*hs,0.2*s*hs,hairM,12); sideHair.position.set(side*0.1*s*hs,0.03*s*hs,-0.01*s*hs); sideHair.scale.set(0.8,1,0.9); hg.add(sideHair); hairMeshes.push(sideHair); }
+    }
+    if(P.hairStyle==='bun'){ const bun=sphere(0.055*s*hs,hairM,16,12); bun.position.set(0,0.245*s*hs,-0.03*s*hs); hg.add(bun); hairMeshes.push(bun); }
+    if(P.hairStyle==='spiky'){ for(let i=0;i<7;i++){ const sp=mesh(new THREE.ConeGeometry(0.028*s*hs,0.085*s*hs,8),hairM); const a=(i/7)*Math.PI*2; sp.position.set(Math.cos(a)*0.07*s*hs,0.235*s*hs+Math.sin(i)*0.01,Math.sin(a)*0.07*s*hs); sp.rotation.z=Math.cos(a)*0.35; sp.rotation.x=Math.sin(a)*-0.35; hg.add(sp); hairMeshes.push(sp); } }
+  }
+  // 配饰
+  if(P.acc==='glasses'){ const gm=mat('#1b1630',{metalness:.5,roughness:.25}); for(const side of [-1,1]){ const lens=mesh(new THREE.TorusGeometry(0.033*s*hs,0.006*s*hs,8,20),gm); lens.position.set(side*0.039*s*hs,0.108*s*hs,0.108*s*hs); headG.add(lens); accessoryMeshes.push(lens); } const bridge=box(0.022*s*hs,0.006*s*hs,0.006*s*hs,gm); bridge.position.set(0,0.108*s*hs,0.11*s*hs); headG.add(bridge); accessoryMeshes.push(bridge); }
+  if(P.acc==='hat'){ const hatM=mat('#2d2450'); const brim=cylinder(0.17*s*hs,0.19*s*hs,0.02*s*hs,hatM,28); brim.position.set(0,0.205*s*hs,0); headG.add(brim); const crown=cylinder(0.105*s*hs,0.12*s*hs,0.11*s*hs,hatM,24); crown.position.set(0,0.265*s*hs,0); headG.add(crown); accessoryMeshes.push(brim,crown); }
+  if(P.acc==='earring'){ for(const side of [-1,1]){ const ring=mesh(new THREE.TorusGeometry(0.018*s,0.004*s,8,16),mat('#ffd36e',{metalness:.8,roughness:.2})); ring.position.set(side*0.108*s*hs,0.072*s*hs,0); headG.add(ring); accessoryMeshes.push(ring); } }
+  if(P.acc==='mask'){ const mask=box(0.17*s*hs,0.08*s*hs,0.03*s*hs,mat('#b8c4ff')); mask.position.set(0,0.055*s*hs,0.096*s*hs); headG.add(mask); accessoryMeshes.push(mask); }
+
+  // 手臂
+  function buildArm(side){
+    const shoulder=new THREE.Group(); shoulder.position.set(side*0.17*s*P.shoulder, torsoH*0.78, 0); waist.add(shoulder); joints['shoulder'+(side<0?'L':'R')]=shoulder;
+    const cap=sphere(0.072*s*(0.75+0.25*P.muscle),top,16,12); cap.position.y=-0.005*s; shoulder.add(cap);
+    const upperLen=0.26*s*P.armLen;
+    const upper=limb(0.055*s*(0.8+0.35*P.muscle),upperLen,top); upper.position.y=-upperLen/2; shoulder.add(upper);
+    const elbow=new THREE.Group(); elbow.position.y=-upperLen; shoulder.add(elbow); joints['elbow'+(side<0?'L':'R')]=elbow;
+    const foreLen=0.24*s*P.armLen;
+    const fore=limb(0.047*s*(0.8+0.3*P.muscle),foreLen,skin); fore.position.y=-foreLen/2; elbow.add(fore);
+    const wrist=new THREE.Group(); wrist.position.y=-foreLen; elbow.add(wrist); joints['wrist'+(side<0?'L':'R')]=wrist;
+    const hand=sphere(0.052*s,skin,14,12); hand.scale.set(0.85,1.15,0.65); hand.position.y=-0.035*s; wrist.add(hand);
+  }
+  buildArm(-1); buildArm(1);
+  // 腿
+  function buildLeg(side){
+    const thighG=new THREE.Group(); thighG.position.set(side*legHipW,0,0); hips.add(thighG); joints['hip'+(side<0?'L':'R')]=thighG;
+    const upperLen=0.42*s*P.legLen;
+    const thigh=limb(0.078*s*(0.85+0.18*P.hip),upperLen,pants); thigh.position.y=-upperLen/2; thighG.add(thigh);
+    const knee=new THREE.Group(); knee.position.y=-upperLen; thighG.add(knee); joints['knee'+(side<0?'L':'R')]=knee;
+    const shinLen=0.4*s*P.legLen;
+    const shin=limb(0.058*s,pants); const shinMesh=limb(0.058*s,shinLen,pants); shinMesh.position.y=-shinLen/2; knee.add(shinMesh);
+    const ankle=new THREE.Group(); ankle.position.y=-shinLen; knee.add(ankle); joints['ankle'+(side<0?'L':'R')]=ankle;
+    const foot=box(0.095*s,0.065*s,0.2*s,shoe); foot.position.set(0,-0.03*s,0.045*s); ankle.add(foot);
+    const toe=box(0.088*s,0.05*s,0.08*s,shoe); toe.position.set(0,-0.038*s,0.145*s); ankle.add(toe);
+  }
+  buildLeg(-1); buildLeg(1);
+
+  // 防穿模微调：肢体关节加微小外扩，同时限制关键关节角度
+  root.traverse(o=>{ if(o.isMesh){ o.scale.multiplyScalar(1.001); } });
+  controls.target.set(0, P.height*0.52, 0);
+  applyPose(0); updateHud();
+  return root;
+}
+
+/* ---------- 参数绑定 ---------- */
+function bindRange(id, key, fmt){ const el=$('#'+id); if(!el) return; el.addEventListener('input',()=>{ P[key]=Number(el.value); const v=$('#v'+id.slice(1)); if(v) v.textContent=fmt?fmt(P[key]):P[key].toFixed(2); buildCharacter(); }); }
+bindRange('pHeight','height',v=>v.toFixed(2)+'m'); bindRange('pHeadScale','headScale',v=>v.toFixed(2)); bindRange('pShoulder','shoulder',v=>v.toFixed(2));
+bindRange('pChest','chest',v=>v.toFixed(2)); bindRange('pWaist','waist',v=>v.toFixed(2)); bindRange('pHip','hip',v=>v.toFixed(2));
+bindRange('pArmLen','armLen',v=>v.toFixed(2)); bindRange('pLegLen','legLen',v=>v.toFixed(2)); bindRange('pMuscle','muscle',v=>v.toFixed(2)); bindRange('pBelly','belly',v=>v.toFixed(2));
+[['cSkin','skin'],['cHair','hair'],['cTop','top'],['cPants','pants'],['cShoe','shoe'],['cEye','eye']].forEach(([id,k])=>$('#'+id).addEventListener('input',e=>{ P[k]=e.target.value; buildCharacter(); }));
+$('#sHair').addEventListener('change',e=>{ P.hairStyle=e.target.value; buildCharacter(); });
+$('#sAcc').addEventListener('change',e=>{ P.acc=e.target.value; buildCharacter(); });
+const PRESETS={
+  default:{height:1.72,headScale:1,shoulder:1,chest:1,waist:1,hip:1,armLen:1,legLen:1,muscle:.3,belly:0},
+  slim:{height:1.7,headScale:.96,shoulder:.84,chest:.85,waist:.8,hip:.9,armLen:1.04,legLen:1.06,muscle:.12,belly:0},
+  strong:{height:1.82,headScale:.96,shoulder:1.32,chest:1.28,waist:1.05,hip:1.05,armLen:1.08,legLen:1.02,muscle:.95,belly:.08},
+  cute:{height:1.45,headScale:1.32,shoulder:.9,chest:.95,waist:.95,hip:.98,armLen:.82,legLen:.8,muscle:.1,belly:.12},
+  tall:{height:1.93,headScale:.9,shoulder:1.08,chest:1.02,waist:.9,hip:.96,armLen:1.16,legLen:1.22,muscle:.4,belly:0}
+};
+function applyPreset(name){ Object.assign(P,PRESETS[name]||PRESETS.default); syncInputs(); buildCharacter(); $$('#charPresets button').forEach(b=>b.classList.toggle('on',b.dataset.p===name)); }
+function syncInputs(){
+  const map={pHeight:'height',pHeadScale:'headScale',pShoulder:'shoulder',pChest:'chest',pWaist:'waist',pHip:'hip',pArmLen:'armLen',pLegLen:'legLen',pMuscle:'muscle',pBelly:'belly'};
+  for(const id in map){ const el=$('#'+id); if(el){ el.value=P[map[id]]; const v=$('#v'+id.slice(1)); if(v) v.textContent=(id==='pHeight'?P.height.toFixed(2)+'m':Number(P[map[id]]).toFixed(2)); } }
+  $('#cSkin').value=P.skin; $('#cHair').value=P.hair; $('#cTop').value=P.top; $('#cPants').value=P.pants; $('#cShoe').value=P.shoe; $('#cEye').value=P.eye;
+  $('#sHair').value=P.hairStyle; $('#sAcc').value=P.acc;
+}
+$('#charPresets').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) applyPreset(b.dataset.p); });
+function randHex(h,s,l){ return '#'+new THREE.Color().setHSL(h,s,l).getHexString(); }
+$('#btnRandomChar').onclick=()=>{ P.height=1.45+Math.random()*0.5; P.headScale=.85+Math.random()*.45; P.shoulder=.8+Math.random()*.55; P.chest=.85+Math.random()*.4; P.waist=.78+Math.random()*.45; P.hip=.85+Math.random()*.4; P.armLen=.85+Math.random()*.3; P.legLen=.85+Math.random()*.35; P.muscle=Math.random(); P.belly=Math.random()*.5; const base=Math.random(); P.skin=randHex(0.05+Math.random()*.05,.4+Math.random()*.25,.65+Math.random()*.2); P.hair=randHex(base,.35,.2+Math.random()*.25); P.top=randHex(base,.55+Math.random()*.25,.45+Math.random()*.2); P.pants=randHex((base+.5)%1,.25,.2+Math.random()*.15); P.shoe=randHex(base,.1,.8); P.eye=randHex((base+.3)%1,.7,.55); P.hairStyle=['short','long','bun','spiky'][Math.floor(Math.random()*4)]; P.acc=['none','glasses','hat','earring','mask'][Math.floor(Math.random()*5)]; syncInputs(); $$('#charPresets button').forEach(b=>b.classList.remove('on')); buildCharacter(); };
+$('#btnResetChar').onclick=()=>{ Object.assign(P,PRESETS.default,{skin:'#f0c7a5',hair:'#231a33',top:'#6b4ce6',pants:'#1d1b33',shoe:'#f4f1ff',eye:'#5e7cff',hairStyle:'short',acc:'none'}); syncInputs(); applyPreset('default'); };
+$('#btnResetCam').onclick=()=>{ camera.position.set(2.3,1.75,3.6); controls.target.set(0,P.height*0.52,0); controls.update(); };
+$('#btnShot').onclick=()=>{ renderer.render(scene,camera); const url=renderer.domElement.toDataURL('image/png'); const a=document.createElement('a'); a.href=url; a.download='3d-角色-'+Date.now()+'.png'; a.click(); SLX.toast('已截图 PNG'); };
+
+/* ---------- 姿态与动画 ---------- */
+function setRot(name,x,y,z){ const j=joints[name]; if(j){ j.rotation.x=x||0; j.rotation.y=y||0; j.rotation.z=z||0; } }
+function limit(v,a,b){ return Math.max(a,Math.min(b,v)); }
+function applyPose(t){
+  if(!characterRoot || !joints.hips) return;
+  const A=anim.amp, sp=anim.oneShot?t:t*anim.speed, n=anim.name;
+  // 复位
+  ['shoulderL','shoulderR','elbowL','elbowR','wristL','wristR','hipL','hipR','kneeL','kneeR','ankleL','ankleR','waist','neck','head'].forEach(k=>{ if(joints[k]) joints[k].rotation.set(0,0,0); });
+  joints.hips.position.y = 0.92*(P.height/1.72)*P.legLen;
+  joints.hips.rotation.set(0,0,0);
+  const swing=Math.sin(sp*(n==='run'?9:5))*A;
+  if(n==='idle'){ joints.hips.position.y += Math.sin(sp*1.8)*0.008; setRot('waist',Math.sin(sp*1.8)*0.02,Math.sin(sp*0.9)*0.03,0); setRot('shoulderL',0.04,0,0.08+Math.sin(sp*1.8)*0.015); setRot('shoulderR',0.04,0,-0.08-Math.sin(sp*1.8)*0.015); setRot('elbowL',-0.12,0,0); setRot('elbowR',-0.12,0,0); setRot('head',Math.sin(sp*0.7)*0.03,Math.sin(sp*0.45)*0.08,0); }
+  else if(n==='walk'||n==='run'){ const r=n==='run'?1.5:0.72; joints.hips.position.y += Math.abs(Math.sin(sp*(n==='run'?9:5)))*(n==='run'?0.07:0.025); setRot('hipL',limit(swing*r,-1.6,1.2),0,0); setRot('hipR',limit(-swing*r,-1.6,1.2),0,0); setRot('kneeL',Math.max(0,Math.sin(sp*(n==='run'?9:5)+0.8))*r*0.9,0,0); setRot('kneeR',Math.max(0,Math.sin(sp*(n==='run'?9:5)+0.8+Math.PI))*r*0.9,0,0); setRot('ankleL',Math.sin(sp+1)*0.25,0,0); setRot('ankleR',-Math.sin(sp+1)*0.25,0,0); setRot('shoulderL',-swing*r*0.75,0,0.08); setRot('shoulderR',swing*r*0.75,0,-0.08); setRot('elbowL',-0.35-Math.max(0,swing)*0.5,0,0); setRot('elbowR',-0.35-Math.max(0,-swing)*0.5,0,0); setRot('waist',0.06*(n==='run'?1.5:1),Math.sin(sp)*0.06,0); setRot('head',-0.03,0,0); }
+  else if(n==='wave'){ setRot('shoulderR',-0.1,0,-2.15); setRot('elbowR',0,0,0.35+Math.sin(sp*7)*0.5); setRot('wristR',0,0,Math.sin(sp*7+0.6)*0.35); setRot('shoulderL',0.05,0,0.1); setRot('head',0,0.15,0.05*Math.sin(sp*2)); setRot('waist',0,0.08,0); }
+  else if(n==='dance'){ const d=sp*3.2; joints.hips.position.y += Math.abs(Math.sin(d*2))*0.055; joints.hips.rotation.z=Math.sin(d)*0.14*A; joints.hips.rotation.y=Math.sin(d*0.5)*0.28*A; setRot('waist',Math.sin(d)*0.16*A,Math.sin(d+1)*0.25*A,Math.sin(d*2)*0.14); setRot('shoulderL',-1.2+Math.sin(d)*0.8,0,0.7+Math.sin(d*2)*0.35); setRot('shoulderR',-1.2-Math.sin(d)*0.8,0,-0.7-Math.sin(d*2)*0.35); setRot('elbowL',-0.9+Math.sin(d*2)*0.5,0,0); setRot('elbowR',-0.9-Math.sin(d*2)*0.5,0,0); setRot('hipL',Math.sin(d*2)*0.35,0,0.06); setRot('hipR',-Math.sin(d*2)*0.35,0,-0.06); setRot('kneeL',Math.max(0,Math.sin(d*2))*0.6,0,0); setRot('kneeR',Math.max(0,-Math.sin(d*2))*0.6,0,0); setRot('head',Math.sin(d*2)*0.12,Math.sin(d)*0.2,0); }
+  else if(n==='jump'){ const ph=(t%1.2)/1.2; const y=Math.sin(ph*Math.PI); joints.hips.position.y += y*0.42; const crouch=Math.max(0,1-ph*5)*0.28+Math.max(0,(ph-0.8)*5)*0.25; setRot('hipL',-crouch*1.8,0,0); setRot('hipR',-crouch*1.8,0,0); setRot('kneeL',crouch*2.6,0,0); setRot('kneeR',crouch*2.6,0,0); setRot('shoulderL',-y*2.4,0,0.25+y*0.4); setRot('shoulderR',-y*2.4,0,-0.25-y*0.4); setRot('waist',y*0.12,0,0); }
+  else if(n==='sit'){ joints.hips.position.y=0.46*(P.height/1.72); setRot('hipL',-1.45,0,0.12); setRot('hipR',-1.45,0,-0.12); setRot('kneeL',1.45,0,0); setRot('kneeR',1.45,0,0); setRot('ankleL',-0.15,0,0); setRot('ankleR',-0.15,0,0); setRot('shoulderL',-0.35,0,0.18); setRot('shoulderR',-0.35,0,-0.18); setRot('elbowL',-0.7,0,0); setRot('elbowR',-0.7,0,0); }
+  // 防穿模：限制关节极限角度
+  if(antiClip){ ['kneeL','kneeR'].forEach(k=>{ if(joints[k]){ joints[k].rotation.x=limit(joints[k].rotation.x,-0.05,2.4); } }); ['elbowL','elbowR'].forEach(k=>{ if(joints[k]){ joints[k].rotation.x=limit(joints[k].rotation.x,-2.35,0.15); } }); ['hipL','hipR'].forEach(k=>{ if(joints[k]){ joints[k].rotation.x=limit(joints[k].rotation.x,-1.7,1.35); } }); }
+}
+$$('#animList button').forEach(b=>b.onclick=()=>{ $$('#animList button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); anim.name=b.dataset.a; anim.t=0; anim.oneShot=false; anim.playing=true; $('#btnPlay').textContent='暂停动画'; $('#animLog').textContent='当前：'+b.textContent+' · 循环播放'; });
+$('#pAnimSpeed').oninput=e=>{ anim.speed=Number(e.target.value); $('#vSpeed').textContent=anim.speed.toFixed(2)+'×'; };
+$('#pAnimAmp').oninput=e=>{ anim.amp=Number(e.target.value); $('#vAmp').textContent=anim.amp.toFixed(2); };
+$('#btnPlay').onclick=()=>{ anim.playing=!anim.playing; $('#btnPlay').textContent=anim.playing?'暂停动画':'播放动画'; $('#animLog').textContent=anim.playing?'动画播放中 · '+anim.name:'动画已暂停'; };
+$('#btnAction').onclick=()=>{ anim.oneShot=true; anim.playing=true; anim.t=0; $('#btnPlay').textContent='暂停动画'; const dur=anim.name==='jump'?1.2:2.4; const start=performance.now(); function step(){ if(!anim.oneShot) return; const t=(performance.now()-start)/1000; applyPose(t); if(t<dur){ requestAnimationFrame(step); } else { anim.oneShot=false; anim.t=0; $('#animLog').textContent='动作播放完毕：'+anim.name; } } step(); };
+
+/* ---------- 工具 ---------- */
+function disposeObj(obj){ if(!obj) return; obj.traverse(o=>{ if(o.isMesh){ if(o.geometry) o.geometry.dispose(); if(o.material){ (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{ if(m.map) m.map.dispose(); m.dispose(); }); } } }); }
+function makeLocalModel(prompt){
+  const p=(prompt||'').toLowerCase(); const g=new THREE.Group(); const c=new THREE.Color().setHSL(Math.random(),0.55,0.55); const m=mat(c,{roughness:.42,metalness:.15}); const m2=mat(c.clone().offsetHSL(0.12,0,0.08),{roughness:.5});
+  function add(o,x,y,z){ if(x!=null)o.position.set(x,y,z||0); g.add(o); return o; }
+  if(/椅|chair/.test(p)){ add(box(0.7,0.08,0.65,m),0,0.46,0); add(box(0.7,0.72,0.08,m),0,0.84,-0.3); for(const sx of [-1,1]) for(const sz of [-1,1]) add(box(0.07,0.46,0.07,m2),sx*0.28,0.23,sz*0.25); }
+  else if(/桌|table/.test(p)){ add(box(1.2,0.09,0.72,m),0,0.75,0); for(const sx of [-1,1]) for(const sz of [-1,1]) add(box(0.08,0.75,0.08,m2),sx*0.5,0.375,sz*0.28); }
+  else if(/房|house|屋/.test(p)){ add(box(1.4,1.1,1.2,m),0,0.55,0); const roofG=new THREE.ConeGeometry(1.15,0.8,4); const roof=mesh(roofG,mat('#c85f8e',{roughness:.5}),[0,1.5,0]); roof.rotation.y=Math.PI/4; add(roof); add(box(0.32,0.62,0.08,m2),0,0.31,0.61); add(box(0.28,0.28,0.08,mat('#ffd77a',{emissive:0x3a2600})),0.42,0.72,0.61); }
+  else if(/树|tree/.test(p)){ add(cylinder(0.11,0.17,1.1,mat('#6b4a34')),0,0.55,0); for(let i=0;i<3;i++){ const s=sphere(0.48-i*0.1,mat('#4caf7a',{roughness:.8}),16,12); s.position.set((i%2?0.12:-0.1),1.2+i*0.28,0); add(s); } }
+  else if(/机器人|robot|机甲/.test(p)){ add(box(0.55,0.65,0.34,mat('#9aa7d9',{metalness:.55,roughness:.28})),0,1.05,0); add(sphere(0.23,m2,20,16),0,1.6,0); add(box(0.12,0.32,0.08,m),-0.38,1.08,0); add(box(0.12,0.32,0.08,m),0.38,1.08,0); add(box(0.16,0.55,0.18,mat('#6c75a8',{metalness:.5})),-0.17,0.42,0); add(box(0.16,0.55,0.18,mat('#6c75a8',{metalness:.5})),0.17,0.42,0); add(box(0.14,0.08,0.04,mat('#7fe3ff',{emissive:0x0d4e66})),-0.08,1.63,0.21); add(box(0.14,0.08,0.04,mat('#7fe3ff',{emissive:0x0d4e66})),0.08,1.63,0.21); }
+  else if(/剑|sword/.test(p)){ add(box(0.1,1.1,0.035,mat('#cfd6ff',{metalness:.85,roughness:.18})),0,1.15,0); add(box(0.38,0.07,0.08,mat('#e8b85c',{metalness:.7,roughness:.3})),0,0.58,0); add(cylinder(0.045,0.055,0.28,mat('#5a3528')),0,0.42,0); add(sphere(0.07,mat('#e8b85c',{metalness:.7})),0,0.27,0); }
+  else if(/车|car/.test(p)){ add(box(1.65,0.38,0.78,m),0,0.48,0); add(box(0.85,0.36,0.68,m2),-0.05,0.82,0); add(box(0.56,0.24,0.05,mat('#7fe3ff',{roughness:.15})),-0.05,0.85,0.35); for(const sx of [-1,1]) for(const sz of [-1,1]){ const w=mesh(new THREE.CylinderGeometry(0.19,0.19,0.12,20),mat('#1b1630')); w.rotation.z=Math.PI/2; w.position.set(sx*0.52,0.22,sz*0.36); add(w); } }
+  else { // 随机组合
+    const n=3+Math.floor(Math.random()*4); for(let i=0;i<n;i++){ const r=0.18+Math.random()*0.25; const o=sphere(r,Math.random()<.5?m:m2,18,14); o.position.set((Math.random()-.5)*0.8,0.3+Math.random()*0.9,(Math.random()-.5)*0.5); o.scale.set(1,0.7+Math.random()*0.8,1); add(o); } add(box(0.8,0.08,0.8,mat('#2a2058')),0,0.04,0); }
+  g.position.y=0.02; shadow(g); return g;
+}
+function clearGenerated(){ if(generated){ scene.remove(generated); disposeObj(generated); generated=null; } $('#modelResult').textContent='已清除生成物。'; }
+$('#modelChips').onclick=e=>{ const b=e.target.closest('button'); if(b){ $('#modelPrompt').value=b.dataset.q; } };
+$('#btnGenModel').onclick=()=>{ const q=$('#modelPrompt').value.trim()||'随机雕塑'; clearGenerated(); generated=makeLocalModel(q); scene.add(generated); controls.target.set(0,0.85,0); $('#modelResult').textContent='本地生成完成：'+q+' · 图元数 '+generated.children.length+'（可继续「固定到场景」，或点「云端 AI 建模」用 API 生成）'; switchMode('model'); };
+$('#btnClearGen').onclick=clearGenerated;
+$('#btnKeepModel').onclick=()=>{ if(!generated){ SLX.toast('还没有生成物'); return; } generated=null; SLX.toast('已固定到场景'); $('#modelResult').textContent='模型已固定；下次生成不会再清除它。'; };
+$('#btnGenAI').onclick=async()=>{
+  const q=$('#modelPrompt').value.trim(); if(!q){ SLX.toast('先输入描述'); return; }
+  const cfg=SLX.apiConfig(); if(!cfg.endpoint){ SLX.toast('未配置 API，改用本地生成'); $('#btnGenModel').click(); return; }
+  const btn=$('#btnGenAI'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> 生成中…';
+  try{
+    const r=await SLX.aiChat('你是3D建模助手。根据描述输出严格 JSON，不要解释：{"objects":[{"type":"box|sphere|cylinder|cone|torus","pos":[x,y,z],"scale":[x,y,z],"color":"#hex","rot":[x,y,z]}]}。描述：'+q,{temperature:.6});
+    if(!r.ok) throw new Error(r.error||'AI 无返回');
+    let txt=(r.text||'').replace(/```json|```/g,'').trim(); const m=txt.match(/\{[\s\S]*\}/); const data=JSON.parse(m?m[0]:txt);
+    clearGenerated(); const g=new THREE.Group();
+    (data.objects||[]).forEach(o=>{ let geo; if(o.type==='sphere') geo=new THREE.SphereGeometry(0.5,24,18); else if(o.type==='cylinder') geo=new THREE.CylinderGeometry(.5,.5,1,24); else if(o.type==='cone') geo=new THREE.ConeGeometry(.5,1,24); else if(o.type==='torus') geo=new THREE.TorusGeometry(.4,.16,12,28); else geo=new THREE.BoxGeometry(1,1,1); const mm=mesh(geo,mat(o.color||'#a78bfa',{roughness:.45})); const sc=o.scale||[1,1,1]; mm.scale.set(sc[0]||1,sc[1]||1,sc[2]||1); const ps=o.pos||[0,.5,0]; mm.position.set(ps[0]||0,ps[1]||0,ps[2]||0); if(o.rot) mm.rotation.set(o.rot[0]||0,o.rot[1]||0,o.rot[2]||0); g.add(mm); });
+    if(!g.children.length) throw new Error('返回格式无图元'); generated=g; shadow(g); scene.add(g); controls.target.set(0,0.8,0); $('#modelResult').textContent='云端 AI 建模完成：'+g.children.length+' 个图元';
+  }catch(e){ $('#modelResult').textContent='云端建模失败：'+e.message+'（已保留本地生成器可用）'; }
+  btn.disabled=false; btn.textContent='云端 AI 建模';
+};
+
+/* ---------- 导入、绑骨、防穿模 ---------- */
+let rigFileObj=null, rigFileData=null;
+$('#rigDrop').onclick=()=>$('#rigFile').click();
+$('#rigDrop').ondragover=e=>{e.preventDefault();}; $('#rigDrop').ondrop=e=>{e.preventDefault(); const f=e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) loadRigFile(f);};
+$('#rigFile').onchange=e=>{ const f=e.target.files&&e.target.files[0]; if(f) loadRigFile(f); };
+function loadRigFile(f){ rigFileObj=f; $('#rigDrop').innerHTML='已选择：<b>'+SLX.esc(f.name)+'</b>（'+SLX.fmtSize(f.size)+'）'; $('#rigStatus').textContent='读取模型…'; const fr=new FileReader(); fr.onload=()=>{ rigFileData=fr.result; $('#rigStatus').textContent='模型已读取，点击「本地快速绑骨」或「云端 AI 绑骨」。'; }; fr.readAsArrayBuffer(f); }
+function addImportedModel(obj){ if(importedModel){ scene.remove(importedModel); disposeObj(importedModel); importedModel=null; } const b=new THREE.Box3().setFromObject(obj); const size=b.getSize(new THREE.Vector3()); const center=b.getCenter(new THREE.Vector3()); const maxDim=Math.max(size.x,size.y,size.z)||1; const scl=1.7/maxDim; obj.scale.multiplyScalar(scl); obj.position.sub(center.multiplyScalar(scl)); obj.position.y += size.y*scl/2; obj.position.x += 0; obj.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } }); importedModel=obj; scene.add(obj); if(characterRoot) characterRoot.visible=false; switchMode('rig'); controls.target.set(0,0.9,0); }
+function parseRigData(buf){ return new Promise((resolve,reject)=>{ try{ const loader=new THREE.GLTFLoader(); const isText=(buf instanceof ArrayBuffer)?false:true; loader.parse(buf, '', g=>resolve(g.scene||g.scenes[0]), err=>reject(err)); }catch(e){ reject(e); } }); }
+$('#btnLocalRig').onclick=async()=>{
+  if(!rigFileData){ SLX.toast('先选择模型文件'); return; }
+  $('#rigProg').style.width='18%'; $('#rigStatus').textContent='正在解析模型…';
+  try{
+    const obj=await parseRigData(rigFileData);
+    addImportedModel(obj);
+    $('#rigProg').style.width='45%'; $('#rigStatus').textContent='正在本地快速绑骨：创建标准人形骨架并计算蒙皮权重…';
+    await new Promise(r=>setTimeout(r,120));
+    const skel=buildSkeletonForMesh(obj);
+    let skinnedCount=0, meshCount=0;
+    obj.traverse(m=>{ if(m.isMesh){ meshCount++; try{ const sm=skinMesh(m,skel); if(sm) skinnedCount++; }catch(e){} } });
+    $('#rigProg').style.width='100%'; $('#btnRigDownload').disabled=false;
+    rigged=obj;
+    const msg='本地快速绑骨完成：'+skinnedCount+'/'+meshCount+' 个网格已蒙皮，骨架 '+Object.keys(skel.bones).length+' 根骨骼。可切到「动作动画」查看效果；复杂模型建议用云端 AI 绑骨。';
+    $('#rigStatus').textContent=msg; addRigTask('本地绑骨',rigFileObj?rigFileObj.name:'model', 'done', msg); SLX.toast('本地绑骨完成');
+    anim.name='idle'; anim.playing=true; anim.oneShot=false;
+  }catch(e){ $('#rigProg').style.width='0%'; $('#rigStatus').textContent='解析/绑骨失败：'+(e.message||e); addRigTask('本地绑骨',rigFileObj?rigFileObj.name:'model','err','失败：'+(e.message||e)); }
+};
+function buildSkeletonForMesh(root){
+  const b=new THREE.Box3().setFromObject(root); const sz=b.getSize(new THREE.Vector3()); const h=sz.y||1.7, cx=(b.min.x+b.max.x)/2, cz=(b.min.z+b.max.z)/2, minY=b.min.y;
+  const pts={ hips:[cx,minY+h*0.52,cz], spine:[cx,minY+h*0.62,cz], chest:[cx,minY+h*0.74,cz], neck:[cx,minY+h*0.84,cz], head:[cx,minY+h*0.93,cz],
+    shoulderL:[cx-h*0.10,minY+h*0.79,cz], shoulderR:[cx+h*0.10,minY+h*0.79,cz], elbowL:[cx-h*0.20,minY+h*0.68,cz], elbowR:[cx+h*0.20,minY+h*0.68,cz], wristL:[cx-h*0.28,minY+h*0.57,cz], wristR:[cx+h*0.28,minY+h*0.57,cz],
+    hipL:[cx-h*0.07,minY+h*0.50,cz], hipR:[cx+h*0.07,minY+h*0.50,cz], kneeL:[cx-h*0.085,minY+h*0.27,cz], kneeR:[cx+h*0.085,minY+h*0.27,cz], ankleL:[cx-h*0.09,minY+h*0.05,cz], ankleR:[cx+h*0.09,minY+h*0.05,cz] };
+  const bones={}; const mk=(n,p)=>{ const bn=new THREE.Bone(); bn.name=n; bn.position.set(p[0],p[1],p[2]); root.add(bn); bones[n]=bn; return bn; };
+  mk('hips',pts.hips); mk('spine',pts.spine); mk('chest',pts.chest); mk('neck',pts.neck); mk('head',pts.head);
+  for(const s of ['L','R']){ mk('shoulder'+s,pts['shoulder'+s]); mk('elbow'+s,pts['elbow'+s]); mk('wrist'+s,pts['wrist'+s]); mk('hip'+s,pts['hip'+s]); mk('knee'+s,pts['knee'+s]); mk('ankle'+s,pts['ankle'+s]); }
+  root.updateMatrixWorld(true);
+  // 所有骨骼重设相对于 root 的本地位置（root 若旋转/缩放后需保持世界坐标）
+  const world = Object.fromEntries(Object.entries(pts).map(([k,v])=>[k,new THREE.Vector3(v[0],v[1],v[2])]));
+  const pairs=[]; const center=new THREE.Vector3(cx,minY+h*0.52,cz); pairs.push(['hips',center,new THREE.Vector3(cx,minY+h*0.74,cz)]);
+  for(const s of ['L','R']){ const sx=s==='L'?-1:1;
+    pairs.push(['spine',new THREE.Vector3(cx,minY+h*0.62,cz),new THREE.Vector3(cx,minY+h*0.78,cz)]);
+    pairs.push(['chest',new THREE.Vector3(cx+sx*h*.1,minY+h*0.78,cz),new THREE.Vector3(cx+sx*h*.14,minY+h*0.78,cz)]);
+    pairs.push(['arm'+s,new THREE.Vector3(cx+sx*h*.10,minY+h*0.79,cz),new THREE.Vector3(cx+sx*h*.20,minY+h*.68,cz),new THREE.Vector3(cx+sx*h*.28,minY+h*.57,cz)]);
+    pairs.push(['leg'+s,new THREE.Vector3(cx+sx*h*.07,minY+h*.50,cz),new THREE.Vector3(cx+sx*h*.085,minY+h*.27,cz),new THREE.Vector3(cx+sx*h*.09,minY+h*.05,cz)]);
+  }
+  const boneArr=Object.values(bones); root.updateMatrixWorld(true); const skel=new THREE.Skeleton(boneArr); skel.calculateInverses();
+  return { bones, pts, center, pairs, height:h, root };
+}
+function skinMesh(m,skel){
+  m.updateWorldMatrix(true,false);
+  const geo=m.geometry.clone(); geo.computeBoundingBox();
+  const pos=geo.attributes.position; if(!pos) return null;
+  const boneNames=Object.keys(skel.bones); const idx=new Uint16Array(pos.count*4), wt=new Float32Array(pos.count*4);
+  const v=new THREE.Vector3(); const bonePos=boneNames.map(n=>new THREE.Vector3(skel.pts[n][0],skel.pts[n][1],skel.pts[n][2]));
+  for(let i=0;i<pos.count;i++){ v.fromBufferAttribute(pos,i).applyMatrix4(m.matrixWorld); const ds=[]; for(let b=0;b<boneNames.length;b++){ ds.push([b,v.distanceToSquared(bonePos[b])]); } ds.sort((a,b)=>a[1]-b[1]); for(let k=0;k<4;k++){ const b=ds[k]?ds[k][0]:0; idx[i*4+k]=b; wt[i*4+k]=ds[k]?1:0; } }
+  geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(idx,4)); geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(wt,4));
+  const sm=new THREE.SkinnedMesh(geo,m.material); sm.position.copy(m.position); sm.rotation.copy(m.rotation); sm.scale.copy(m.scale); sm.name=m.name;
+  sm.bind(skel, new THREE.Matrix4());
+  m.parent.add(sm); m.visible=false;
+  if(!skel.animated){ skel.animated=true; skel.skinned=[]; } skel.skinned.push(sm);
+  return sm;
+}
+function boneArrFrom(skel){ return Object.values(skel.bones); }
+
+function addRigTask(type,name,status,msg){ const list=SLX.store.get('slx_3d_rig_tasks',[]); list.unshift({id:SLX.uid('task'),type,name,status,msg,at:Date.now()}); SLX.store.set('slx_3d_rig_tasks',list.slice(0,30)); renderRigTasks(); }
+function renderRigTasks(){ const list=SLX.store.get('slx_3d_rig_tasks',[]); const box=$('#rigTasks'); if(!list.length){ box.innerHTML='<div class="empty">暂无绑骨任务记录</div>'; return; } box.innerHTML=list.map(t=>'<div class="task"><div class="row between"><b>'+SLX.esc(t.type)+' · '+SLX.esc(t.name)+'</b><span class="pill '+(t.status==='done'?'ok':t.status==='err'?'err':'warn')+'">'+(t.status==='done'?'完成':t.status==='err'?'失败':'进行中')+'</span></div><div class="sub muted">'+SLX.esc(t.msg)+'</div><div class="sub muted">'+SLX.timeAgo(t.at)+'</div></div>').join(''); }
+$('#btnClearTasks').onclick=()=>{ SLX.store.set('slx_3d_rig_tasks',[]); renderRigTasks(); };
+$('#btnAntiClip').onclick=()=>{ antiClip=!antiClip; $('#btnAntiClip').textContent='防穿模：'+(antiClip?'开':'关'); SLX.toast('防穿模已'+(antiClip?'开启':'关闭')); };
+$('#btnCloudRig').onclick=async()=>{
+  if(!rigFileData){ SLX.toast('先选择模型文件'); return; }
+  const cfg=SLX.apiConfig(); if(!cfg.endpoint){ SLX.toast('请先在「项目·设置」里填写云端 API 地址'); return; }
+  const name=rigFileObj?rigFileObj.name:'model.glb'; addRigTask('云端AI绑骨',name,'run','提交中…');
+  $('#rigProg').style.width='25%'; $('#rigStatus').textContent='上传模型并提交云端 AI 绑骨任务…';
+  try{
+    // 优先提交自建任务接口 /rig（base64），失败则把模型摘要交给 OpenAI 兼容接口生成动作建议
+    const base64=await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(',')[1]||''); fr.onerror=rej; fr.readAsDataURL(rigFileObj); });
+    const endpoint=cfg.endpoint.replace(/\/+$/,'');
+    const headers={'Content-Type':'application/json'}; if(cfg.key) headers.Authorization='Bearer '+cfg.key;
+    const r=await SLX.http('POST',/\/rig$/.test(endpoint)?endpoint:endpoint+'/rig',headers,JSON.stringify({task:'auto_rig',anti_clip:antiClip,format:(name.split('.').pop()||'glb'),name,data:base64}),120000);
+    $('#rigProg').style.width='90%';
+    if(r.ok){ $('#rigStatus').textContent='云端任务已返回：'+(r.text||'').slice(0,500); addRigTask('云端AI绑骨',name,'done','云端任务返回：'+(r.json?JSON.stringify(r.json).slice(0,220):r.text.slice(0,220))); SLX.toast('云端绑骨任务完成'); }
+    else { throw new Error(r.error||('HTTP '+r.status)+' '+(r.text||'').slice(0,160)); }
+    $('#rigProg').style.width='100%';
+  }catch(e){ $('#rigProg').style.width='0%'; $('#rigStatus').textContent='云端提交失败：'+e.message+'；可点「本地快速绑骨」离线处理。'; addRigTask('云端AI绑骨',name,'err','失败：'+e.message); }
+};
+$('#btnRigDownload').onclick=()=>{ if(!rigged){ SLX.toast('还没有绑骨结果'); return; } exportGLB(rigged,'已绑骨模型'); };
+
+/* ---------- 项目 / 导出 ---------- */
+function currentProject(){ return {v:1,at:Date.now(),P:Object.assign({},P),anim:{name:anim.name,speed:anim.speed,amp:anim.amp},hasModel:!!generated}; }
+function saveProject(){ const list=SLX.store.get('slx_3d_projects',[]); const item=currentProject(); item.id=SLX.uid('proj'); item.name='角色设定 '+new Date().toLocaleString(); list.unshift(item); SLX.store.set('slx_3d_projects',list.slice(0,20)); renderProjects(); SLX.toast('项目已保存'); }
+function renderProjects(){ const list=SLX.store.get('slx_3d_projects',[]); const box=$('#projList'); box.innerHTML=list.length?list.map(p=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(p.name||'未命名项目')+'</div><div class="sub">'+new Date(p.at).toLocaleString()+' · 身高 '+p.P.height+'m · 动作 '+SLX.esc(p.anim&&p.anim.name||'idle')+'</div></div><button class="btn sm" data-load="'+p.id+'">读取</button><button class="btn sm dan" data-del="'+p.id+'">删除</button></div>').join(''):'<div class="empty">暂无保存的项目</div>'; }
+$('#projList').onclick=e=>{ const l=e.target.closest('[data-load]'), d=e.target.closest('[data-del]'); const list=SLX.store.get('slx_3d_projects',[]); if(l){ const p=list.find(x=>x.id===l.dataset.load); if(p){ Object.assign(P,p.P); if(p.anim){ anim.name=p.anim.name; anim.speed=p.anim.speed; anim.amp=p.anim.amp; } syncInputs(); buildCharacter(); $('#pAnimSpeed').value=anim.speed; $('#pAnimAmp').value=anim.amp; SLX.toast('已读取项目'); } } if(d){ SLX.store.set('slx_3d_projects',list.filter(x=>x.id!==d.dataset.del)); renderProjects(); } };
+$('#btnSaveProj').onclick=saveProject;
+$('#btnLoadProj').onclick=()=>{ const list=SLX.store.get('slx_3d_projects',[]); if(!list.length){ SLX.toast('没有保存的项目'); return; } Object.assign(P,list[0].P); syncInputs(); buildCharacter(); SLX.toast('已读取最近项目'); };
+$('#btnExportJson').onclick=()=>SLX.downloadText('3d-project-'+Date.now()+'.json',JSON.stringify(currentProject(),null,2));
+$('#btnImportJson').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const p=JSON.parse(await SLX.readText(f)); if(!p.P) throw new Error('格式不对'); Object.assign(P,p.P); syncInputs(); buildCharacter(); SLX.toast('项目已导入'); }catch(e){ SLX.toast('导入失败：'+e.message); } };
+function exportGLB(obj,name){ try{ const exporter=new THREE.GLTFExporter(); exporter.parse(obj,result=>{ const blob=(result instanceof ArrayBuffer)?new Blob([result],{type:'model/gltf-binary'}):new Blob([JSON.stringify(result)],{type:'model/gltf+json'}); SLX.downloadBlob((name||'model')+'-'+Date.now()+(result instanceof ArrayBuffer?'.glb':'.gltf'),blob); }, {binary:true, onlyVisible:false}); }catch(e){ SLX.toast('导出失败：'+e.message); } }
+$('#btnExportGlb').onclick=()=>{ const target=rigged||importedModel||characterRoot; if(!target){ SLX.toast('没有可导出的模型'); return; } if(characterRoot&&target===characterRoot&&!rigged){ exportCharacterGLB(); } else exportGLB(target,'巳泷模型'); };
+function exportCharacterGLB(){ // 先把程序化角色转成普通 Group 导出（保留网格与颜色）
+  const target=characterRoot; exportGLB(target,'巳泷角色'); }
+function loadApiInputs(){ const c=SLX.apiConfig(); $('#apiEndpoint').value=c.endpoint||''; $('#apiKey').value=c.key||''; $('#apiModel').value=c.model||''; }
+$('#btnSaveApi').onclick=()=>{ SLX.saveApiConfig({endpoint:$('#apiEndpoint').value.trim(),key:$('#apiKey').value.trim(),model:$('#apiModel').value.trim()}); SLX.toast('API 配置已保存'); };
+renderProjects(); renderRigTasks(); loadApiInputs();
+
+/* ---------- 模式切换 ---------- */
+function switchMode(m){ currentMode=m; $$('#modebar button').forEach(b=>b.classList.toggle('on',b.dataset.m===m)); $$('.mode-pane').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==m)); const label={char:'角色捏人',model:'轻量 AI 建模',rig:'AI 绑骨 / 防穿模',anim:'动作动画',proj:'项目 · 导出 · 设置'}[m]||m; $('#hudMode').textContent=label; if(m==='char'||m==='anim'){ if(characterRoot) characterRoot.visible=true; if(importedModel) importedModel.visible=false; } else if(m==='rig'&&importedModel){ importedModel.visible=true; if(characterRoot) characterRoot.visible=false; } }
+$('#modebar').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) switchMode(b.dataset.m); });
+function updateHud(){ const info=renderer.info&&renderer.info.render?renderer.info:null; const meshes=[]; scene.traverse(o=>{if(o.isMesh)meshes.push(o)}); $('#hudStat').textContent=meshes.length+' 网格 · '+(renderer.info&&renderer.info.render?renderer.info.render.triangles:0)+' 三角面'; }
+setInterval(updateHud,1200);
+
+/* ---------- 主循环 ---------- */
+let last=performance.now();
+function loop(now){ requestAnimationFrame(loop); const dt=Math.min(0.05,(now-last)/1000); last=now; if(anim.playing&&!anim.oneShot){ anim.t+=dt; applyPose(anim.t); }
+  // 导入模型/绑定骨架的轻量待机
+  if(importedModel && !rigged){ importedModel.rotation.y=Math.sin(now*0.0002)*0.08; }
+  if(rigged && rigged.userData && rigged.userData.skel){ const s=rigged.userData.skel; /* 可选：简单骨架旋转略 */ }
+  controls.update(); renderer.render(scene,camera); }
+requestAnimationFrame(loop);
+
+// 启动：默认只显示角色；导入/生成场景时保留
+buildCharacter(); switchMode('char');
+})();
+</script>
+</body>
+</html>

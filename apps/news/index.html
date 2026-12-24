@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>3D 与 AI 资讯 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>body{padding-bottom:70px}.linkcard{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(160deg,rgba(167,139,250,.08),rgba(16,10,38,.55));color:var(--txt)}.linkcard:hover{border-color:var(--line2)}.linkcard .ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:rgba(167,139,250,.16);font-size:18px;flex:none}.linkcard b{font-size:13.5px}.linkcard small{display:block;font-size:11.5px;color:var(--txt3);margin-top:2px}.linkcard .go{margin-left:auto;font-size:12px;color:var(--ac3);flex:none}</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>3D 与 AI 模型资讯</h1><span class="tag">仅外链入口</span></div>
+<div class="wrap">
+  <div class="hero"><h2>模型发布 · 3D 大模型 · 官方资讯直达</h2><p>本页只做可靠官网 / 模型库 / 发布跟踪的外链入口，不搬运文章、不抓取受限数据；点卡片将直接跳转到目标网站。</p></div>
+  <div class="card">
+    <div class="row"><input class="input" id="q" placeholder="筛选：3D、模型库、发布、教程…" style="flex:1"><button class="btn" id="clear">清空</button></div>
+  </div>
+  <div class="grid g2" id="links" style="margin-top:10px"></div>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+const $=SLX.$,$$=SLX.$$;
+const LINKS=[
+ ['huggingface','🤗','Hugging Face Models','AI 与 3D 模型库、模型卡、趋势榜与发布追踪','https://huggingface.co/models?sort=trending','模型库'],
+ ['hfblog','📰','Hugging Face Blog','开源模型、3D 生成、多模态技术发布','https://huggingface.co/blog','发布'],
+ ['openai','🧠','OpenAI News','官方模型与产品发布动态','https://openai.com/news/','发布'],
+ ['anthropic','📘','Anthropic News','Claude 与安全研究官方博客','https://www.anthropic.com/news','发布'],
+ ['deepmind','🔬','Google DeepMind Blog','Gemini、Veo、Genie 等模型官方资讯','https://deepmind.google/discover/blog/','发布'],
+ ['stability','🎨','Stability AI News','Stable Diffusion / 3D 生成相关官方发布','https://stability.ai/news','发布'],
+ ['tripo','🧊','Tripo AI','文本/图片生成 3D 模型平台与更新','https://www.tripo3d.ai/','3D生成'],
+ ['meshy','🪄','Meshy AI','AI 3D 建模、贴图与动画生成','https://www.meshy.ai/','3D生成'],
+ ['rodin','🗿','Rodin / Hyper3D','高质量 AI 3D 角色与资产生成','https://hyper3d.ai/','3D生成'],
+ ['hunyuan3d','🐧','腾讯混元 3D 开源','Hunyuan3D 官方 GitHub 仓库与发布','https://github.com/Tencent-Hunyuan/Hunyuan3D-2','开源模型'],
+ ['trellis','🔺','TRELLIS 3D 生成','微软开源 3D 资产生成项目','https://github.com/microsoft/TRELLIS','开源模型'],
+ ['trellis2','🧱','TRELLIS 2','新一代结构化 3D 生成官方仓库','https://github.com/microsoft/TRELLIS.2','开源模型'],
+ ['uniRig','🦴','UniRig 自动绑骨','3D 自动绑骨/骨骼生成研究官方仓库','https://github.com/VAST-AI-Research/UniRig','绑骨'],
+ ['blender','🌀','Blender News','开源 3D 软件版本发布与更新日志','https://www.blender.org/news/','工具'],
+ ['blender_ext','🧩','Blender Extensions','官方插件与扩展目录','https://extensions.blender.org/','工具'],
+ ['sketchfab','🌐','Sketchfab Blog','3D 模型社区、发布与创作者资讯','https://blog.sketchfab.com/','社区'],
+ ['gh3d','⭐','GitHub Trending · 3D','GitHub 3D 相关热门项目跟踪','https://github.com/trending?spoken_language_code=','开源模型'],
+ ['ghmodels','📈','GitHub Trending · AI','GitHub 热门 AI 项目跟踪','https://github.com/trending','开源模型'],
+ ['papers','📄','arXiv cs.GR','计算机图形学最新论文（3D / 绑骨 / 动画）','https://arxiv.org/list/cs.GR/recent','论文'],
+ ['papers2','🧾','arXiv cs.CV','计算机视觉与 3D 生成最新论文','https://arxiv.org/list/cs.CV/recent','论文']
+];
+let q='';
+function render(){ const list=LINKS.filter(x=>!q||(x[2]+x[3]+x[5]).toLowerCase().includes(q.toLowerCase())); $('#links').innerHTML=list.length?list.map(x=>'<a class="linkcard" href="'+x[4]+'" target="_blank" rel="noopener"><span class="ic">'+x[1]+'</span><div><b>'+SLX.esc(x[2])+' <span class="pill" style="font-size:10px">'+x[5]+'</span></b><small>'+SLX.esc(x[3])+'</small></div><span class="go">打开 ›</span></a>').join(''):'<div class="empty" style="grid-column:1/-1">没有匹配入口</div>';
+  $$('#links .linkcard').forEach(a=>a.addEventListener('click',e=>{ e.preventDefault(); SLX.openExternal(a.href); })); }
+$('#q').oninput=e=>{ q=e.target.value.trim(); render(); }; $('#clear').onclick=()=>{ $('#q').value=''; q=''; render(); }; render();
+})();
+</script>
+</body>
+</html>

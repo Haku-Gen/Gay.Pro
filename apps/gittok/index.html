@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GitTok 开源项目发现 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:80px;background:#0b0820}
+  .feed{display:grid;gap:10px;max-width:760px;margin:0 auto}
+  .repo{display:flex;gap:12px;padding:13px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(160deg,rgba(167,139,250,.08),rgba(16,10,38,.72));position:relative}
+  .repo .av{width:42px;height:42px;border-radius:12px;flex:none;background:#241850;overflow:hidden}
+  .repo .av img{width:100%;height:100%}
+  .repo .body{flex:1;min-width:0}
+  .repo .on{font-size:12.5px;color:var(--txt3);display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+  .repo .nm{font-weight:700;font-size:15px;word-break:break-word;line-height:1.35;margin:1px 0 4px}
+  .repo .nm a{color:#fff}
+  .repo .desc{font-size:12.5px;color:var(--txt2);margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .repo .readme{font-size:11.5px;color:var(--txt3);background:rgba(5,3,15,.42);border:1px solid var(--line);border-radius:9px;padding:7px 9px;margin:6px 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+  .repo .meta{display:flex;gap:9px;flex-wrap:wrap;font-size:11.5px;color:var(--txt3);align-items:center}
+  .langdot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:3px;vertical-align:-1px}
+  .repo .topics{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0}
+  .repo .topics .pill{font-size:10.5px;padding:1px 7px}
+  .repo .acts{display:flex;flex-direction:column;gap:6px;flex:none}
+  .repo .acts button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt2);font-size:16px}
+  .repo .acts button.on{background:rgba(242,122,194,.18);border-color:rgba(242,122,194,.5);color:#ffb5dd}
+  .feedbar{position:sticky;top:53px;z-index:30;background:rgba(11,8,32,.9);backdrop-filter:blur(12px);padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .filter-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-top:6px}
+  .filter-row::-webkit-scrollbar{display:none}
+  .filter-row button{flex:none;padding:5px 11px;border-radius:99px;border:1px solid var(--line);background:var(--surface);font-size:12px;color:var(--txt2)}
+  .filter-row button.on{background:var(--grad);color:#fff;border-color:transparent}
+  .readme-full{white-space:pre-wrap;font-size:13px;line-height:1.7;color:var(--txt2);max-height:44vh;overflow:auto;background:rgba(5,3,15,.45);border:1px solid var(--line);border-radius:10px;padding:10px}
+  .skel{height:120px;border-radius:16px;background:linear-gradient(100deg,rgba(255,255,255,.04) 30%,rgba(255,255,255,.09) 50%,rgba(255,255,255,.04) 70%);background-size:200% 100%;animation:sh 1.2s infinite}
+  @keyframes sh{to{background-position:-200% 0}}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>GitTok 开源项目发现</h1><span class="tag">GitHub 信息流</span></div>
+<div class="wrap" style="max-width:820px">
+  <div class="hero" style="padding-bottom:4px">
+    <h2>竖版开源项目信息流</h2>
+    <p>README 摘要、语言、Star、Topics、更新时间一屏速览；支持收藏、关注作者、搜索、按语言筛选、详情跳转、离线缓存与离线收藏。</p>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="feed">推荐信息流</button>
+      <button class="tab" data-t="search">搜索</button>
+      <button class="tab" data-t="fav">收藏</button>
+      <button class="tab" data-t="follow">关注</button>
+      <button class="tab" data-t="set">设置与缓存</button>
+    </div>
+  </div>
+  <div class="feedbar" id="feedbar">
+    <div class="searchbar" style="display:flex;gap:7px">
+      <input class="input" id="q" placeholder="搜项目名 / 关键词 / 作者，如：android llm">
+      <button class="btn pri" id="btnGo">搜索</button>
+      <button class="btn" id="btnReload" title="刷新信息流">↻</button>
+    </div>
+    <div class="filter-row" id="langs">
+      <button data-l="" class="on">全部语言</button>
+      <button data-l="JavaScript">JavaScript</button>
+      <button data-l="TypeScript">TypeScript</button>
+      <button data-l="Python">Python</button>
+      <button data-l="Kotlin">Kotlin</button>
+      <button data-l="Java">Java</button>
+      <button data-l="Go">Go</button>
+      <button data-l="Rust">Rust</button>
+      <button data-l="C++">C++</button>
+      <button data-l="HTML">HTML</button>
+      <button data-l="Swift">Swift</button>
+    </div>
+  </div>
+  <div class="feed" id="feed"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  <div class="card hidden" id="setPane" style="margin-top:10px">
+    <h3>GitHub 访问设置</h3>
+    <div class="grid g2">
+      <label class="field"><span>Personal Access Token（可选，提高 API 限额）</span><input class="input" id="ghToken" type="password" placeholder="ghp_... 只存本机"></label>
+      <label class="field"><span>缓存项目数</span><input class="input" id="cacheN" type="number" min="10" max="100" value="40"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="btnSaveGh">保存设置</button>
+      <button class="btn" id="btnRefreshCache">清空信息流缓存</button>
+      <span class="small muted" id="ghStat">—</span>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">数据来自 GitHub 公开 REST API；未登录时每小时 60 次请求，建议填写只读 Token。收藏与关注保存在本机并纳入软件整包备份。</p>
+  </div>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const K={cache:'slx_gittok_cache',fav:'slx_gittok_fav',follow:'slx_gittok_follow',cfg:'slx_gittok_cfg'};
+const LC={JavaScript:'#f1e05a',TypeScript:'#3178c6',Python:'#3572A5',Kotlin:'#A97BFF',Java:'#b07219',Go:'#00ADD8',Rust:'#dea584','C++':'#f34b7d',HTML:'#e34c26',Swift:'#F05138',CSS:'#563d7c',C:'#555555',Shell:'#89e051',Vue:'#41b883',Dart:'#00B4AB'};
+const state={tab:'feed',lang:'',items:[],loading:false,query:''};
+function cfg(){ return SLX.store.get(K.cfg,{token:'',cacheN:40})||{}; }
+function headers(){ const h={'Accept':'application/vnd.github+json'}; const c=cfg(); if(c.token) h.Authorization='Bearer '+c.token; return h; }
+async function gh(path,customHeaders){ const h=headers(); if(customHeaders) Object.assign(h,customHeaders); const r=await SLX.http('GET',/^https?:/.test(path)?path:'https://api.github.com'+path,h,'',25000); if(!r.ok){ let msg=''; try{ msg=(r.json&&r.json.message)||''; }catch(e){} throw new Error(msg||('HTTP '+r.status)); } return r.json; }
+function favIds(){ return SLX.store.get(K.fav,[]); } function followIds(){ return SLX.store.get(K.follow,{}); }
+function mapRepo(r){ return {id:r.id,full_name:r.full_name,name:r.name,owner:r.owner&&r.owner.login||'',avatar:r.owner&&r.owner.avatar_url||'',desc:r.description||'',url:r.html_url,homepage:r.homepage||'',stars:r.stargazers_count||0,forks:r.forks_count||0,issues:r.open_issues_count||0,lang:r.language||'',topics:r.topics||[],updated:r.pushed_at||r.updated_at||'',created:r.created_at||'',license:r.license&&r.license.spdx_id||'',defaultBranch:r.default_branch||'HEAD',archived:!!r.archived}; }
+function fmtNum(n){ n=Number(n)||0; return n>=1000?(n/1000).toFixed(n>=10000?0:1)+'k':String(n); }
+async function fetchReadme(repo){ const key='readme:'+repo.full_name; const cache=SLX.store.get(K.cache,{}); if(cache[key]) return cache[key]; try{ const r=await SLX.http('GET','https://raw.githubusercontent.com/'+repo.full_name+'/'+(repo.defaultBranch||'HEAD')+'/README.md',{},'',15000); if(r.ok&&r.text){ const sum=r.text.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/<[^>]+>/g,'').replace(/[#>*`|-]{1,}/g,' ').replace(/\s+/g,' ').trim().slice(0,360); return sum; } }catch(e){} return ''; }
+function cardHtml(r,i){ const fav=favIds().includes(r.id), fl=followIds()[r.owner]; const lc=LC[r.lang]||'#8b82b0'; return '<article class="repo" data-idx="'+i+'"><div class="av"><img loading="lazy" src="'+SLX.esc(r.avatar)+'" alt=""></div><div class="body"><div class="on"><span>'+SLX.esc(r.owner)+'</span><span>·</span><span>'+SLX.timeAgo(new Date(r.updated).getTime())+'更新</span>'+(r.archived?'<span class="pill warn">已归档</span>':'')+'</div><div class="nm"><a href="'+SLX.esc(r.url)+'" data-open="'+i+'">'+SLX.esc(r.full_name)+'</a></div><div class="desc">'+SLX.esc(r.desc||'暂无项目简介')+'</div>'+(r.readme?'<div class="readme">'+SLX.esc(r.readme)+'</div>':'')+(r.topics&&r.topics.length?'<div class="topics">'+r.topics.slice(0,5).map(t=>'<span class="pill">#'+SLX.esc(t)+'</span>').join('')+'</div>':'')+'<div class="meta"><span><i class="langdot" style="background:'+lc+'"></i>'+SLX.esc(r.lang||'未知语言')+'</span><span>★ '+fmtNum(r.stars)+'</span><span>⑂ '+fmtNum(r.forks)+'</span>'+(r.license?'<span>'+SLX.esc(r.license)+'</span>':'')+'</div></div><div class="acts"><button data-fav="'+r.id+'" class="'+(fav?'on':'')+'" title="收藏">'+(fav?'★':'☆')+'</button><button data-follow="'+SLX.esc(r.owner)+'" class="'+(fl?'on':'')+'" title="关注作者">'+((fl?'✓':'+'))+'</button></div></article>'; }
+function render(){ const feed=$('#feed'); $('#setPane').classList.toggle('hidden',state.tab!=='set'); $('#feedbar').classList.toggle('hidden',state.tab==='set'); if(state.tab==='set'){ const c=cfg(); $('#ghToken').value=c.token||''; $('#cacheN').value=c.cacheN||40; $('#ghStat').textContent='缓存项目：'+Object.keys(SLX.store.get(K.cache,{})).length+' 条'; return; }
+  if(state.tab==='fav'){ const favs=SLX.store.get(K.cache,{}).items_fav||[]; const all=SLX.store.get(K.cache,{}).byId||{}; const ids=favIds(); const list=ids.map(id=>all[id]).filter(Boolean); state.items=list; if(!list.length){ feed.innerHTML='<div class="empty">还没有收藏项目，在信息流里点 ☆ 即可离线收藏</div>'; return; } feed.innerHTML=list.map((r,i)=>cardHtml(r,i)).join(''); bindCards(); return; }
+  if(state.tab==='follow'){ const f=followIds(); const all=SLX.store.get(K.cache,{}).byId||{}; const list=Object.values(all).filter(r=>f[r.owner]&&!f[r.owner].hidden); const authors=new Set(Object.keys(f).filter(o=>!f[o].hidden)); if(!authors.size){ feed.innerHTML='<div class="empty">还没有关注作者，点项目右侧 + 即可关注</div>'; return; } const html=Array.from(authors).map(o=>{ const repos=Object.values(all).filter(r=>r.owner===o); return '<div class="card"><div class="row between"><b>@'+SLX.esc(o)+'</b><button class="btn sm" data-unfollow="'+SLX.esc(o)+'">取消关注</button></div><div class="small muted">已缓存 '+repos.length+' 个项目</div></div>'; }).join(''); feed.innerHTML=html; $$('#feed [data-unfollow]').forEach(b=>b.onclick=()=>{ const f=followIds(); delete f[b.dataset.unfollow]; SLX.store.set(K.follow,f); render(); }); return; }
+  if(state.loading){ feed.innerHTML='<div class="skel"></div><div class="skel"></div><div class="skel"></div>'; return; }
+  if(!state.items.length){ feed.innerHTML='<div class="empty">没有匹配的项目。检查网络/Token 或换关键词。</div>'; return; }
+  feed.innerHTML=state.items.map((r,i)=>cardHtml(r,i)).join(''); bindCards();
+}
+function bindCards(){
+  $$('#feed [data-open]').forEach(a=>a.onclick=e=>{ e.preventDefault(); const r=state.items[Number(a.dataset.open)]; if(r) openDetail(r); });
+  $$('#feed [data-fav]').forEach(b=>b.onclick=()=>{ const id=Number(b.dataset.fav); const ids=favIds(); const i=ids.indexOf(id); if(i>=0){ ids.splice(i,1); SLX.toast('已取消收藏'); } else { ids.push(id); SLX.toast('已收藏，可离线查看'); } SLX.store.set(K.fav,ids); const cache=SLX.store.get(K.cache,{}); cache.byId=cache.byId||{}; state.items.forEach(r=>cache.byId[r.id]=r); SLX.store.set(K.cache,cache); render(); });
+  $$('#feed [data-follow]').forEach(b=>b.onclick=()=>{ const o=b.dataset.follow; const f=followIds(); if(f[o]){ delete f[o]; SLX.toast('已取消关注 @'+o); } else { f[o]={at:Date.now()}; SLX.toast('已关注 @'+o); } SLX.store.set(K.follow,f); render(); });
+  // 为当前条目异步补全 README 摘要
+  state.items.forEach(async (r,i)=>{ if(r.readme) return; const sum=await fetchReadme(r); if(sum){ r.readme=sum; const cache=SLX.store.get(K.cache,{}); cache.byId=cache.byId||{}; cache.byId[r.id]=r; SLX.store.set(K.cache,cache); const el=document.querySelector('#feed .repo[data-idx="'+i+'"] .body'); if(el&&!el.querySelector('.readme')){ const d=el.querySelector('.desc'); const div=document.createElement('div'); div.className='readme'; div.textContent=sum; d.insertAdjacentElement('afterend',div); } } });
+}
+async function openDetail(r){
+  let full=r; try{ const detail=mapRepo(await gh('/repos/'+r.full_name)); full=Object.assign({},r,detail,{readme:r.readme}); }catch(e){}
+  SLX.sheet(full.full_name,'<div class="row" style="margin-bottom:8px"><img src="'+SLX.esc(full.avatar)+'" style="width:44px;height:44px;border-radius:12px" alt=""><div><div class="muted small">@'+SLX.esc(full.owner)+' · '+SLX.esc(full.lang||'未知语言')+' · '+(full.license||'无许可证信息')+'</div><div class="muted small">★ '+fmtNum(full.stars)+' · ⑂ '+fmtNum(full.forks)+' · Issues '+fmtNum(full.issues)+'</div></div></div><div class="small" style="margin-bottom:8px">'+SLX.esc(full.desc||'暂无简介')+'</div>'+(full.topics&&full.topics.length?'<div class="row" style="margin-bottom:8px;gap:5px">'+full.topics.map(t=>'<span class="pill">#'+SLX.esc(t)+'</span>').join('')+'</div>':'')+'<div class="readme-full" id="readmeFull">'+(full.readme?SLX.esc(full.readme):'正在加载 README…')+'</div><div class="row" style="margin-top:10px"><button class="btn pri" id="openGh">打开 GitHub</button>'+(full.homepage?'<button class="btn" id="openHome">项目主页</button>':'')+'<button class="btn" id="copyClone">复制 clone 地址</button></div>', async(body,close)=>{ body.querySelector('#openGh').onclick=()=>SLX.openExternal(full.url); const oh=body.querySelector('#openHome'); if(oh) oh.onclick=()=>SLX.openExternal(full.homepage); body.querySelector('#copyClone').onclick=()=>SLX.copy('https://github.com/'+full.full_name+'.git'); if(!full.readme||full.readme.length<10){ try{ const rr=await SLX.http('GET','https://api.github.com/repos/'+full.full_name+'/readme',Object.assign(headers(),{'Accept':'application/vnd.github.raw'}),'',15000); if(rr.ok&&rr.text) body.querySelector('#readmeFull').textContent=rr.text.slice(0,12000); else body.querySelector('#readmeFull').textContent='未能读取 README（可能仓库无 README 或 API 限额）'; }catch(e){ body.querySelector('#readmeFull').textContent='README 加载失败：'+e.message; } } });
+}
+async function loadFeed(force){ const cache=SLX.store.get(K.cache,{}); if(!force && cache.feed && cache.feed.length && !state.query && !state.lang){ state.items=cache.feed; render(); return; }
+  state.loading=true; render(); try{
+    let items;
+    if(state.query){ const q=encodeURIComponent(state.query+(state.lang?' language:'+state.lang:'')+' stars:>5'); const j=await gh('/search/repositories?q='+q+'&sort=stars&order=desc&per_page=30'); items=(j.items||[]).map(mapRepo); }
+    else { const d=new Date(Date.now()-1000*60*60*24*60).toISOString().slice(0,10); const q=encodeURIComponent('stars:>120 pushed:>'+d+(state.lang?' language:'+state.lang:'')); const j=await gh('/search/repositories?q='+q+'&sort=stars&order=desc&per_page=30'); items=(j.items||[]).map(mapRepo); }
+    state.items=items; const c=SLX.store.get(K.cache,{}); c.byId=c.byId||{}; items.forEach(r=>c.byId[r.id]=r); c.feed=items; const keys=Object.keys(c.byId); const maxN=Number(cfg().cacheN)||40; if(keys.length>maxN*2){ keys.slice(0,maxN).forEach(k=>{}); } SLX.store.set(K.cache,c);
+  }catch(e){ state.items=cache.feed||[]; SLX.toast('获取失败：'+e.message,3500); }
+  state.loading=false; render();
+}
+let searchTimer=null; function doSearchNow(){ state.query=$('#q').value.trim(); state.tab=state.query?'search':'feed'; $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===state.tab)); loadFeed(true); }
+$('#btnGo').onclick=doSearchNow; $('#q').addEventListener('keydown',e=>{ if(e.key==='Enter') doSearchNow(); }); $('#btnReload').onclick=()=>{ state.query=$('#q').value.trim(); loadFeed(true); };
+$('#langs').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; $$('#langs button').forEach(x=>x.classList.toggle('on',x===b)); state.lang=b.dataset.l; loadFeed(true); };
+$('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(!b) return; state.tab=b.dataset.t; $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x===b)); render(); };
+$('#btnSaveGh').onclick=()=>{ SLX.store.set(K.cfg,{token:$('#ghToken').value.trim(),cacheN:Number($('#cacheN').value)||40}); SLX.toast('设置已保存'); };
+$('#btnRefreshCache').onclick=()=>{ const c=SLX.store.get(K.cache,{}); delete c.feed; delete c.byId; SLX.store.set(K.cache,c); SLX.toast('信息流缓存已清空，收藏保留'); render(); };
+loadFeed(false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>本地大模型调优 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:80px}
+  .split2{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
+  @media(max-width:820px){.split2{grid-template-columns:1fr}}
+  .kv{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:5px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:0}
+  .meter{height:12px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:5px}
+  .meter i{display:block;height:100%;background:linear-gradient(90deg,#63e2ab,#ffca73,#ff8494);width:0}
+  .warnbox{padding:10px 12px;border:1px solid rgba(255,202,115,.45);border-radius:12px;background:rgba(255,202,115,.08);font-size:12.5px;color:#ffe0ae}
+  .okbox{padding:10px 12px;border:1px solid rgba(99,226,171,.35);border-radius:12px;background:rgba(99,226,171,.07);font-size:12.5px;color:#baf5dc}
+  .gauge{display:flex;align-items:baseline;gap:6px}.gauge b{font-size:28px;line-height:1}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>本地大模型调优</h1><span class="tag">AI 资源管家 · 高级设置</span></div>
+<div class="wrap">
+  <div class="hero">
+    <h2>量化 · 上下文 · 线程 · GPU/NPU · KV 缓存 · 分片 · 内存与速度</h2>
+    <p>补齐 AI 资源管家的推理调优面板：所有参数直接写入酒馆现有设置并实时生效；模型下载、本地持久化、切换、聊天、备份沿用现有 AI 资源管家/酒馆，不重复造一套。参数全部纳入整包备份。</p>
+    <div class="row" style="margin-top:8px">
+      <a class="btn pri" href="../../llamachat/">打开 AI 资源管家（酒馆）</a>
+      <button class="btn" id="btnReload">重新读取当前设置</button>
+      <button class="btn" id="btnSave">保存并应用到酒馆</button>
+    </div>
+  </div>
+  <div class="split2">
+    <div>
+      <div class="card">
+        <h3>模型与量化</h3>
+        <div class="grid g2">
+          <label class="field"><span>量化等级提示（用于挑选 GGUF）</span><select id="fQuant"><option value="auto">自动（按设备内存推荐）</option><option value="Q8_0">Q8_0 · 质量最高</option><option value="Q6_K">Q6_K · 高质量</option><option value="Q5_K_M">Q5_K_M · 均衡</option><option value="Q4_K_M">Q4_K_M · 推荐</option><option value="Q3_K_M">Q3_K_M · 省内存</option><option value="Q2_K">Q2_K · 极限省内存</option></select></label>
+          <label class="field"><span>模型分片数（大模型切分）</span><select id="fShard"><option value="1">1 片 · 不切分</option><option value="2">2 片</option><option value="3">3 片</option><option value="4">4 片</option><option value="6">6 片</option><option value="8">8 片</option></select></label>
+          <label class="field"><span>上下文长度 n_ctx</span><select id="fCtx"><option>512</option><option>1024</option><option>2048</option><option>4096</option><option>8192</option><option>16384</option></select></label>
+          <label class="field"><span>推理线程数 n_threads</span><select id="fThreads"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></label>
+          <label class="field"><span>GPU 层数 n_gpu_layers</span><select id="fGpu"><option value="auto">自动（有 WebGPU 就加速）</option><option value="0">0 · 纯 CPU 最稳</option><option value="8">8</option><option value="16">16</option><option value="24">24</option><option value="32">32</option></select></label>
+          <label class="field"><span>NPU / 硬件加速（实验）</span><select id="fNpu"><option value="auto">自动（跟随系统 WebGPU/NNAPI）</option><option value="off">关闭</option><option value="on">优先启用</option></select></label>
+          <label class="field"><span>批量处理大小 n_batch</span><select id="fBatch"><option>64</option><option>128</option><option>256</option><option>512</option></select></label>
+          <label class="field"><span>Flash Attention</span><select id="fFlash"><option value="false">关闭（兼容优先）</option><option value="true">开启（省内存）</option></select></label>
+          <label class="field"><span>KV 缓存类型 K</span><select id="fCacheK"><option>f16</option><option>q8_0</option><option>q4_0</option><option>q5_0</option><option>q5_1</option><option>q4_1</option><option>f32</option></select></label>
+          <label class="field"><span>KV 缓存类型 V</span><select id="fCacheV"><option>f16</option><option>q8_0</option><option>q4_0</option><option>q5_0</option><option>q5_1</option><option>q4_1</option><option>f32</option></select></label>
+        </div>
+      </div>
+      <div class="card">
+        <h3>内存与上下文占用</h3>
+        <div class="grid g2">
+          <label class="field"><span>内存上限（MB，超出时降低上下文/批量）</span><input class="input" id="fMem" type="number" min="256" max="16384" step="128"></label>
+          <label class="field"><span>生成上限 max_tokens（0=默认）</span><input class="input" id="fMaxTok" type="number" min="0" max="8192" step="64"></label>
+        </div>
+        <div class="sep"></div>
+        <div class="row between"><span class="small muted">上下文 + KV 缓存 + 工作区估算</span><b id="memTxt">—</b></div>
+        <div class="meter"><i id="memBar"></i></div>
+        <div class="small muted" id="memHint" style="margin-top:6px">—</div>
+        <div class="sep"></div>
+        <div class="row"><button class="btn pri" id="btnAutoTune">一键按本机推荐</button><span class="small muted">根据 CPU 核心数、设备内存、WebGPU 可用性自动选择稳妥参数</span></div>
+      </div>
+      <div class="card">
+        <h3>速度测试</h3>
+        <div class="row">
+          <select id="benchLoops" class="input" style="width:auto;min-height:34px"><option value="1">标准测试</option><option value="2">深度测试</option></select>
+          <button class="btn pri" id="btnBench">运行速度测试</button>
+          <span class="small muted" id="benchState">尚未测试</span>
+        </div>
+        <div class="result code small" id="benchOut" style="margin-top:8px">将测试 WASM 多线程、WebGPU、JS 计算吞吐与内存环境，估算本机相对推理速度；实际 token/s 以酒馆加载模型后为准。</div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h3>当前状态</h3>
+        <div class="kv"><span>设备逻辑核心</span><b id="devCores">—</b></div>
+        <div class="kv"><span>设备内存（估算）</span><b id="devMem">—</b></div>
+        <div class="kv"><span>WebGPU</span><b id="devGpu">—</b></div>
+        <div class="kv"><span>WASM 多线程</span><b id="devThreads">—</b></div>
+        <div class="kv"><span>已下载模型</span><b id="modelCount">—</b></div>
+        <div class="kv"><span>持久化缓存目录</span><b>OPFS · 不随更新清理</b></div>
+      </div>
+      <div class="card" id="modelCard">
+        <h3>模型清单 <span class="pill">沿用 AI 资源管家</span></h3>
+        <div class="list" id="modelList"><div class="empty">暂无本地模型记录</div></div>
+        <p class="small muted" style="margin:8px 0 0">35B 级大模型在手机上仅高性能设备可尝试（建议 Q4 量化 + 8GB 以上可用内存），普通手机推荐 1B–7B。模型文件下载后本地持久保存，退出/刷新不丢失。</p>
+      </div>
+      <div class="card">
+        <h3>双链同步与备份</h3>
+        <p class="small muted" style="margin:0 0 8px">设置写入 <span class="mono">llama_chat_settings_v1</span>；酒馆的数据（模型、聊天、收藏、操作记录）已纳入软件整包备份与覆盖升级保留。</p>
+        <div class="row"><button class="btn sm" id="btnExportCfg">导出调优配置</button><button class="btn sm" id="btnImportCfg">导入调优配置</button></div>
+      </div>
+      <div class="card">
+        <h3>模型分级提示</h3>
+        <div id="tierHint" class="warnbox">先读取设备信息…</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const LLAMA_KEY='llama_chat_settings_v1';
+let device={cores:navigator.hardwareConcurrency||4,mem:Number(navigator.deviceMemory)||0,gpu:false,threads:false};
+function loadLlama(){ return SLX.store.get(LLAMA_KEY,{})||{}; }
+function saveLlama(s){ try{ localStorage.setItem(LLAMA_KEY,JSON.stringify(s)); return true; }catch(e){ return false; } }
+function clampThreads(n){ const allowed=[1,2,3,4,6,8]; n=Math.max(1,Math.min(8,Number(n)||4)); return allowed.reduce((a,b)=>Math.abs(b-n)<Math.abs(a-n)?b:a,4); }
+async function readDevice(){
+  try{ if(navigator.gpu){ const ad=await navigator.gpu.requestAdapter(); device.gpu=!!ad; } }catch(e){ device.gpu=false; }
+  try{ device.threads=typeof SharedArrayBuffer!=='undefined'&&(self.crossOriginIsolated===true||location.protocol!=='https:'); }catch(e){ device.threads=false; }
+  device.mem=Number(navigator.deviceMemory)||0;
+  $('#devCores').textContent=device.cores+' 核'; $('#devMem').textContent=device.mem?device.mem+' GB（浏览器上报）':'按 '+(device.cores>=8?'8GB+':'4–6GB')+' 估算'; $('#devGpu').textContent=device.gpu?'可用 ✓':'不可用'; $('#devThreads').textContent=device.threads?'可用 ✓':'受限';
+  const est=estimateMemoryGB();
+  $('#tierHint').className=est>=6?'okbox':'warnbox'; $('#tierHint').innerHTML=est>=6?'本机估算 '+est+'GB 可用内存：可跑 1B–9B（Q4/Q5），高性能设备可尝试 14B–35B Q4 并开启 KV q8/q4 + Flash Attention。':'本机估算 '+est+'GB 内存：推荐 0.5B–4B（Q4_K_M），不建议直接跑 35B 级大模型；如需更大模型可使用现有 API 模式或桌面端。';
+}
+function estimateMemoryGB(){ if(device.mem) return device.mem; return Math.min(12,Math.max(3,Math.round(device.cores*0.8))); }
+function fillForm(){
+  const s=loadLlama();
+  $('#fQuant').value=s.quantization||'auto'; $('#fShard').value=String(s.modelShard||1); $('#fCtx').value=String(s.contextSize||1024); $('#fThreads').value=String(clampThreads(s.threads||4));
+  $('#fGpu').value=String(s.gpuLayers==='auto'?'auto':(s.gpuLayers||'auto')); $('#fNpu').value=s.npu||'auto'; $('#fBatch').value=String(s.nBatch||256); $('#fFlash').value=String(s.flashAttn||'false');
+  $('#fCacheK').value=s.cacheK||'f16'; $('#fCacheV').value=s.cacheV||'f16'; $('#fMem').value=Number(s.memoryLimitMB)|| (estimateMemoryGB()>=8?3072:1536); $('#fMaxTok').value=Number(s.maxTokens)||0;
+  updateMem();
+}
+function collect(){ const s=loadLlama(); Object.assign(s,{
+  quantization:$('#fQuant').value, modelShard:Number($('#fShard').value), contextSize:Number($('#fCtx').value), threads:clampThreads($('#fThreads').value), gpuLayers:$('#fGpu').value, npu:$('#fNpu').value,
+  nBatch:Number($('#fBatch').value), flashAttn:$('#fFlash').value, cacheK:$('#fCacheK').value, cacheV:$('#fCacheV').value, memoryLimitMB:Number($('#fMem').value)||1536, maxTokens:Number($('#fMaxTok').value)||0
+}); return s; }
+function updateMem(){ const ctx=Number($('#fCtx').value)||1024, shard=Number($('#fShard').value)||1, q=$('#fQuant').value, ck=$('#fCacheK').value, cv=$('#fCacheV').value; const qf={auto:.5,Q8_0:.52,Q6_K:.49,Q5_K_M:.44,Q4_K_M:.4,Q3_K_M:.36,Q2_K:.31}[q]||.4; const kf={f16:1,q8_0:.5,q4_0:.28,q5_0:.33,q5_1:.36,q4_1:.3,f32:2}[ck]||1; const vf={f16:1,q8_0:.5,q4_0:.28,q5_0:.33,q5_1:.36,q4_1:.3,f32:2}[cv]||1;
+  // 粗略估算：0.9GB 模型权重（4B Q4）+ KV 每千上下文约 0.09GB（按 32 层 GQA 估）+ 工作区
+  const kvGB=ctx/1024*0.09*((kf+vf)/2); const base=0.9*qf/0.4/shard + 0.25; const total=base+kvGB; const lim=Number($('#fMem').value)||1536; const mb=total*1024; const pct=Math.min(100,Math.round(mb/lim*100));
+  $('#memTxt').textContent=(mb<1024?(Math.round(mb)+' MB'):(total.toFixed(1)+' GB'))+' / '+lim+' MB'; $('#memBar').style.width=pct+'%';
+  $('#memHint').textContent=pct>100?'估算超出内存上限：建议降低上下文、换更小量化、增加分片或把上限调高（实际以设备可用内存为准）。':pct>75?'接近内存上限：建议关闭其他应用，或将 KV 缓存设为 q8_0/q4_0、批量降到 128。':'内存估算在安全范围内，可保持当前设置加载模型。';
+}
+$$('#fQuant,#fShard,#fCtx,#fThreads,#fGpu,#fNpu,#fBatch,#fFlash,#fCacheK,#fCacheV,#fMem,#fMaxTok').forEach(el=>el.addEventListener('input',updateMem));
+$('#btnAutoTune').onclick=()=>{ const cores=device.cores, mem=estimateMemoryGB(); let ctx=1024, quant='Q4_K_M', threads=clampThreads(cores<=4?cores:cores<=6?4:6), gpu=device.gpu?'auto':'0', batch=mem>=6?256:128, cache=mem>=6?'f16':'q8_0', shard=mem<6?2:1, memLim=Math.round(Math.min(8192,Math.max(1024,(mem-1.5)*1024/256|0)*256));
+  if(mem>=8){ ctx=2048; quant='Q4_K_M'; batch=256; cache='q8_0'; memLim=4096; } else if(mem>=6){ ctx=1024; quant='Q4_K_M'; batch=256; cache='q8_0'; memLim=2048; } else { ctx=1024; quant='Q4_K_M'; batch=128; cache='q8_0'; memLim=1536; }
+  $('#fQuant').value=quant; $('#fShard').value=String(shard); $('#fCtx').value=String(ctx); $('#fThreads').value=String(threads); $('#fGpu').value=gpu; $('#fNpu').value='auto'; $('#fBatch').value=String(batch); $('#fFlash').value=mem>=6?'true':'false'; $('#fCacheK').value=cache; $('#fCacheV').value=cache; $('#fMem').value=memLim; updateMem(); SLX.toast('已按本机推荐参数，记得点「保存并应用到酒馆」');
+};
+$('#btnSave').onclick=()=>{ const s=collect(); if(saveLlama(s)){ SLX.store.set('slx_llm_tuned',{at:Date.now(),device}); SLX.toast('已保存并同步到酒馆设置'); const lc=document.querySelector('.llama_chat'); } };
+$('#btnReload').onclick=()=>{ fillForm(); SLX.toast('已重新读取酒馆设置'); };
+$('#btnExportCfg').onclick=()=>SLX.downloadText('silong-llm-tuning.json',JSON.stringify(collect(),null,2));
+$('#btnImportCfg').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const o=JSON.parse(await SLX.readText(f)); const s=Object.assign(loadLlama(),o); saveLlama(s); fillForm(); SLX.toast('配置已导入'); }catch(e){ SLX.toast('导入失败：'+e.message); } };
+
+/* ---------- 模型清单 ---------- */
+function renderModels(){
+  let list=[]; try{ list=[...(SLX.store.get('llama_chat_downloaded_models_v1',[])||[])]; }catch(e){} let up=[]; try{ up=SLX.store.get('llama_chat_uploaded_models_v1',[])||[]; }catch(e){}
+  // 兼容对象形式
+  const norm=x=>{ if(Array.isArray(x)) return x; if(x&&typeof x==='object') return Object.values(x); return []; };
+  list=norm(list); up=norm(up); const all=[...list.map(x=>({name:x.name||x.fileName||x.file||'模型',size:x.size||x.fileSize||0,type:'已下载',url:x.url||''})),...up.map(x=>({name:x.name||'已上传模型',size:x.size||0,type:'本地上传'}))];
+  $('#modelCount').textContent=all.length+' 个'; const box=$('#modelList'); if(!all.length){ box.innerHTML='<div class="empty">暂无本地模型记录，去 AI 资源管家里下载或导入 GGUF 模型</div>'; return; }
+  box.innerHTML=all.slice(0,12).map(m=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(m.name)+'</div><div class="sub">'+SLX.esc(m.type)+(m.size?' · '+SLX.fmtSize(m.size):'')+'</div></div></div>').join('');
+  const big=all.find(m=>m.size>15*1024*1024*1024); if(big) $('#tierHint').innerHTML+='<br>提示：检测到 '+SLX.esc(big.name)+'（'+SLX.fmtSize(big.size)+'），属于大模型，请确认设备内存与存储空间充足。';
+}
+
+/* ---------- 速度测试 ---------- */
+$('#btnBench').onclick=async()=>{
+  const loops=Number($('#benchLoops').value)||1; const btn=$('#btnBench'); btn.disabled=true; $('#benchState').textContent='测试中…'; await new Promise(r=>setTimeout(r,30));
+  const N=180*loops; const a=new Float32Array(N*N), b=new Float32Array(N*N), c=new Float32Array(N*N); for(let i=0;i<N*N;i++){ a[i]=Math.random(); b[i]=Math.random(); }
+  // 用较小块算力测试避免手机卡死：矩阵分块 64x64 乘
+  const M=64, t0=performance.now(); let acc=0; for(let r=0;r<N;r++){ for(let k=0;k<M;k++){ const v=a[r*M+k]; for(let j=0;j<M;j++) acc+=v*b[k*M+j]; } } c[0]=acc; const ms=performance.now()-t0;
+  const gflops=(N*M*M*2)/(ms/1000)/1e9; const score=Math.round(gflops*100)/100;
+  const estTok=Math.max(0.3, (gflops*(device.gpu?2.2:1.0)* (Number($('#fThreads').value)/4) * 18) / (Number($('#fCtx').value)/1024) ); // 粗略相对估算
+  const out={at:Date.now(),ms:Math.round(ms),gflops:score,estTok:Math.round(estTok*10)/10,cores:device.cores,mem:device.mem,gpu:device.gpu,threads:device.threads};
+  SLX.store.set('slx_llm_bench',out); $('#benchState').textContent='完成'; $('#benchOut').textContent='算力测试：'+out.ms+' ms · '+out.gflops+' GFLOP/s\n设备：'+device.cores+' 核 · 内存 '+(device.mem?device.mem+'GB':'未知')+' · WebGPU '+(device.gpu?'可用':'不可用')+' · WASM 多线程 '+(device.threads?'可用':'受限')+'\n粗略估算：当前参数下约 '+out.estTok+' token/s（仅相对参考，实际速度以酒馆加载模型后为准）\n建议：'+(device.gpu?'优先 "GPU 自动"，上下文 1024–2048，线程 4–6。':'使用 CPU 线程 '+clampThreads(device.cores)+'，上下文 1024，批量 128–256，KV 用 q8_0。');
+  btn.disabled=false;
+};
+(async()=>{ await readDevice(); fillForm(); renderModels(); $('#benchLoops').value='1'; })();
+})();
+</script>
+</body>
+</html>

@@ -80,6 +80,19 @@ window.addEventListener('load', function () {
 // 全局变量
 let currentVideoTitle = '';
 let currentEpisodeIndex = 0;
+function slxBuildItem() {
+    try {
+        const p = new URLSearchParams(window.location.search);
+        return {
+            id: p.get('id') || String(currentVideoUrl || currentVideoTitle || ''),
+            title: String(currentVideoTitle || '').split(' · ')[0] || '未命名',
+            source: p.get('sourceName') || p.get('source') || '',
+            api: p.get('api') || '',
+            epName: p.get('ep') || '',
+            episodes: (typeof currentEpisodes !== 'undefined' && currentEpisodes) ? currentEpisodes.slice(0, 3).map(function (e) { return { name: e.name || '', url: typeof e === 'string' ? e : (e.url || '') }; }) : []
+        };
+    } catch (e) { return null; }
+}
 let art = null; // 用于 ArtPlayer 实例
 let currentHls = null; // 跟踪当前HLS实例
 let currentEpisodes = [];
@@ -676,6 +689,13 @@ function initPlayer(videoUrl) {
                         showPositionRestoreHint(progress.position);
                     }
                 }
+                if (!progressStr && window.SLXMedia && art.duration > 0) {
+                    const sp = window.SLXMedia.getProgress(slxBuildItem());
+                    if (sp && sp.position > 10 && sp.position < art.duration - 2 && (sp.epIndex === undefined || sp.epIndex === currentEpisodeIndex)) {
+                        art.currentTime = sp.position;
+                        showPositionRestoreHint(sp.position);
+                    }
+                }
             } catch (e) {
             }
         }
@@ -1116,6 +1136,9 @@ function saveToHistory() {
         duration: videoDuration,
         episodes: currentEpisodes && currentEpisodes.length > 0 ? [...currentEpisodes] : []
     };
+    if (window.SLXMedia) {
+        try { window.SLXMedia.addHistory(slxBuildItem()); } catch (e) {}
+    }
     
     try {
         const history = JSON.parse(localStorage.getItem('viewingHistory') || '[]');
@@ -1240,6 +1263,12 @@ function saveCurrentProgress() {
     };
     try {
         localStorage.setItem(progressKey, JSON.stringify(progressData));
+        if (window.SLXMedia) {
+            try {
+                const epObj = currentEpisodes && currentEpisodes[currentEpisodeIndex];
+                window.SLXMedia.setProgress(slxBuildItem(), currentEpisodeIndex, (epObj && epObj.name) || ('第' + (currentEpisodeIndex + 1) + '集'), currentTime, duration);
+            } catch (e) {}
+        }
         // --- 新增：同步更新 viewingHistory 中的进度 ---
         try {
             const historyRaw = localStorage.getItem('viewingHistory');

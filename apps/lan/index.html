@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>文件互传 Nekodrop · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:80px}
+  .dropzone{border:1.5px dashed var(--line2);border-radius:16px;padding:24px 14px;text-align:center;background:radial-gradient(ellipse at 50% 0%,rgba(167,139,250,.14),rgba(16,10,38,.4));cursor:pointer}
+  .dropzone b{font-size:15px}.dropzone p{margin:5px 0 0;font-size:12px;color:var(--txt3)}
+  .peer{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid var(--line);border-radius:12px;background:rgba(16,10,38,.55);cursor:pointer}
+  .peer .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(99,226,171,.14);flex:none}
+  .file-in{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:rgba(16,10,38,.5);font-size:12.5px}
+  .file-in .fi{font-size:18px}
+  .file-in .fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .progress{height:6px;margin-top:5px}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>文件互传 Nekodrop</h1><span class="tag">局域网 · 发送接收一体</span></div>
+<div class="wrap">
+  <div class="hero">
+    <h2>跨设备文件互传 · 设备发现 · 局域网接收站 · WebDAV</h2>
+    <p>两台设备都装巳泷资源库即可互相发现、发送和接收文件；接收文件保存到本机 Download/SilongShare。安卓不支持原生 AirDrop，这里用通用局域网直传 + WebDAV 云中转实现同等体验，所有传输记录纳入整包备份。</p>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="send">发送文件</button>
+      <button class="tab" data-t="recv">接收站与已收文件</button>
+      <button class="tab" data-t="hist">传输记录</button>
+      <button class="tab" data-t="webdav">WebDAV 中转</button>
+    </div>
+  </div>
+
+  <section data-pane="send">
+    <div class="card">
+      <h3>本机接收站 <span class="pill" id="hubBadge">检测中…</span></h3>
+      <div class="grid g2">
+        <div><div class="small muted">本机 IP</div><b class="mono" id="myIp">—</b></div>
+        <div><div class="small muted">端口</div><b class="mono" id="myPort">—</b></div>
+        <div><div class="small muted">接收配对码</div><b class="mono" style="font-size:17px;color:var(--ac2)" id="myCode">—</b></div>
+        <div><div class="small muted">状态</div><b id="hubStat">—</b></div>
+      </div>
+      <div class="row" style="margin-top:9px"><button class="btn pri" id="btnStartHub">启动 / 刷新接收站</button><button class="btn" id="btnCopyHub">复制接收信息</button><button class="btn" id="btnOpenFiles">文件管理</button></div>
+      <p class="small muted" style="margin:8px 0 0">对方在「发送文件」里扫描或输入上面的 IP:端口 和配对码即可发文件给你。只允许同一局域网连接，接收端会校验配对码，上传文件保存在 Download/SilongShare。</p>
+    </div>
+    <div class="card">
+      <h3>选择接收设备</h3>
+      <div class="row"><button class="btn pri" id="btnScan">扫描附近设备</button><input class="input" id="manualAddr" placeholder="手动 IP:端口" style="flex:1;min-width:140px"><input class="input" id="manualCode" placeholder="配对码" style="width:90px"><button class="btn" id="btnManualAdd">添加设备</button></div>
+      <div class="list" id="peerList" style="margin-top:9px"><div class="empty">点「扫描附近设备」发现同一 Wi-Fi 下已开启接收站的巳泷设备</div></div>
+    </div>
+    <div class="card">
+      <h3>发送文件 <span class="pill" id="targetTag">未选择设备</span></h3>
+      <div class="dropzone" id="dropzone"><b>点击选择文件发送</b><p id="dropHint">支持任意文件大小；APP 内走原生直传，浏览器预览走 HTTP 上传</p></div>
+      <input type="file" id="fileInp" class="hidden" multiple>
+      <div class="list" id="sendQueue" style="margin-top:9px"></div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="btnSendFiles" disabled>发送已选文件</button><button class="btn" id="btnClearQueue">清空待发</button></div>
+    </div>
+  </section>
+
+  <section data-pane="recv" class="hidden">
+    <div class="card">
+      <h3>已接收文件 <span class="pill" id="recvCount">0</span></h3>
+      <div class="row"><button class="btn pri sm" id="btnRefreshRecv">刷新列表</button><span class="small muted">目录：Download/SilongShare</span></div>
+      <div class="list" id="recvList" style="margin-top:8px"><div class="empty">连接接收站后显示已接收文件</div></div>
+    </div>
+    <div class="card">
+      <h3>直接打开接收页面</h3>
+      <p class="small muted" style="margin:0 0 8px">同一 Wi-Fi 下的其他设备（不需要装 APP）也可以用浏览器打开下面的地址，直接在网页上传文件到这台手机：</p>
+      <div class="code" id="recvUrl">—</div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="btnCopyRecvUrl">复制地址</button></div>
+    </div>
+  </section>
+
+  <section data-pane="hist" class="hidden">
+    <div class="card">
+      <div class="row between"><h3 style="margin:0">传输记录</h3><button class="btn sm dan" id="btnClearHist">清空记录</button></div>
+      <div class="list" id="histList" style="margin-top:8px"><div class="empty">暂无传输记录</div></div>
+    </div>
+  </section>
+
+  <section data-pane="webdav" class="hidden">
+    <div class="card">
+      <h3>WebDAV 云中转</h3>
+      <p class="small muted" style="margin:0 0 8px">两台设备不在同一局域网时，可以用 WebDAV 中转：先把文件上传到你的 WebDAV，另一台设备再从「网盘聚合」里下载。也可以在网盘聚合中统一管理 WebDAV / Alist。</p>
+      <div class="row"><button class="btn pri" id="btnOpenCloud">打开网盘聚合</button><button class="btn" id="btnUploadDav">上传文件到 WebDAV</button></div>
+      <div class="grid g2" style="margin-top:9px">
+        <label class="field"><span>WebDAV 地址</span><input class="input" id="davUrl" placeholder="https://dav.example.com/remote.php/dav/files/me/Share"></label>
+        <label class="field"><span>用户名</span><input class="input" id="davUser" placeholder="可选"></label>
+        <label class="field"><span>密码 / 应用密码</span><input class="input" id="davPass" type="password" placeholder="可选"></label>
+        <label class="field"><span>文件名</span><input class="input" id="davName" placeholder="自动使用所选文件名"></label>
+      </div>
+      <div class="progress hidden" id="davProgWrap"><i id="davProg"></i></div>
+      <div class="log small hidden" id="davLog" style="margin-top:8px"></div>
+    </div>
+  </section>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const K={hist:'slx_lan_history'};
+let peers=[], target=null, queue=[], hubInfo=null;
+function switchTab(t){ $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t)); $$('[data-pane]').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==t)); }
+$('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(b) switchTab(b.dataset.t); };
+function hist(){ return SLX.store.get(K.hist,[]); }
+function addHist(h){ const l=hist(); l.unshift(Object.assign({at:Date.now()},h)); SLX.store.set(K.hist,l.slice(0,100)); renderHist(); }
+function renderHist(){ const l=hist(); const box=$('#histList'); box.innerHTML=l.length?l.map(h=>'<div class="item"><div class="main"><div class="title">'+(h.dir==='in'?'↓ 接收':'↑ 发送')+' · '+SLX.esc(h.name)+'</div><div class="sub">'+SLX.esc(h.peer||'')+' · '+(h.size?SLX.fmtSize(h.size):'')+' · '+(h.status==='ok'?'成功':'失败：'+(h.error||''))+' · '+SLX.timeAgo(h.at)+'</div></div></div>').join(''):'<div class="empty">暂无传输记录</div>'; }
+$('#btnClearHist').onclick=()=>{ SLX.store.set(K.hist,[]); renderHist(); };
+
+/* ---------- 接收站 ---------- */
+function refreshHub(showToast){ if(!SLX.lan.available()){ $('#hubBadge').textContent='仅 APP 可用'; $('#hubBadge').className='pill warn'; $('#myIp').textContent='浏览器预览'; $('#myPort').textContent='—'; $('#myCode').textContent='—'; $('#hubStat').textContent='需在 APP 内开启接收站'; renderRecv([]); return; }
+  let info=SLX.lan.info(); if(!info||!info.running){ const s=SLX.lan.start(); info=SLX.lan.info(); }
+  if(!info||!info.running){ $('#hubBadge').textContent='启动失败'; $('#hubBadge').className='pill err'; $('#hubStat').textContent='错误：'+(info&&info.error||'未知'); if(showToast) SLX.toast('接收站启动失败'); return; }
+  hubInfo=info; $('#hubBadge').textContent='运行中'; $('#hubBadge').className='pill ok'; $('#myIp').textContent=info.ip||'—'; $('#myPort').textContent=info.port||'—'; $('#myCode').textContent=info.code||'—'; $('#hubStat').textContent='可接收文件 · 配对码校验已开'; $('#recvUrl').textContent='http://'+(info.ip||'本机IP')+':'+(info.port||48990)+'/'; if(showToast) SLX.toast('接收站已就绪'); loadRecv(); if(!document.querySelector('#recvList .file-in')) renderRecv([]);
+}
+$('#btnStartHub').onclick=()=>refreshHub(true);
+$('#btnCopyHub').onclick=()=>SLX.copy(($('#myIp').textContent||'')+':'+($('#myPort').textContent||'')+' 配对码 '+($('#myCode').textContent||''));
+$('#btnCopyRecvUrl').onclick=()=>SLX.copy($('#recvUrl').textContent);
+$('#btnOpenFiles').onclick=()=>location.href='../cloud/index.html#lan';
+$('#btnOpenCloud').onclick=()=>location.href='../cloud/index.html';
+
+/* ---------- 设备发现 ---------- */
+function renderPeers(){ const box=$('#peerList'); if(!peers.length){ box.innerHTML='<div class="empty">没有发现设备，确认对方已开启接收站并在同一 Wi-Fi，或手动输入 IP:端口 与配对码。</div>'; return; } box.innerHTML=peers.map((p,i)=>'<div class="peer" data-i="'+i+'"><span class="dot"></span><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">'+SLX.esc(p.name||'巳泷设备')+'</div><div class="small muted">'+SLX.esc(p.ip)+':'+SLX.esc(p.port)+' · '+SLX.esc(p.model||'Android')+'</div></div><span class="pill '+(target&&target.ip===p.ip&&target.port===p.port?'ok':'')+'">'+(target&&target.ip===p.ip&&target.port===p.port?'已选':'选择')+'</span></div>').join(''); $$('#peerList .peer').forEach(el=>el.onclick=()=>{ selectTarget(peers[Number(el.dataset.i)]); }); }
+function selectTarget(p){ target=p; $('#targetTag').textContent=(p.name||p.ip)+' · '+p.ip+':'+p.port; renderPeers(); $('#btnSendFiles').disabled=!queue.length; }
+$('#btnScan').onclick=()=>{ if(!SLX.lan.available()){ SLX.toast('请在 APP 内扫描'); return; } $('#peerList').innerHTML='<div class="empty">正在扫描局域网…</div>'; setTimeout(()=>{ const r=SLX.lan.discover(); peers=(r&&r.peers)||[]; renderPeers(); },60); };
+$('#btnManualAdd').onclick=()=>{ const a=$('#manualAddr').value.trim(); const m=a.match(/^([^:\s]+)(?::(\d+))?$/); if(!m){ SLX.toast('格式：IP:端口'); return; } const p={name:m[1],ip:m[1],port:Number(m[2]||48990),code:$('#manualCode').value.trim()}; peers.unshift(p); selectTarget(p); SLX.toast('已添加目标设备'); };
+
+/* ---------- 发送 ---------- */
+$('#dropzone').onclick=()=>$('#fileInp').click();
+$('#dropzone').addEventListener('dragover',e=>e.preventDefault()); $('#dropzone').addEventListener('drop',e=>{ e.preventDefault(); addFiles(Array.from(e.dataTransfer.files||[])); });
+$('#fileInp').onchange=e=>{ addFiles(Array.from(e.target.files||[])); e.target.value=''; };
+function addFiles(fs){ fs.forEach(f=>queue.push({id:SLX.uid('f'),file:f,name:f.name,size:f.size})); renderQueue(); }
+function renderQueue(){ const box=$('#sendQueue'); box.innerHTML=queue.length?queue.map((q,i)=>'<div class="file-in"><span class="fi">📎</span><span class="fn">'+SLX.esc(q.name)+'</span><span class="muted small">'+SLX.fmtSize(q.size)+'</span><button class="btn sm dan" data-qdel="'+q.id+'">移除</button></div>').join(''):''; $('#btnSendFiles').disabled=!queue.length||!target; $$('#sendQueue [data-qdel]').forEach(b=>b.onclick=()=>{ queue=queue.filter(q=>q.id!==b.dataset.qdel); renderQueue(); }); }
+$('#btnClearQueue').onclick=()=>{ queue=[]; renderQueue(); };
+$('#btnSendFiles').onclick=async()=>{ if(!target){ SLX.toast('先选择接收设备'); return; } if(!queue.length){ SLX.toast('先选择文件'); return; } const items=queue.slice(); queue=[]; renderQueue(); for(let i=0;i<items.length;i++){ await sendOne(items[i],target, i, items.length); } };
+async function sendOne(item,t,idx,total){ const barId=SLX.uid('bar'); const box=$('#sendQueue'); box.innerHTML+='<div class="file-in"><span class="fi">⏳</span><span class="fn">'+SLX.esc(item.name)+'</span><span class="muted small">发送中…</span><div class="progress" style="width:100%"><i id="'+barId+'" style="width:0%"></i></div></div>';
+  const base='http://'+t.ip+':'+t.port; const url=base+'/files/upload?name='+encodeURIComponent(item.name)+'&code='+encodeURIComponent(t.code||'');
+  try{
+    const buf=await item.file.arrayBuffer(); const bar=$('#'+barId); if(bar) bar.style.width='30%';
+    let ok=false, err='';
+    // APP 内优先源生上传（绕过 HTTPS 页面访问局域网 HTTP 的混合内容限制）
+    const nat=SLX.native();
+    if(nat&&typeof nat.uploadBase64==='function'){
+      const b64=await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(',')[1]||''); fr.onerror=rej; fr.readAsDataURL(item.file); });
+      if(bar) bar.style.width='60%'; const raw=nat.uploadBase64(url,item.name,b64,t.code||''); const r=SLX.safeJson(raw,{ok:false,error:String(raw)}); ok=!!r.ok; err=r.error||raw||''; if(bar) bar.style.width='100%';
+    } else {
+      const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Silong-Code':t.code||''},body:buf}); ok=r.ok; if(!ok) err='HTTP '+r.status;
+    }
+    addHist({dir:'out',name:item.name,size:item.size,peer:(t.name||t.ip)+' · '+t.ip+':'+t.port,status:ok?'ok':'err',error:err});
+    if(!ok) throw new Error(err||'发送失败');
+    SLX.toast('已发送：'+item.name);
+  }catch(e){ SLX.toast('发送失败：'+e.message); addHist({dir:'out',name:item.name,size:item.size,peer:(t.name||t.ip),status:'err',error:e.message}); }
+  setTimeout(()=>{ const b=$('#'+barId); if(b&&b.parentElement){ const row=b.closest('.file-in'); if(row) row.remove(); } },1200);
+  if(idx+1<total){}
+}
+
+/* ---------- 接收列表 ---------- */
+async function loadRecv(){ if(!hubInfo||!hubInfo.running) return; try{ const r=await SLX.http('GET','http://127.0.0.1:'+hubInfo.port+'/files/list?path=/SilongShare&code='+encodeURIComponent(hubInfo.code||''),{},'',10000); if(r.ok&&r.json&&Array.isArray(r.json.files)){ renderRecv(r.json.files); } else renderRecv([]); }catch(e){ renderRecv([]); } }
+function renderRecv(files){ const box=$('#recvList'); $('#recvCount').textContent=(files||[]).length; if(!files||!files.length){ box.innerHTML='<div class="empty">还没有收到文件；对方上传后会出现在这里（保存在 Download/SilongShare）。</div>'; return; } box.innerHTML=files.map(f=>'<div class="file-in"><span class="fi">📄</span><span class="fn">'+SLX.esc(f.name)+'</span><span class="muted small">'+SLX.fmtSize(f.size||0)+'</span><button class="btn sm pri" data-getf="'+SLX.esc(f.name)+'">保存</button></div>').join(''); $$('#recvList [data-getf]').forEach(b=>b.onclick=()=>{ if(!hubInfo) return; const u='http://127.0.0.1:'+hubInfo.port+'/files/get?path='+encodeURIComponent('/SilongShare/'+b.dataset.getf)+'&code='+encodeURIComponent(hubInfo.code||''); if(SLX.native()&&typeof SLX.native().downloadUrl==='function'){ const r=SLX.safeJson(SLX.native().downloadUrl(u,b.dataset.getf,'{}'),{ok:false}); SLX.toast(r.ok?'已保存到下载目录':'保存失败:'+(r.error||'')); } else SLX.openExternal(u); }); }
+$('#btnRefreshRecv').onclick=loadRecv;
+
+/* ---------- WebDAV 中转 ---------- */
+$('#btnUploadDav').onclick=async()=>{ const f=await SLX.pickFile('*/*'); if(!f) return; const url=$('#davUrl').value.trim().replace(/\/+$/,''); if(!url){ SLX.toast('请填写 WebDAV 地址'); return; } const name=$('#davName').value.trim()||f.name; const user=$('#davUser').value.trim(),pass=$('#davPass').value; const headers={'Content-Type':'application/octet-stream'}; if(user||pass) headers.Authorization='Basic '+btoa(unescape(encodeURIComponent(user+':'+pass))); const log=$('#davLog'); log.classList.remove('hidden'); log.textContent='上传中…'; const wrap=$('#davProgWrap'); wrap.classList.remove('hidden'); $('#davProg').style.width='35%';
+  try{ const buf=await f.arrayBuffer(); if(SLX.native()&&typeof SLX.native().httpPutBase64==='function'){ const b64=await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(',')[1]||''); fr.onerror=rej; fr.readAsDataURL(f); }); const raw=SLX.native().httpPutBase64(url+'/'+encodeURIComponent(name),JSON.stringify(headers),b64); const j=SLX.safeJson(raw,{ok:false}); if(!j.ok) throw new Error(j.error||('HTTP '+j.status)); } else { const r=await fetch(url+'/'+encodeURIComponent(name),{method:'PUT',headers,body:buf}); if(!r.ok) throw new Error('HTTP '+r.status); }
+    $('#davProg').style.width='100%'; log.textContent='上传成功：'+name; addHist({dir:'out',name,size:f.size,peer:'WebDAV · '+url,status:'ok'}); SLX.toast('WebDAV 上传成功'); }
+  catch(e){ log.textContent='上传失败：'+e.message; addHist({dir:'out',name,size:f.size,peer:'WebDAV',status:'err',error:e.message}); }
+  setTimeout(()=>wrap.classList.add('hidden'),1200);
+};
+refreshHub(false); renderPeers(); renderQueue(); renderHist();
+})();
+</script>
+</body>
+</html>

@@ -890,7 +890,9 @@
     var list = (opts.list && opts.list.length ? opts.list : [item]);
     var listIndex = typeof opts.listIndex === "number" && opts.listIndex >= 0 ? opts.listIndex : Math.max(0, list.indexOf(item));
     var P = {
-      item: item, list: list, listIndex: listIndex, eps: item.episodes.slice(), idx: 0,
+      item: item, list: list, listIndex: listIndex, eps: item.episodes.slice(),
+      idx: Math.max(0, Math.min((typeof opts.resumeEp === "number" ? opts.resumeEp : 0), Math.max(0, item.episodes.length - 1))),
+      resumePos: Number(opts.resumePos || 0), resumed: false,
       hls: null, vertical: !!opts.vertical, speedIdx: 0, speeds: [1, 1.25, 1.5, 2], closed: false,
       variants: (item.variants || []).slice(), preferredVariant: -1, activeVariant: -1,
       overlay: null, video: null, endedEl: null, hintEl: null, spinner: null, big: null,
@@ -1176,7 +1178,23 @@
       video.addEventListener("playing", function () { spin(false); setHint(""); paintPlay(); });
       video.addEventListener("waiting", function () { spin(true); });
       video.addEventListener("canplay", function () { spin(false); });
-      video.addEventListener("timeupdate", paintTime);
+      video.addEventListener("timeupdate", function () {
+        paintTime();
+        if (!window.SLXMedia || !isFinite(video.duration) || video.duration <= 0) return;
+        clearTimeout(P._progT);
+        P._progT = setTimeout(function () {
+          try {
+            window.SLXMedia.setProgress(item, P.idx, (P.eps[P.idx] && P.eps[P.idx].name) || ("第" + (P.idx + 1) + "集"), video.currentTime || 0, video.duration || 0);
+          } catch (e) {}
+        }, 700);
+      });
+      video.addEventListener("loadedmetadata", function () {
+        if (P.resumed || !(P.resumePos > 3)) return;
+        if (isFinite(video.duration) && video.duration > 0 && P.resumePos < video.duration - 2) {
+          try { video.currentTime = P.resumePos; setHint("已续播到 " + fmtTime(P.resumePos), false); } catch (e) {}
+        }
+        P.resumed = true;
+      });
       video.addEventListener("durationchange", paintTime);
       video.addEventListener("ended", onEnded);
       seek.addEventListener("input", function () {
@@ -1251,7 +1269,7 @@
     paintEps();
     bind();
     if (P.vertical) toggleVertical(true);
-    playEpisode(0, autoPlay);
+    playEpisode(P.idx, autoPlay);
   }
 
   /* ============================ 预览模式（红果式短剧 feed） ============================ */
@@ -1261,10 +1279,21 @@
     return { id: it.id, title: it.title, source: it.source, api: it.api, typeName: it.typeName, year: it.year, remarks: it.remarks,
       pic: it.pic, desc: it.desc, episodes: (it.episodes || []).slice(0, 2), sources: it.sources };
   }
-  function pvRead(kind) { try { var a = JSON.parse(localStorage.getItem(PV_STORE[kind]) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-  function pvWrite(kind, arr) { try { localStorage.setItem(PV_STORE[kind], JSON.stringify(arr.slice(0, kind === "hist" ? 80 : 120))); } catch (e) {} }
-  function pvHas(kind, it) { var k = pvKey(it); return pvRead(kind).some(function (x) { return pvKey(x) === k; }); }
+  /* 10.7：收藏 / 点赞 / 历史统一交给 SLXMedia，与影视乐园实时同步 */
+  function pvRead(kind) {
+    if (window.SLXMedia) return window.SLXMedia.list(kind === "hist" ? "hist" : kind === "likes" ? "likes" : "favs");
+    try { var a = JSON.parse(localStorage.getItem(PV_STORE[kind]) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function pvWrite(kind, arr) {
+    if (window.SLXMedia) { window.SLXMedia.set(kind, arr); return; }
+    try { localStorage.setItem(PV_STORE[kind], JSON.stringify(arr.slice(0, kind === "hist" ? 80 : 120))); } catch (e) {}
+  }
+  function pvHas(kind, it) {
+    if (window.SLXMedia) return window.SLXMedia.has(kind, it);
+    var k = pvKey(it); return pvRead(kind).some(function (x) { return pvKey(x) === k; });
+  }
   function pvToggle(kind, it) {
+    if (window.SLXMedia) return window.SLXMedia.toggle(kind, it);
     var k = pvKey(it), arr = pvRead(kind), idx = -1;
     arr.forEach(function (x, i) { if (pvKey(x) === k) idx = i; });
     if (idx >= 0) { arr.splice(idx, 1); pvWrite(kind, arr); return false; }
@@ -1272,6 +1301,7 @@
   }
   function pvHistory(it) {
     if (!it || !it.title) return;
+    if (window.SLXMedia) { window.SLXMedia.addHistory(it); return; }
     var k = pvKey(it), arr = pvRead("hist").filter(function (x) { return pvKey(x) !== k; });
     arr.unshift(pvSlim(it)); pvWrite("hist", arr);
   }
@@ -1545,6 +1575,197 @@
     window.__slPreview = { close: close };
   }
 
+  /* ============================ 10.7 短剧专区（MyDouyin 融合） ============================ */
+  function ensureDramaCss() {
+    if (document.getElementById("slx-drama-css")) return;
+    var st = document.createElement("style"); st.id = "slx-drama-css";
+    st.textContent = [
+      ".slmv-drama-hot{display:flex;flex-wrap:wrap;gap:7px;margin:4px 0 10px}",
+      ".slmv-drama-lib{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 10px}",
+      ".slmv-drama-stat{display:flex;gap:7px;flex-wrap:wrap}",
+      ".slmv-drama-stat button{border:1px solid rgba(177,108,255,.25);background:rgba(177,108,255,.08);color:#efe7ff;border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer}",
+      ".slmv-drama-stat button b{color:#c9a7ff;margin-left:4px}",
+      ".slmv-drama-last{border:1px solid rgba(177,108,255,.18);background:rgba(255,255,255,.03);border-radius:12px;padding:7px 11px;color:#e9e2fb;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".slmv-drama-last small{color:#9f93bc;margin-left:7px}",
+      ".slmv-drama .sk{height:170px;border-radius:16px;background:linear-gradient(100deg,rgba(255,255,255,.04),rgba(177,108,255,.12),rgba(255,255,255,.04));background-size:200% 100%;animation:slxsh 1.2s linear infinite}",
+      "@keyframes slxsh{from{background-position:200% 0}to{background-position:-200% 0}}",
+      ".sldlib{position:fixed;inset:0;z-index:99990;display:flex;align-items:flex-end;justify-content:center;background:rgba(4,2,10,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:16px}",
+      ".sldlib__box{width:min(640px,100%);max-height:86vh;display:flex;flex-direction:column;border:1px solid rgba(177,108,255,.28);border-radius:24px;background:linear-gradient(180deg,rgba(28,16,56,.98),rgba(10,6,22,.99));box-shadow:0 30px 80px -30px #000;overflow:hidden}",
+      ".sldlib__head{display:flex;align-items:center;justify-content:space-between;padding:15px 17px 8px;color:#f4eeff;font-size:15px}",
+      ".sldlib__close{width:32px;height:32px;border-radius:10px;border:1px solid rgba(177,108,255,.25);background:rgba(255,255,255,.04);color:#e9e2fb;cursor:pointer}",
+      ".sldlib__tabs{display:flex;gap:7px;padding:6px 17px 10px;overflow-x:auto}",
+      ".sldlib__tab{flex:none;border:1px solid rgba(177,108,255,.2);background:rgba(255,255,255,.03);color:#cfc2ea;border-radius:999px;padding:6px 12px;font-size:12px;cursor:pointer}",
+      ".sldlib__tab.is-on{background:linear-gradient(135deg,#6d28d9,#a78bfa);color:#fff;border-color:transparent}",
+      ".sldlib__list{overflow:auto;padding:0 13px 15px;display:flex;flex-direction:column;gap:7px}",
+      ".sldlib__item{display:flex;align-items:center;gap:10px;width:100%;border:1px solid rgba(255,255,255,.06);background:rgba(255,255,255,.035);border-radius:14px;padding:8px;color:#efe9fb;text-align:left;cursor:pointer}",
+      ".sldlib__item img,.sldlib__ph{width:48px;height:62px;border-radius:9px;object-fit:cover;flex:none;background:rgba(177,108,255,.14);display:flex;align-items:center;justify-content:center;color:#c9a7ff}",
+      ".sldlib__item div{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}",
+      ".sldlib__item b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".sldlib__item small{font-size:11px;color:#a99cc6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".sldlib__item i{font-style:normal;color:#a78bfa;font-size:19px;padding-right:3px}",
+      ".sldlib__empty{padding:30px 10px;text-align:center;color:#9f93bc;font-size:13px}"
+    ].join("\n");
+    document.head.appendChild(st);
+  }
+  function openFromLib(it, prog) {
+    if (!it) return;
+    if (it.episodes && it.episodes.length) {
+      openPlayer(it, { list: [it], listIndex: 0, autoplay: true, resumeEp: prog ? prog.epIndex : 0, resumePos: prog ? prog.position : 0 });
+      return;
+    }
+    if (!it.api) { toast("缺少片源地址，请重新搜索这部短剧"); return; }
+    toast("正在恢复片源…");
+    var src = { api: it.api, name: it.source || "历史片源" };
+    fetchVideoSource(src, it.title, null, 9000).then(function (items) {
+      var hit = null;
+      (items || []).forEach(function (x) { if (String(x.id) === String(it.id)) hit = hit || x; });
+      if (!hit) hit = (items || []).filter(function (x) { return normText(x.title) === normText(it.title); })[0] || (items || [])[0];
+      if (!hit) { toast("片源里找不到这部短剧了，换个关键词再搜"); return; }
+      hit.api = it.api; hit.source = it.source || src.name;
+      openPlayer(hit, { list: [hit], listIndex: 0, autoplay: true, resumeEp: prog ? prog.epIndex : 0, resumePos: prog ? prog.position : 0 });
+    }).catch(function () { toast("恢复片源失败，请稍后再试"); });
+  }
+  function openDramaLibrary(activeKind) {
+    if (!window.SLXMedia) { toast("共享影库暂不可用"); return; }
+    ensureDramaCss();
+    var prev = document.querySelector(".sldlib"); if (prev) prev.remove();
+    var kind = activeKind || "favs";
+    var overlay = H("div", { class: "sldlib", role: "dialog", "aria-modal": "true", "aria-label": "我的短剧" });
+    var box = H("div", { class: "sldlib__box" });
+    var tabs = H("div", { class: "sldlib__tabs" });
+    var list = H("div", { class: "sldlib__list" });
+    function kindData(k) { return k === "progress" ? window.SLXMedia.progressList() : window.SLXMedia.list(k); }
+    function paint() {
+      clear(tabs); clear(list);
+      [["favs", "收藏"], ["hist", "历史"], ["progress", "继续观看"]].forEach(function (k) {
+        tabs.appendChild(H("button", { type: "button", class: "sldlib__tab" + (kind === k[0] ? " is-on" : ""), onclick: function () { kind = k[0]; paint(); } }, k[1] + " " + kindData(k[0]).length));
+      });
+      var arr = kindData(kind);
+      if (!arr.length) { list.appendChild(H("div", { class: "sldlib__empty" }, "还没有记录，去搜一部短剧吧")); return; }
+      arr.slice(0, 80).forEach(function (it) {
+        var isProg = kind === "progress";
+        var sub = [it.source, it.typeName, isProg ? (it.epName || ("第 " + ((it.epIndex || 0) + 1) + " 集")) : ((it.episodes && it.episodes.length) ? it.episodes.length + " 集" : "")].filter(Boolean).join(" · ");
+        list.appendChild(H("button", { type: "button", class: "sldlib__item", onclick: function () { overlay.remove(); openFromLib(it, isProg ? it : null); } },
+          it.pic ? H("img", { src: it.pic, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : H("span", { class: "sldlib__ph" }, "▶"),
+          H("div", null, H("b", null, it.title || it.name || "未命名"), H("small", null, sub || "点击继续观看")),
+          H("i", null, "›")));
+      });
+    }
+    box.appendChild(H("div", { class: "sldlib__head" }, H("b", null, "我的短剧 · 与影视乐园同步"), H("button", { type: "button", class: "sldlib__close", onclick: function () { overlay.remove(); } }, "✕")));
+    box.appendChild(tabs); box.appendChild(list);
+    overlay.appendChild(box);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+    paint();
+  }
+  function createDramaView(q) {
+    ensureDramaCss();
+    var st = { q: String(q || "").trim(), token: 0, ctrl: null, list: [], done: 0, total: 0 };
+    var sec = H("section", { class: "slmv-sec slmv-drama", "data-slmv": "drama" });
+    var status = H("p", { class: "slmv-status" }, "输入短剧名或热词，一键聚合全网短剧接口…");
+    var lib = H("div", { class: "slmv-drama-lib" });
+    var grid = H("div", { class: "slmv-grid" });
+    var previewBtn = H("button", { type: "button", class: "btn btn--sm" }, ico("phoneplay", "ico--sm"), "预览刷剧");
+    previewBtn.addEventListener("click", function () { if (st.list.length) openPreview(st.list, 0); else toast("还没有搜到可预览的短剧"); });
+    var openBtn = H("button", { type: "button", class: "btn btn--sm btn--primary", onclick: function () { location.href = "apps/video/index.html"; } }, "打开影视乐园");
+    var head = H("div", { class: "slmv-head" }, H("div", { class: "slmv-title" }, ico("film"), H("span", null, "短剧专区 · 抖音热剧聚合")), H("div", { class: "slmv-actions" }, previewBtn, openBtn));
+    var hot = H("div", { class: "slmv-cats slmv-drama-hot" });
+    function paintLib() {
+      clear(lib);
+      if (!window.SLXMedia) return;
+      var favs = window.SLXMedia.list("favs").length;
+      var hist = window.SLXMedia.list("hist").length;
+      var progs = window.SLXMedia.progressList().length;
+      var row = H("div", { class: "slmv-drama-stat" });
+      [["收藏短剧", favs, "favs"], ["观看历史", hist, "hist"], ["继续观看", progs, "progress"]].forEach(function (x) {
+        row.appendChild(H("button", { type: "button", onclick: function () { openDramaLibrary(x[2]); } }, x[0], H("b", null, String(x[1]))));
+      });
+      lib.appendChild(row);
+      var recent = window.SLXMedia.progressList()[0] || window.SLXMedia.list("hist")[0] || window.SLXMedia.list("favs")[0];
+      if (recent) {
+        var pr = window.SLXMedia.progressList()[0];
+        lib.appendChild(H("button", { type: "button", class: "slmv-drama-last", onclick: function () { openFromLib(recent, pr && pr.key === window.SLXMedia.keyOf(recent) ? pr : null); } },
+          "最近：" + (recent.title || "未命名"), H("small", null, recent.source || "点击继续")));
+      }
+    }
+    function paintHot() {
+      clear(hot);
+      var ws = (window.SLXMedia && window.SLXMedia.SHORT_WORDS) || ["短剧", "霸总", "甜宠", "重生", "逆袭", "复仇", "穿越", "战神", "闪婚"];
+      ws.forEach(function (w) {
+        hot.appendChild(H("button", { type: "button", class: "chip" + (w === st.q ? " is-active" : ""), onclick: function () { st.q = w; run(); } }, w));
+      });
+    }
+    function finish() {
+      if (!st.list) return;
+      clear(grid);
+      if (!st.list.length) {
+        status.textContent = "已完成 · 暂未命中短剧，换个热词试试";
+        grid.appendChild(H("div", { class: "slmv-empty" }, "没有搜到相关短剧，可直接去「影视乐园」切换短剧/其它分类浏览。"));
+        return;
+      }
+      st.list.slice(0, 60).forEach(function (it) { grid.appendChild(videoCard(it, st.list)); });
+    }
+    function run() {
+      st.q = String(st.q || "").trim() || "短剧";
+      paintHot();
+      if (st.ctrl) { try { st.ctrl.abort(); } catch (e) {} }
+      st.ctrl = new AbortController();
+      var token = ++st.token;
+      st.list = []; st.done = 0; st.total = 0;
+      clear(grid);
+      for (var k = 0; k < 6; k++) grid.appendChild(H("div", { class: "sk" }));
+      var srcs = sourcesByCat("综合影视").filter(function (x) { return x.type === "maccms" && /^https?:\/\//i.test(x.api); }).slice(0, 24);
+      st.total = srcs.length;
+      if (!srcs.length) { clear(grid); grid.appendChild(H("div", { class: "slmv-empty" }, "还没有启用的短剧/影视接口")); status.textContent = "0 个接口"; return; }
+      status.textContent = "正在聚合 " + srcs.length + " 个短剧/影视接口…";
+      var idx = 0, active = 0, groups = new Map();
+      function add(items, src) {
+        (items || []).forEach(function (it) {
+          it.api = src.api; it.source = src.name; it.sources = [src.name];
+          var k = normText(it.title);
+          var g = groups.get(k);
+          if (!g) { g = { title: it.title, pic: it.pic, items: [], sources: [], hit: 0 }; groups.set(k, g); }
+          g.items.push(it);
+          if (g.sources.indexOf(src.name) < 0) g.sources.push(src.name);
+          if ((window.SLXMedia && window.SLXMedia.isShort(it)) || /短剧|微短剧|爽剧/.test(it.typeName || "")) g.hit = 1;
+        });
+      }
+      function collect() {
+        if (token !== st.token) return;
+        var arr = [];
+        groups.forEach(function (g) {
+          var best = g.items.slice().sort(function (a, b) { return (b.episodes ? b.episodes.length : 0) - (a.episodes ? a.episodes.length : 0); })[0];
+          if (!best) return;
+          best.sources = g.sources; best.variants = g.items.slice(0, 3); best._short = g.hit;
+          arr.push(best);
+        });
+        var hitArr = arr.filter(function (x) { return x._short; });
+        st.list = (hitArr.length ? hitArr.concat(arr.filter(function (x) { return !x._short; })) : arr);
+        finish();
+        status.textContent = "已扫描 " + st.done + "/" + st.total + " 个接口 · 命中 " + st.list.length + " 部短剧" + (hitArr.length ? "" : " · 按相关度展示");
+      }
+      function next() {
+        while (active < 7 && idx < srcs.length) {
+          (function (src) {
+            active++;
+            fetchVideoSource(src, st.q, st.ctrl.signal, 8500).then(function (items) { if (token === st.token) add(items, src); })
+              .catch(function () {}).finally(function () {
+                if (token !== st.token) return;
+                active--; st.done++;
+                status.textContent = "已扫描 " + st.done + "/" + st.total + " 个接口 · 已找到 " + groups.size + " 部";
+                if (st.done >= st.total) collect(); else next();
+              });
+          })(srcs[idx++]);
+        }
+      }
+      next();
+    }
+    sec.appendChild(head); sec.appendChild(hot); sec.appendChild(lib); sec.appendChild(status); sec.appendChild(grid);
+    paintHot(); paintLib();
+    if (window.SLXMedia && window.SLXMedia.subscribe) window.SLXMedia.subscribe(function () { if (document.contains(sec)) paintLib(); });
+    return { node: sec, run: run, abort: function () { if (st.ctrl) try { st.ctrl.abort(); } catch (e) {} }, st: st };
+  }
+
   /* ============================ 小说阅读器 ============================ */
   function extractNovelText(html) {
     var doc;
@@ -1714,13 +1935,14 @@
   function stopViewMedia() {
     if (viewState.video && viewState.video.ctrl) { try { viewState.video.ctrl.abort(); } catch (e) {} }
     if (viewState.novel && viewState.novel.ctrl) { try { viewState.novel.ctrl.abort(); } catch (e) {} }
+    if (viewState.drama && viewState.drama.abort) { try { viewState.drama.abort(); } catch (e) {} }
     if (viewState.observer) { try { viewState.observer.disconnect(); } catch (e) {} viewState.observer = null; }
     clearTimeout(viewState.timer);
     Array.prototype.forEach.call(document.querySelectorAll('#svBody [data-slmv], #svBody .slmv-wrap'), function (n) { n.remove(); });
-    viewState.video = null; viewState.novel = null; viewState.wrapper = null;
+    viewState.video = null; viewState.novel = null; viewState.drama = null; viewState.wrapper = null;
   }
   function hasViewResults() {
-    return (viewState.video && viewState.video.list && viewState.video.list.length) || (viewState.novel && viewState.novel.list && viewState.novel.list.length);
+    return (viewState.video && viewState.video.list && viewState.video.list.length) || (viewState.novel && viewState.novel.list && viewState.novel.list.length) || (viewState.drama && viewState.drama.st && viewState.drama.st.list && viewState.drama.st.list.length);
   }
   function startViewMedia(q, type) {
     stopViewMedia();
@@ -1730,6 +1952,12 @@
     if (!body) return;
     var wrap = H("div", { class: "slmv-wrap" });
     viewState.wrapper = wrap;
+    if (type === "drama") {
+      var dv = createDramaView(q);
+      viewState.drama = dv;
+      wrap.appendChild(dv.node);
+      dv.run();
+    }
     if (type === "video" || type === "all") {
       var compact = type === "all";
       var vv = createVideoView({ q: q, mode: compact ? "quick" : "full", cat: compact ? "综合影视" : (viewState.videoCat || "综合影视") });
@@ -1783,7 +2011,7 @@
       var type = st.type || "";
       var q = String(st.q || "").trim();
       if (!q) return;
-      if (type !== "video" && type !== "all" && type !== "novel") { stopViewMedia(); viewState.q = ""; viewState.type = ""; return; }
+      if (type !== "video" && type !== "all" && type !== "novel" && type !== "drama") { stopViewMedia(); viewState.q = ""; viewState.type = ""; return; }
       scheduleViewMedia(q, type);
     });
   }
@@ -1877,6 +2105,8 @@
     openPlayer: openPlayer,
     openPreview: openPreview,
     openReader: openReader,
+    openDramaLibrary: openDramaLibrary,
+    startDrama: function (q) { SL.searchView.show({ q: q || "", type: "drama" }); },
     startVideo: function (q, cat) { SL.searchView.show({ q: q, type: "video" }); },
     startNovel: function (q) { SL.searchView.show({ q: q, type: "novel" }); },
   };

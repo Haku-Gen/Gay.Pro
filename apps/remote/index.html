@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>远控与设备管理 · 巳泷资源库</title>
+<link rel="stylesheet" href="../hub/slx.css">
+<style>
+  body{padding-bottom:80px}
+  .remote-stage{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#05030f;aspect-ratio:9/16;max-height:64vh;margin:0 auto;display:flex;align-items:center;justify-content:center;touch-action:none}
+  .remote-stage img{width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+  .remote-stage .placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--txt3);font-size:13px;text-align:center;padding:16px}
+  .remote-stage .live{position:absolute;left:8px;top:8px;background:rgba(5,3,15,.75);padding:3px 9px;border-radius:99px;font-size:11px;backdrop-filter:blur(8px)}
+  .ctrlbar{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+  .ctrlbar button{min-height:34px}
+  .peer{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid var(--line);border-radius:12px;background:rgba(16,10,38,.55);cursor:pointer}
+  .peer:hover{border-color:var(--line2)}
+  .peer .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none;box-shadow:0 0 0 3px rgba(99,226,171,.14)}
+  .peer .nm{font-size:13px;font-weight:600}.peer .sub{font-size:11px;color:var(--txt3)}
+  .log{font-family:var(--mono);font-size:11.5px;background:rgba(4,2,12,.7);border:1px solid var(--line);border-radius:10px;padding:9px;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  .term{display:flex;gap:6px;margin-top:6px}
+  .term .input{flex:1;font-family:var(--mono);font-size:12px;min-height:34px}
+  .vmbox{padding:10px;border:1px solid var(--line);border-radius:12px;background:rgba(16,10,38,.55)}
+  .kv{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:0}
+  .statusline{font-size:12px;color:var(--txt3);line-height:1.6}
+  .tabs2{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}
+  .tabs2 button{flex:none;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:var(--surface);font-size:12px;color:var(--txt2)}
+  .tabs2 button.on{background:var(--grad);color:#fff;border-color:transparent}
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>远控与设备管理</h1><span class="tag">PiuLink · 互控 · 电脑助手 · 容器</span></div>
+<div class="wrap">
+  <div class="hero">
+    <h2>两台设备互控 · 电脑助手 · 虚拟机容器 · AI 编码远程</h2>
+    <p>两台装了巳泷资源库的手机可在局域网互相操控（PiuLink 完整客户端 + 被控端一体）；同时支持 Windows 电脑状态/配置/终端、已有 Docker / 设备 Agent 管理、以及通用 AI 编码 Agent 远程任务。</p>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="piu">设备互控（PiuLink）</button>
+      <button class="tab" data-t="pc">电脑助手（Windows）</button>
+      <button class="tab" data-t="vm">虚拟机 / 容器</button>
+      <button class="tab" data-t="code">AI 编码远程</button>
+    </div>
+  </div>
+
+  <!-- PiuLink -->
+  <section data-pane="piu">
+    <div class="card">
+      <h3>本机被控服务 <span class="pill" id="hubBadge">检测中…</span></h3>
+      <div class="grid g2">
+        <div><div class="statusline">本机 IP：<b id="myIp" class="mono">—</b></div><div class="statusline">服务端口：<b id="myPort" class="mono">—</b></div><div class="statusline">配对码：<b id="myCode" class="mono" style="font-size:16px;color:var(--ac2)">—</b></div></div>
+        <div><div class="statusline">无障碍控制服务：<b id="accStatus">检测中…</b></div><div class="statusline">串流：<b id="streamStat">未连接</b></div><div class="statusline">被控权限：<b id="capStat">—</b></div></div>
+      </div>
+      <div class="row" style="margin-top:9px">
+        <button class="btn pri" id="btnStartHub">启动 / 刷新被控服务</button>
+        <button class="btn" id="btnOpenAcc">开启无障碍控制权限</button>
+        <button class="btn" id="btnCopyCode">复制配对信息</button>
+      </div>
+      <p class="small muted" style="margin:8px 0 0">被控端需在系统设置里开启「巳泷设备互控」无障碍服务（用于截屏与模拟点击/滑动/返回主页，全部在局域网内直连，不上传云端）；两台设备各开一次即可互相控制。</p>
+    </div>
+    <div class="card">
+      <h3>发现与连接</h3>
+      <div class="row">
+        <button class="btn pri" id="btnScan">扫描局域网设备</button>
+        <input class="input" id="manualAddr" placeholder="手动地址 IP:端口" style="flex:1;min-width:150px">
+        <input class="input" id="manualCode" placeholder="配对码" style="width:90px">
+        <button class="btn" id="btnConnect">连接</button>
+      </div>
+      <div class="list" id="peerList" style="margin-top:9px"><div class="empty">点「扫描局域网设备」，或输入对方主页显示的 IP:端口 与配对码</div></div>
+    </div>
+    <div class="card">
+      <div class="row between" style="margin-bottom:8px"><b>远程画面</b><span class="small muted" id="remoteInfo">未连接</span></div>
+      <div class="remote-stage" id="remoteStage">
+        <div class="placeholder" id="remotePlaceholder">连接成功后在这里显示对方手机画面<br>点击画面=点击对方屏幕，拖动=滑动</div>
+        <img id="remoteImg" class="hidden" alt="远程画面">
+        <span class="live hidden" id="liveBadge"><span class="badge-live"></span>LIVE</span>
+      </div>
+      <div class="ctrlbar">
+        <button class="btn sm" id="btnBackKey">← 返回</button>
+        <button class="btn sm" id="btnHomeKey">⌂ 主页</button>
+        <button class="btn sm" id="btnRecKey">▢ 多任务</button>
+        <button class="btn sm" id="btnRotate">刷新画面</button>
+        <button class="btn sm dan" id="btnDisconnect">断开</button>
+      </div>
+      <div class="row" style="margin-top:8px;justify-content:center"><span class="small muted">画质帧率</span><select id="fpsSel" class="input" style="width:auto;min-height:32px;font-size:12px"><option value="3">省流 · 3fps</option><option value="5" selected>流畅 · 5fps</option><option value="8">高清 · 8fps</option><option value="12">极速 · 12fps</option></select></div>
+    </div>
+    <div class="card">
+      <h3>远程终端与文件</h3>
+      <div class="term"><input class="input" id="shellCmd" placeholder="发送 shell 命令到被控设备，如 ls /sdcard"><button class="btn pri sm" id="btnShellSend">执行</button></div>
+      <div class="log" id="shellLog" style="margin-top:7px">未执行命令。</div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="btnRemoteFiles">打开文件互传</button><button class="btn sm" id="btnRemoteTerminal">打开终端页面</button></div>
+    </div>
+    <div class="card">
+      <h3>连接日志</h3>
+      <div class="log" id="piuLog">等待操作…</div>
+    </div>
+  </section>
+
+  <!-- 电脑助手 -->
+  <section data-pane="pc" class="hidden">
+    <div class="card">
+      <h3>Windows 电脑助手 <span class="pill">并入远控模块</span></h3>
+      <p class="small muted" style="margin:0 0 8px">在 Windows 电脑运行巳泷桌面包内的 <span class="mono">agent-server.js</span>（默认端口 47832），手机端即可查看电脑状态、同步配置、执行终端命令与浏览文件。不移植完整 Windows 系统工具，手机端只做远程管理。</p>
+      <div class="grid g2">
+        <label class="field"><span>电脑助手地址</span><input class="input" id="pcUrl" placeholder="http://192.168.1.10:47832"></label>
+        <label class="field"><span>访问令牌（可选）</span><input class="input" id="pcToken" type="password" placeholder="启动电脑助手时显示的 token"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="btnPcStatus">刷新状态</button><button class="btn" id="btnPcSave">保存设置</button><button class="btn" id="btnPcCfg">读取/同步配置</button><a class="btn" href="../../release.html" target="_blank">下载 Windows 版</a></div>
+    </div>
+    <div class="card" id="pcStatusCard"><h3>系统状态</h3><div id="pcStatus" class="statusline">尚未连接。</div></div>
+    <div class="card"><h3>远程终端</h3><div class="term"><input class="input" id="pcCmd" placeholder="输入要在电脑上执行的命令"><button class="btn pri sm" id="btnPcRun">执行</button></div><div class="log" id="pcLog" style="margin-top:7px">等待命令…</div></div>
+    <div class="card"><h3>配置同步</h3><div class="grid g2"><label class="field"><span>配置项（示例：theme）</span><input class="input" id="pcCfgKey" placeholder="theme"></label><label class="field"><span>值（JSON 或文本）</span><input class="input" id="pcCfgVal" placeholder='"dark"'></label></div><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnPcSetCfg">写入电脑配置</button></div></div>
+  </section>
+
+  <!-- 虚拟机 / 容器 -->
+  <section data-pane="vm" class="hidden">
+    <div class="card">
+      <h3>已有 Linux / 虚拟机 / 容器服务管理 <span class="pill">不做 APP 内完整虚拟化</span></h3>
+      <p class="small muted" style="margin:0 0 8px">添加你已有的 Docker Engine（HTTP API / 自建代理）或设备 Agent：查看系统状态、容器列表与端口、启停重启、查看日志、打开终端与文件；低配设备也可只填 HTTP 状态接口。</p>
+      <div class="grid g2">
+        <label class="field"><span>类型</span><select id="vmType"><option value="docker">Docker Engine API（http://host:2375）</option><option value="agent">设备 Agent（状态/终端/文件）</option><option value="portainer">Portainer 代理（/api）</option></select></label>
+        <label class="field"><span>地址</span><input class="input" id="vmUrl" placeholder="http://192.168.1.10:2375"></label>
+        <label class="field"><span>名称</span><input class="input" id="vmName" placeholder="我的 Linux 主机"></label>
+        <label class="field"><span>认证（可选，user:pass 或 token）</span><input class="input" id="vmAuth" type="password" placeholder="留空表示无认证"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="btnVmAdd">保存并连接</button><button class="btn" id="btnVmRefresh">刷新</button></div>
+      <div class="list" id="vmList" style="margin-top:8px"></div>
+    </div>
+    <div class="card" id="vmPanel"><h3>服务状态</h3><div id="vmStatus" class="statusline">先添加一个服务。</div></div>
+    <div class="card"><h3>容器 / 实例</h3><div class="list" id="vmContainers"><div class="empty">连接后显示</div></div></div>
+    <div class="card"><h3>终端</h3><div class="term"><input class="input" id="vmCmd" placeholder="在已连接服务上执行命令（需 Agent 支持）"><button class="btn pri sm" id="btnVmRun">执行</button></div><div class="log" id="vmLog" style="margin-top:7px">等待命令…</div></div>
+  </section>
+
+  <!-- AI 编码远程 -->
+  <section data-pane="code" class="hidden">
+    <div class="card">
+      <h3>AI 编码 Agent 远程任务 <span class="pill warn">Sharkcode / Freetail 待核实 · 通用协议</span></h3>
+      <p class="small muted" style="margin:0 0 8px">Sharkcode / Freetail 目前公开仓库与许可证证据不足，未直接打包第三方代码；这里按「桌面 AI 编码 Agent / CLI」场景提供通用远程任务入口：配置你的 Agent 服务地址后，可在手机上创建任务、查看日志与结果、取消任务。</p>
+      <div class="grid g2">
+        <label class="field"><span>Agent 服务地址</span><input class="input" id="codeUrl" placeholder="http://192.168.1.10:47833"></label>
+        <label class="field"><span>令牌（可选）</span><input class="input" id="codeToken" type="password" placeholder="Bearer token"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="btnCodeSave">保存</button><button class="btn" id="btnCodeCheck">检测连接</button></div>
+      <div class="sep"></div>
+      <label class="field"><span>任务描述</span><textarea id="codePrompt" placeholder="例如：修复项目里的登录接口报错并补充测试"></textarea></label>
+      <div class="grid g2" style="margin-top:6px">
+        <label class="field"><span>仓库 / 工作目录（可选）</span><input class="input" id="codeRepo" placeholder="/workspace/my-app"></label>
+        <label class="field"><span>分支（可选）</span><input class="input" id="codeBranch" placeholder="main"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="btnCodeRun">提交远程任务</button><button class="btn" id="btnCodeRefresh">刷新任务列表</button></div>
+    </div>
+    <div class="card"><h3>任务列表</h3><div class="list" id="codeTasks"><div class="empty">暂无任务。连接 Agent 服务后提交任务，或点击刷新。</div></div></div>
+    <div class="card"><h3>任务输出</h3><div class="log" id="codeLog">—</div></div>
+  </section>
+</div>
+<script src="../hub/slx.js"></script>
+<script>
+(function(){
+'use strict';
+const $=SLX.$, $$=SLX.$$;
+const K={pc:'slx_pc_agent',vm:'slx_vm_services',code:'slx_code_agent'};
+function log(t){ const el=$('#piuLog'); el.textContent='['+new Date().toLocaleTimeString()+'] '+t+'\n'+el.textContent; }
+function switchTab(t){ $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t)); $$('[data-pane]').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==t)); if(t==='piu') refreshLocal(); }
+$('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(b) switchTab(b.dataset.t); };
+
+/* ================= PiuLink 设备互控 ================= */
+let connected=null, pollTimer=null, polling=false, lastFrameUrl=null;
+function nativeOk(){ return SLX.lan.available(); }
+function refreshLocal(){
+  if(!nativeOk()){ $('#hubBadge').textContent='仅 APP 可用'; $('#hubBadge').className='pill warn'; $('#myIp').textContent='浏览器预览'; $('#myPort').textContent='—'; $('#myCode').textContent='—'; $('#accStatus').textContent='需在 APP 内使用'; $('#capStat').textContent='需安装 APP'; return; }
+  let info=SLX.lan.info();
+  if(!info||!info.running||!info.port){ const st=SLX.lan.start(); info=SLX.lan.info(); if(!info||!info.running){ $('#hubBadge').textContent='启动失败'; $('#hubBadge').className='pill err'; log('启动被控服务失败：'+(st&&st.error||info&&info.error||'未知错误')); return; } }
+  $('#hubBadge').textContent='运行中'; $('#hubBadge').className='pill ok'; $('#myIp').textContent=info.ip||'—'; $('#myPort').textContent=info.port||'—'; $('#myCode').textContent=info.code||'—';
+  const acc=SLX.lan.hasAccessibility(); $('#accStatus').textContent=acc?'已开启 ✓':'未开启'; $('#accStatus').style.color=acc?'var(--ok)':'var(--warn)'; $('#capStat').textContent=acc?'可截屏 + 可控制':'仅文件/终端（开启无障碍后可互控）';
+}
+$('#btnStartHub').onclick=()=>{ refreshLocal(); SLX.toast('已刷新被控服务'); };
+$('#btnOpenAcc').onclick=()=>{ if(!nativeOk()){ SLX.toast('请在 APP 内使用'); return; } SLX.lan.openAccessibility(); log('已打开系统无障碍设置，请找到「巳泷设备互控」并开启'); };
+$('#btnCopyCode').onclick=()=>SLX.copy(($('#myIp').textContent||'')+':'+($('#myPort').textContent||'')+' 配对码 '+($('#myCode').textContent||''));
+function renderPeers(peers){ const box=$('#peerList'); if(!peers||!peers.length){ box.innerHTML='<div class="empty">没有发现设备；确认两台设备在同一 Wi-Fi、对方已启动被控服务，或手动输入 IP:端口 与配对码。</div>'; return; } box.innerHTML=peers.map((p,i)=>'<div class="peer" data-i="'+i+'"><span class="dot"></span><div style="flex:1;min-width:0"><div class="nm">'+SLX.esc(p.name||'巳泷设备')+'</div><div class="sub">'+SLX.esc(p.ip)+':'+SLX.esc(p.port)+' · '+(p.model||'Android')+'</div></div><span class="pill ok">连接</span></div>').join(''); $$('#peerList .peer').forEach(el=>el.onclick=()=>{ const p=peers[Number(el.dataset.i)]; connectTo(p.ip,p.port,p.code); }); }
+$('#btnScan').onclick=()=>{ if(!nativeOk()){ SLX.toast('请在 APP 内扫描局域网设备'); return; } $('#peerList').innerHTML='<div class="empty">正在扫描局域网…</div>'; setTimeout(()=>{ const r=SLX.lan.discover(); const peers=(r&&r.peers)||[]; renderPeers(peers); log('扫描完成：发现 '+peers.length+' 台设备'); },80); };
+$('#btnConnect').onclick=()=>{ const a=$('#manualAddr').value.trim(); const m=a.match(/^([^:\s]+)(?::(\d+))?$/); if(!m){ SLX.toast('格式：IP:端口'); return; } connectTo(m[1],m[2]||48990,$('#manualCode').value.trim()); };
+async function connectTo(ip,port,code){ disconnect(false); connected={ip,port:Number(port)||48990,code:code||''}; $('#remotePlaceholder').classList.add('hidden'); $('#remoteImg').classList.remove('hidden'); $('#liveBadge').classList.remove('hidden'); $('#remoteInfo').textContent=ip+':'+port+' · 连接中…'; log('连接 '+ip+':'+port+(code?'（配对码已带）':'')); lastFrameUrl=null; tickFrame(); startPoll(); }
+function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } polling=false; }
+function disconnect(showMsg){ stopPoll(); if(lastFrameUrl){ URL.revokeObjectURL(lastFrameUrl); lastFrameUrl=null; } connected=null; $('#remoteImg').classList.add('hidden'); $('#liveBadge').classList.add('hidden'); $('#remotePlaceholder').classList.remove('hidden'); $('#remoteInfo').textContent='未连接'; $('#streamStat').textContent='未连接'; if(showMsg!==false){ log('已断开连接'); SLX.toast('已断开'); } }
+$('#btnDisconnect').onclick=()=>disconnect(true);
+function remoteBase(){ if(!connected) return ''; return 'http://'+connected.ip+':'+connected.port+(_query?'?'+_query:''); }
+function qs(extra){ const p=[]; if(connected&&connected.code) p.push('code='+encodeURIComponent(connected.code)); if(extra) p.push(extra); return p.join('&'); }
+async function tickFrame(){
+  if(!connected||polling) return; polling=true; const fps=Number($('#fpsSel').value)||5; const t0=performance.now();
+  try{
+    const j=await SLX.http('GET','http://'+connected.ip+':'+connected.port+'/ping?'+qs(),{},'',2500);
+    if(!j.ok||!j.json){ throw new Error(j.error||('HTTP '+j.status)); }
+    if(j.json.needCode&&!connected.code){ throw new Error('对方需要配对码，请输入对方屏幕上的 6 位配对码'); }
+    $('#streamStat').textContent='在线 · '+(j.json.accessibility?'可互控':'仅查看（对方未开无障碍）');
+    const imgUrl='http://'+connected.ip+':'+connected.port+'/screen.jpg?'+qs('fps='+fps+'&t='+Date.now());
+    // 使用 fetch 拿二进制或直接 img（img 无法带自定义头，但 code 在 query）
+    const img=$('#remoteImg'); await new Promise((res,rej)=>{ const im=new Image(); im.crossOrigin='anonymous'; im.onload=()=>{ img.src=im.src; res(); }; im.onerror=()=>rej(new Error('画面加载失败')); im.src=imgUrl; });
+    $('#remoteInfo').textContent=connected.ip+':'+connected.port+' · '+Math.round(performance.now()-t0)+'ms · '+fps+'fps'; $('#remotePlaceholder').classList.add('hidden'); $('#liveBadge').classList.remove('hidden');
+  }catch(e){ $('#remoteInfo').textContent='连接异常：'+e.message; $('#streamStat').textContent='离线'; }
+  polling=false;
+}
+function startPoll(){ stopPoll(); const fps=Number($('#fpsSel').value)||5; pollTimer=setInterval(tickFrame,Math.max(120,Math.floor(1000/fps))); }
+$('#fpsSel').onchange=()=>{ if(connected) startPoll(); };
+$('#btnRotate').onclick=()=>{ if(connected) tickFrame(); else SLX.toast('未连接'); };
+async function sendCtl(path,body){ if(!connected){ SLX.toast('先连接设备'); return null; } const r=await SLX.http('POST','http://'+connected.ip+':'+connected.port+'/'+path+(qs()?'?'+qs():''),{'Content-Type':'application/json'},JSON.stringify(body||{}),5000); if(!r.ok) SLX.toast('控制失败：'+(r.error||r.status)); return r; }
+async function sendKey(action){ await sendCtl('key',{action}); log('发送按键：'+action); }
+$('#btnBackKey').onclick=()=>sendKey('back'); $('#btnHomeKey').onclick=()=>sendKey('home'); $('#btnRecKey').onclick=()=>sendKey('recents');
+const stage=$('#remoteStage'), img=$('#remoteImg'); let touchStart=null;
+function stagePos(e){ const r=stage.getBoundingClientRect(); const imgR=img.getBoundingClientRect(); const w=Math.max(1,imgR.width), h=Math.max(1,imgR.height); const x=Math.max(0,Math.min(1,(e.clientX-imgR.left)/w)), y=Math.max(0,Math.min(1,(e.clientY-imgR.top)/h)); return {x,y}; }
+stage.addEventListener('pointerdown',e=>{ if(!connected) return; stage.setPointerCapture(e.pointerId); touchStart={...stagePos(e),t:Date.now()}; });
+stage.addEventListener('pointerup',async e=>{ if(!connected||!touchStart) return; const p=stagePos(e); const dx=p.x-touchStart.x, dy=p.y-touchStart.y; const dt=Date.now()-touchStart.t; if(Math.abs(dx)<0.035&&Math.abs(dy)<0.035){ await sendCtl('tap',{x:p.x,y:p.y}); } else { await sendCtl('swipe',{x1:touchStart.x,y1:touchStart.y,x2:p.x,y2:p.y,duration:Math.min(800,Math.max(80,dt))}); } touchStart=null; });
+$('#btnShellSend').onclick=async()=>{ if(!connected){ SLX.toast('先连接设备'); return; } const cmd=$('#shellCmd').value.trim(); if(!cmd) return; $('#shellLog').textContent='$ '+cmd+'\n执行中…'; try{ const r=await SLX.http('POST','http://'+connected.ip+':'+connected.port+'/shell?'+qs(),{'Content-Type':'application/json'},JSON.stringify({cmd}),30000); const j=r.json||{}; $('#shellLog').textContent='$ '+cmd+'\n'+(r.ok?(j.output||j.result||r.text):('失败：'+(r.error||r.status))); }catch(e){ $('#shellLog').textContent='失败：'+e.message; } };
+$('#shellCmd').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#btnShellSend').click(); });
+$('#btnRemoteFiles').onclick=()=>location.href='../lan/index.html'; $('#btnRemoteTerminal').onclick=()=>location.href='../hub/index.html';
+
+/* ================= 电脑助手 ================= */
+function pcCfg(){ return SLX.store.get(K.pc,{url:'',token:''})||{}; }
+function pcHeaders(){ const c=pcCfg(); const h={'Content-Type':'application/json'}; if(c.token) h.Authorization='Bearer '+c.token; return h; }
+(function initPc(){ const c=pcCfg(); $('#pcUrl').value=c.url||''; $('#pcToken').value=c.token||''; })();
+$('#btnPcSave').onclick=()=>{ SLX.store.set(K.pc,{url:$('#pcUrl').value.trim().replace(/\/+$/,''),token:$('#pcToken').value.trim()}); SLX.toast('电脑助手设置已保存'); };
+$('#btnPcStatus').onclick=async()=>{ const c=pcCfg(); if(!c.url){ SLX.toast('请填写电脑助手地址并保存'); return; } $('#pcStatus').innerHTML='读取中…'; try{ const r=await SLX.http('GET',c.url+'/api/status',pcHeaders(),'',8000); if(!r.ok) throw new Error(r.error||('HTTP '+r.status)); const j=r.json||{}; $('#pcStatus').innerHTML='<div class="kv"><span>主机</span><b>'+SLX.esc(j.hostname||'电脑')+'</b></div><div class="kv"><span>系统</span><b>'+SLX.esc(j.platform||j.os||'—')+'</b></div><div class="kv"><span>CPU 使用率</span><b>'+SLX.esc(j.cpuPercent!=null?j.cpuPercent+'%':'—')+'</b></div><div class="kv"><span>内存</span><b>'+SLX.esc(j.memUsed?SLX.fmtSize(j.memUsed)+' / '+SLX.fmtSize(j.memTotal):'—')+'</b></div><div class="kv"><span>运行时间</span><b>'+SLX.esc(j.uptime?Math.floor(j.uptime/3600)+' 小时':'—')+'</b></div><div class="kv"><span>Agent 版本</span><b>'+SLX.esc(j.version||'—')+'</b></div>'; }catch(e){ $('#pcStatus').textContent='连接失败：'+e.message+'（确认电脑端 agent-server.js 已启动、手机与电脑同一局域网、防火墙放行 47832）'; } };
+$('#btnPcRun').onclick=async()=>{ const c=pcCfg(); if(!c.url) return; const cmd=$('#pcCmd').value.trim(); if(!cmd) return; $('#pcLog').textContent='> '+cmd+'\n执行中…'; const r=await SLX.http('POST',c.url+'/api/terminal',pcHeaders(),JSON.stringify({cmd}),60000); const j=r.json||{}; $('#pcLog').textContent='> '+cmd+'\n'+(r.ok?(j.output||j.result||r.text):('失败：'+(r.error||r.status))); };
+$('#btnPcCfg').onclick=async()=>{ const c=pcCfg(); if(!c.url) return; const r=await SLX.http('GET',c.url+'/api/config',pcHeaders(),'',10000); $('#pcCfgKey').value='theme'; const j=r.json||{}; $('#pcCfgVal').value=JSON.stringify(j.theme||j.config||j); SLX.toast(r.ok?'已读取电脑配置':'读取失败'); };
+$('#btnPcSetCfg').onclick=async()=>{ const c=pcCfg(); if(!c.url) return; const k=$('#pcCfgKey').value.trim(); let v=$('#pcCfgVal').value; if(!k) return; try{ v=JSON.parse(v); }catch(e){} const r=await SLX.http('POST',c.url+'/api/config',pcHeaders(),JSON.stringify({key:k,value:v}),10000); SLX.toast(r.ok?'已同步到电脑':'写入失败：'+(r.error||r.status)); };
+
+/* ================= 虚拟机 / 容器 ================= */
+function vmListStore(){ return SLX.store.get(K.vm,[])||[]; }
+function saveVm(l){ SLX.store.set(K.vm,l); renderVmList(); }
+let curVm=null;
+function renderVmList(){ const l=vmListStore(); const box=$('#vmList'); if(!l.length){ box.innerHTML='<div class="empty">暂无服务，添加已有 Docker / Agent 地址</div>'; return; } box.innerHTML=l.map((v,i)=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(v.name||v.url)+'</div><div class="sub">'+SLX.esc(({docker:'Docker API',agent:'设备 Agent',portainer:'Portainer'}[v.type]||v.type))+' · '+SLX.esc(v.url)+'</div></div><button class="btn sm pri" data-vmuse="'+i+'">连接</button><button class="btn sm dan" data-vmdel="'+i+'">删</button></div>').join('');
+  $$('#vmList [data-vmuse]').forEach(b=>b.onclick=()=>connectVm(vmListStore()[Number(b.dataset.vmuse)])); $$('#vmList [data-vmdel]').forEach(b=>b.onclick=()=>{ const l=vmListStore(); l.splice(Number(b.dataset.vmdel),1); saveVm(l); });
+}
+function vmHeaders(v){ const h={'Content-Type':'application/json'}; if(v.auth){ h.Authorization=/^(Bearer|Basic)\s/i.test(v.auth)?v.auth:'Basic '+btoa(v.auth); } return h; }
+$('#btnVmAdd').onclick=()=>{ const v={id:SLX.uid('vm'),type:$('#vmType').value,url:$('#vmUrl').value.trim().replace(/\/+$/,''),name:$('#vmName').value.trim()||$('#vmUrl').value.trim(),auth:$('#vmAuth').value.trim()}; if(!v.url){ SLX.toast('请填写服务地址'); return; } const l=vmListStore(); l.push(v); saveVm(l); connectVm(v); };
+function connectVm(v){ curVm=v; $('#vmUrl').value=v.url; $('#vmType').value=v.type; $('#vmName').value=v.name||''; $('#vmAuth').value=v.auth||''; refreshVm(); }
+async function refreshVm(){ if(!curVm){ SLX.toast('先连接一个服务'); return; } const v=curVm; $('#vmStatus').textContent='连接中…'; $('#vmContainers').innerHTML='<div class="empty">加载中…</div>';
+  try{
+    if(v.type==='docker'){ const r=await SLX.http('GET',v.url+'/info',vmHeaders(v),'',8000); if(!r.ok) throw new Error(r.error||('HTTP '+r.status)); const info=r.json||{}; const r2=await SLX.http('GET',v.url+'/containers/json?all=1',vmHeaders(v),'','',8000); const list=(r2.json&&Array.isArray(r2.json))?r2.json:[]; $('#vmStatus').innerHTML='<div class="kv"><span>服务</span><b>'+SLX.esc(v.name)+'</b></div><div class="kv"><span>系统</span><b>'+SLX.esc(info.OperatingSystem||'Linux')+'</b></div><div class="kv"><span>CPU</span><b>'+(info.NCPU||'—')+' 核</b></div><div class="kv"><span>内存</span><b>'+(info.MemTotal?SLX.fmtSize(info.MemTotal):'—')+'</b></div><div class="kv"><span>容器</span><b>'+(info.Containers||list.length)+' 个 · 运行 '+(info.ContainersRunning||0)+'</b></div><div class="kv"><span>端口</span><b>'+((info.Plugins&&info.Plugins.Network)||[]).length+' 类网络驱动</b></div>'; $('#vmContainers').innerHTML=list.length?list.map(c=>{ const nm=(c.Names&&c.Names[0]||c.Id.slice(0,8)).replace(/^\//,''); const state=(c.State||'').toLowerCase(); return '<div class="vmbox"><div class="row between"><b>'+SLX.esc(nm)+'</b><span class="pill '+(state==='running'?'ok':'warn')+'">'+SLX.esc(c.State||'')+'</span></div><div class="small muted" style="margin:3px 0">'+SLX.esc(c.Image||'')+' · '+SLX.esc(c.Status||'')+'</div><div class="small muted" style="word-break:break-all">端口：'+SLX.esc((c.Ports||[]).map(p=>(p.PublicPort?p.PublicPort+':':'')+p.PrivatePort+'/'+p.Type).join(', ')||'无')+'</div><div class="row" style="margin-top:6px"><button class="btn sm" data-cact="start" data-cid="'+SLX.esc(c.Id)+'">启动</button><button class="btn sm" data-cact="stop" data-cid="'+SLX.esc(c.Id)+'">停止</button><button class="btn sm" data-cact="restart" data-cid="'+SLX.esc(c.Id)+'">重启</button><button class="btn sm" data-clog="'+SLX.esc(c.Id)+'">日志</button></div></div>'; }).join(''):'<div class="empty">没有容器</div>'; bindVmActions(); }
+    else { // agent / portainer 通用状态
+      const base=v.type==='portainer'?v.url:v.url; const ep=v.type==='portainer'?base+'/system/status':base+'/api/status'; const r=await SLX.http('GET',ep,vmHeaders(v),'',8000); if(!r.ok) throw new Error(r.error||('HTTP '+r.status)); const j=r.json||{}; $('#vmStatus').innerHTML='<div class="kv"><span>服务</span><b>'+SLX.esc(v.name)+'</b></div><div class="kv"><span>系统</span><b>'+SLX.esc(j.platform||j.os||'—')+'</b></div><div class="kv"><span>CPU</span><b>'+SLX.esc(j.cpus||j.cpu||'—')+'</b></div><div class="kv"><span>内存</span><b>'+SLX.esc(j.memory?SLX.fmtSize(j.memory):(j.memTotal?SLX.fmtSize(j.memTotal):'—'))+'</b></div><div class="kv"><span>运行时间</span><b>'+SLX.esc(j.uptime!=null?Math.floor(j.uptime)+' 秒':'—')+'</b></div>'; $('#vmContainers').innerHTML='<div class="empty">该服务未提供容器列表接口；可在终端执行命令管理。</div>'; }
+  }catch(e){ $('#vmStatus').textContent='连接失败：'+e.message+'（确认地址可从手机访问；浏览器 CORS 受限时建议使用 APP 的原生 httpRequest）'; $('#vmContainers').innerHTML='<div class="empty">未能读取容器</div>'; }
+}
+function bindVmActions(){ $$('#vmContainers [data-cact]').forEach(b=>b.onclick=async()=>{ if(!curVm||curVm.type!=='docker') return; const r=await SLX.http('POST',curVm.url+'/containers/'+b.dataset.cid+'/'+b.dataset.cact,vmHeaders(curVm),'',15000); SLX.toast(r.ok||r.status===204?'已发送 '+b.dataset.cact:'操作失败：'+(r.error||r.status)); setTimeout(refreshVm,700); });
+  $$('#vmContainers [data-clog]').forEach(b=>b.onclick=async()=>{ if(!curVm) return; const r=await SLX.http('GET',curVm.url+'/containers/'+b.dataset.clog+'/logs?stdout=1&stderr=1&tail=200',vmHeaders(curVm),'',10000); $('#vmLog').textContent=(r.ok?r.text:'读取日志失败：'+(r.error||r.status)).slice(0,8000); }); }
+$('#btnVmRefresh').onclick=refreshVm;
+$('#btnVmRun').onclick=async()=>{ if(!curVm){ SLX.toast('先连接服务'); return; } const cmd=$('#vmCmd').value.trim(); if(!cmd) return; const base=curVm.url; const ep=curVm.type==='agent'?base+'/api/terminal':base+'/api/terminal'; $('#vmLog').textContent='$ '+cmd+'\n执行中…'; const r=await SLX.http('POST',ep,vmHeaders(curVm),JSON.stringify({cmd}),40000); const j=r.json||{}; $('#vmLog').textContent='$ '+cmd+'\n'+(r.ok?(j.output||j.result||r.text):('失败：'+(r.error||r.status)+'（Docker API 默认不提供 shell，请接设备 Agent）')); };
+
+/* ================= AI 编码远程 ================= */
+function codeCfg(){ return SLX.store.get(K.code,{url:'',token:''})||{}; }
+function codeHeaders(){ const c=codeCfg(); const h={'Content-Type':'application/json'}; if(c.token) h.Authorization='Bearer '+c.token; return h; }
+(function initCode(){ const c=codeCfg(); $('#codeUrl').value=c.url||''; $('#codeToken').value=c.token||''; })();
+$('#btnCodeSave').onclick=()=>{ SLX.store.set(K.code,{url:$('#codeUrl').value.trim().replace(/\/+$/,''),token:$('#codeToken').value.trim()}); SLX.toast('AI 编码服务设置已保存'); };
+$('#btnCodeCheck').onclick=async()=>{ const c=codeCfg(); if(!c.url){ SLX.toast('先填服务地址'); return; } const r=await SLX.http('GET',c.url+'/api/agent/status',codeHeaders(),'',8000); $('#codeLog').textContent=r.ok?('Agent 在线：'+(r.text||'').slice(0,1200)):('连接失败：'+(r.error||r.status)); };
+$('#btnCodeRun').onclick=async()=>{ const c=codeCfg(); if(!c.url){ SLX.toast('先填 Agent 服务地址并保存'); return; } const prompt=$('#codePrompt').value.trim(); if(!prompt){ SLX.toast('请输入任务描述'); return; } $('#codeLog').textContent='提交任务中…'; const r=await SLX.http('POST',c.url+'/api/agent/tasks',codeHeaders(),JSON.stringify({prompt,repo:$('#codeRepo').value.trim(),branch:$('#codeBranch').value.trim()}),30000); if(!r.ok){ $('#codeLog').textContent='提交失败：'+(r.error||r.status)+' '+(r.text||'').slice(0,300); return; } $('#codeLog').textContent='已提交：'+JSON.stringify(r.json||r.text).slice(0,1200); $('#codePrompt').value=''; loadCodeTasks(); };
+$('#btnCodeRefresh').onclick=loadCodeTasks;
+async function loadCodeTasks(){ const c=codeCfg(); if(!c.url) return; const r=await SLX.http('GET',c.url+'/api/agent/tasks',codeHeaders(),'',10000); if(!r.ok){ $('#codeTasks').innerHTML='<div class="empty">读取失败：'+SLX.esc(r.error||String(r.status))+'</div>'; return; } const list=Array.isArray(r.json)?r.json:(r.json&&r.json.tasks)||[]; const box=$('#codeTasks'); box.innerHTML=list.length?list.map(t=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(t.title||t.prompt||t.id||'任务')+'</div><div class="sub">'+SLX.esc(t.status||'')+' · '+SLX.esc(t.repo||'')+' · '+SLX.timeAgo(t.createdAt||Date.now())+'</div></div><button class="btn sm" data-ctask="'+SLX.esc(t.id||'')+'">查看输出</button>'+(t.status==='running'?'<button class="btn sm dan" data-ccancel="'+SLX.esc(t.id||'')+'">取消</button>':'')+'</div>').join(''):'<div class="empty">暂无任务</div>';
+  $$('#codeTasks [data-ctask]').forEach(b=>b.onclick=async()=>{ const id=b.dataset.ctask; const rr=await SLX.http('GET',c.url+'/api/agent/tasks/'+encodeURIComponent(id),codeHeaders(),'',12000); $('#codeLog').textContent=rr.ok?rr.text.slice(0,12000):'读取失败：'+(rr.error||rr.status); });
+  $$('#codeTasks [data-ccancel]').forEach(b=>b.onclick=async()=>{ const rr=await SLX.http('POST',c.url+'/api/agent/tasks/'+encodeURIComponent(b.dataset.ccancel)+'/cancel',codeHeaders(),'{}',10000); SLX.toast(rr.ok?'已取消':'取消失败'); loadCodeTasks(); });
+}
+
+refreshLocal(); renderPeers([]); renderVmList();
+})();
+</script>
+</body>
+</html>

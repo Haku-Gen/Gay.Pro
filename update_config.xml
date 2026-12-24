@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <update>
-    <version>10.6.10</version>
-    <log>默认弱提醒更新：发现新版本仅在底栏「设置」显示红点；强提示支持「暂不更新」；底栏与界面极简化，功能不变。</log>
-    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.6.10/SilongResource-10.6.10.apk</url>
+    <version>10.7.0</version>
+    <log>10.7.0 大版本：新增短剧专区/我的片库、Breeze书库、GitTok、网盘聚合、文件互传与局域网互控、多引擎安全中心、3D/2D创作、本地模型调优、自媒体工具导航与电脑助手；音乐多源兜底；更新下载改为多线程极速下载并校验安装包完整性与签名；整包备份覆盖全部收藏/聊天/操作记录。</log>
+    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.0/SilongResource-10.7.0.apk</url>
 </update>
