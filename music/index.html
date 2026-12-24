@@ -1110,6 +1110,234 @@ body{letter-spacing:.004em}
 .gx-hide{display:none!important}
 @media (max-width:640px){.gx-sum{padding:2px 12px 4px}.gx-src-i b{font-size:12.5px}.gx-pl-a{justify-content:flex-start}}
 </style>
+<style id="v2-style">
+/* =====================================================================
+   V2 · 音律 第二轮重构：布局按 音律01（旧版）· 视觉沿用「夜航」紫罗兰主题
+   ===================================================================== */
+
+/* ── 0. 页面主栏：单列居中，干净利落 ── */
+#hBody { max-width: 1120px; margin: 0 auto; padding: 14px clamp(10px, 2vw, 28px) calc(var(--dock-h) + var(--tab-h) + var(--sab) + 46px) }
+#vHome .greet { margin-bottom: 14px }
+
+/* ── 1. 首屏：去掉大标题 hero，把「堆叠卡片 + 流麻」做成主角 ── */
+.hero { display: block !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+        background: none !important; box-shadow: none !important; overflow: visible !important }
+.hero::before, .hero::after { display: none !important }
+.hero__text { display: none !important }
+
+/* ── 2. CarPlay 主控台：永远左右布局（art | 流麻），控制键通栏在底部 ── */
+.hero .carplay { max-width: 1060px; margin: 0 auto }
+.carplay {
+  --cp-gap: 12px;
+  display: grid !important;
+  grid-template-columns: minmax(0, .80fr) minmax(0, 1.20fr) !important;
+  grid-template-areas: "art panel" "ctl ctl" !important;
+  gap: var(--cp-gap) !important;
+  padding: var(--cp-gap) !important;
+  border-radius: calc(var(--r-l) + 4px) !important;
+  border: 1px solid var(--line-2) !important;
+  background:
+    radial-gradient(130% 100% at 0% 0%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 58%),
+    linear-gradient(158deg, color-mix(in srgb, var(--surface-2) 92%, transparent), color-mix(in srgb, var(--surface) 96%, transparent)) !important;
+  box-shadow: var(--shadow-md), var(--inner) !important;
+  overflow: hidden;
+}
+.carplay::before { display: none }
+.cp-left { grid-area: art; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0 }
+.cp-hd { align-self: flex-start; margin-bottom: 8px; max-width: calc(100% - 36px) }
+.cp-tag { font-size: 11.5px; font-weight: 800; letter-spacing: .1em; color: var(--accent-text); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+.cp-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); flex: none }
+.cp-pick { top: -3px; right: -2px; width: 30px; height: 30px; border-radius: 10px; background: color-mix(in srgb, var(--surface-2) 88%, transparent); border: 1px solid var(--line); color: var(--text-2); transition: .2s }
+.cp-pick:hover { color: var(--accent-text); border-color: var(--line-2); transform: rotate(-12deg) }
+.cp-stack { width: 100%; max-width: 220px; margin: 2px 0 8px; aspect-ratio: 1 }
+.cp-stack .cd { border-radius: 15px; border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: 0 18px 38px -22px rgba(6, 2, 22, .9), 0 0 0 1px rgba(255, 255, 255, .04) inset }
+.cp-idx { display: none }
+.cp-info { text-align: center; padding: 0 2px; width: 100% }
+.cp-name { font-size: 14px; font-weight: 800; letter-spacing: -.01em }
+.cp-artist { font-size: 11px; color: var(--text-3); margin-top: 1px }
+.cp-right {
+  grid-area: panel; position: relative; min-height: 176px; height: 100%; border-radius: calc(var(--r-m) + 2px);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  background:
+    radial-gradient(90% 80% at 22% 8%, color-mix(in srgb, var(--accent) 58%, transparent), transparent 68%),
+    radial-gradient(80% 70% at 92% 96%, color-mix(in srgb, var(--accent-2) 40%, transparent), transparent 70%),
+    linear-gradient(150deg, #2b1a64, #140c33 72%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -24px 48px -22px rgba(8, 3, 28, .8);
+}
+.cp-right .cp-gear { right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 9px; background: rgba(12, 6, 32, .46); border-color: rgba(255, 255, 255, .22) }
+.cp-transport {
+  grid-area: ctl; display: flex; justify-content: center; align-items: center;
+  gap: clamp(10px, 8%, 26px); padding-top: 11px; border-top: 1px solid var(--line); margin-top: 0; position: relative; z-index: 2;
+}
+.cp-transport .cb { width: 36px; height: 36px; border-radius: 12px }
+.cp-transport .cb.main { width: 50px; height: 44px; border-radius: 15px; box-shadow: 0 12px 26px -12px color-mix(in srgb, var(--accent) 75%, transparent) }
+
+/* ── 3. 快捷胶囊 ── */
+.v2-quick { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; max-width: 1060px; margin: 12px auto 0; padding: 2px }
+.v2-quick::-webkit-scrollbar { display: none }
+.v2q { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 999px;
+       border: 1px solid var(--line); background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 600;
+       cursor: pointer; white-space: nowrap; transition: .18s var(--ease) }
+.v2q i { color: var(--accent-text); font-size: 12px }
+.v2q:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text-1); background: var(--accent-soft); transform: translateY(-1px) }
+.v2q em { font-style: normal; font-size: 10px; font-weight: 800; color: #150a2e; background: var(--grad-line); border-radius: 999px; padding: 1px 6px; margin-left: 2px }
+
+/* ── 4. 首页搜索条 ── */
+#uiSearch.searchbar { max-width: 1060px; margin: 12px auto 0 }
+
+/* ── 5. 区块标题（音乐板块 / 热门歌曲） ── */
+#hBody > .hd { margin: 22px 2px 11px }
+.hd h3 { font-size: 16.5px; font-weight: 800; letter-spacing: .01em }
+.hd h3 > i { font-size: 14px }
+.hd::before { content: ""; width: 3px; height: 15px; border-radius: 3px; background: var(--grad-line); margin-right: -2px; flex: none }
+.hd .tag { font-size: 10.5px; color: var(--text-3); border-color: var(--line); background: var(--surface); padding: 1px 9px }
+.hd .more { font-size: 12px; font-weight: 700; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--surface) }
+.hd .more:hover { border-color: var(--line-2); background: var(--accent-soft) }
+
+/* ── 6. 音乐板块：两行横滑卡片（旧版布局 · 紫罗兰质感） ── */
+.catrows { gap: 10px }
+.catrow { gap: 10px; padding: 4px 2px 6px }
+.cat {
+  flex: 0 0 128px; min-height: 98px; padding: 11px 12px 11px;
+  border-radius: 17px;
+  background:
+    radial-gradient(120% 110% at 100% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 58%),
+    linear-gradient(160deg, color-mix(in srgb, #2a1b60 78%, transparent), color-mix(in srgb, #150d33 86%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: var(--inner), 0 12px 26px -20px rgba(4, 0, 20, .9);
+  transition: transform .22s var(--ease), border-color .22s, box-shadow .22s;
+}
+.cat:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 62%, transparent); box-shadow: 0 20px 38px -22px color-mix(in srgb, var(--accent) 70%, transparent), var(--inner) }
+.cat:active { transform: scale(.975) }
+.cat::after { right: -26px; top: -26px; width: 84px; height: 84px; opacity: .55 }
+.cat .ci, .cat > .em { right: 11px; top: 11px; font-size: 15px; color: #fff; opacity: .92; z-index: 2 }
+.cat .em.emimg { width: 22px; height: 22px }
+.cat .cn { font-size: 13.5px; font-weight: 800; letter-spacing: .01em; color: var(--text-1); padding-right: 2px }
+.cat .cd { font-size: 10.5px; color: var(--text-3); margin-top: 1px }
+.cat.add { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 38%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent) }
+.cat[data-t="custom"] { border-color: color-mix(in srgb, var(--accent-2) 34%, transparent) }
+.cat .kill { background: rgba(10, 5, 26, .78); border: 1px solid var(--line); color: var(--text-2) }
+
+/* ── 7. 歌曲列表：更轻的玻璃行 ── */
+#hList { gap: 8px }
+.row { border-radius: 15px; padding: 8px 12px 8px 9px; gap: 12px; background: color-mix(in srgb, var(--surface) 78%, transparent); border-color: var(--line); transition: border-color .16s, background .16s, transform .16s }
+.row:hover { background: var(--surface-2); transform: translateY(-1px) }
+.row.on { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent) }
+.row .thumb { width: 46px; height: 46px; border-radius: 12px; background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 45%, #1a1238), #1a1238) }
+.row .t { font-size: 13.5px; font-weight: 750; letter-spacing: .005em }
+.row .s { font-size: 11.5px; margin-top: 1px }
+.row .acts b { width: 30px; height: 30px; border-radius: 9px }
+
+/* ── 8. 免责声明（旧版同款低调排版） ── */
+.notice { margin-top: 22px; border-radius: 15px; background: color-mix(in srgb, var(--surface) 60%, transparent); border-color: var(--line) }
+.notice-hd { padding: 11px 14px }
+.notice-bd { font-size: 11.5px; line-height: 1.85 }
+
+/* ── 9. 迷你条：更贴合底部 ── */
+#mini.mini { border-radius: 18px; border-color: var(--line-2); box-shadow: var(--shadow-md) }
+
+/* ── 10. 顶栏：加「返回」，更像旧版 hbar ── */
+.nav__start { gap: 8px }
+#gxNavBack { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--text-2) }
+#gxNavBack:hover { color: var(--accent-text); border-color: var(--line-2) }
+.brand .wm b { letter-spacing: .02em }
+
+/* ── 11. 设置面板：全部分区平铺（旧版同款一滚到底），标签变锚点 ── */
+#setTabs { flex-wrap: wrap; overflow-x: visible; row-gap: 6px }
+#setTabs .chip { opacity: .92 }
+#setTabs .chip::after { content: "▾"; font-size: 8px; margin-left: 3px; opacity: .6 }
+.set-sec { margin: 0 0 6px; padding-bottom: 2px }
+.set-sec > .setgrp:first-child { margin-top: 16px }
+#setBody .set-sec + .set-sec { border-top: 1px dashed var(--line); margin-top: 8px }
+
+/* ── 12. 全屏歌词：3D 抓取手感与渐变文字 ── */
+#full .fl.f3d { perspective: 1200px; cursor: grab; will-change: transform; transition: none }
+#full .fl.f3d.grabbing { cursor: grabbing }
+#full .fl.f3d .fn { transition: opacity .3s, transform .3s, color .3s; transform-style: preserve-3d; backface-visibility: hidden }
+#full .fn.cur { background-size: 220% 100%; animation: v2gradflow 6s linear infinite }
+@keyframes v2gradflow { 0% { background-position: 0% 50% } 100% { background-position: 220% 50% } }
+#full .full-tools .f-btn.on { background: var(--grad); color: #140a2c; border-color: transparent; font-weight: 800 }
+#full .full-tools .f-btn { background: rgba(20, 12, 46, .62); border: 1px solid var(--line); color: var(--text-2); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px) }
+#full .full-cfg { background: rgba(16, 10, 38, .92); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-md) }
+
+/* ── 13. 语源标签统一紫罗兰（覆盖 gx 的逐源配色） ── */
+.gx-badge, .gx-badge.gx-prev, .gx-srcbadge, .gx-srcbadge.gx-ok, .gx-srcbadge.gx-wait, .gx-srcbadge.gx-bad {
+  --c: var(--accent);
+  color: var(--accent-text) !important;
+  background: color-mix(in srgb, var(--accent) 13%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent) !important;
+  font-weight: 700;
+}
+.gx-badge.gx-prev { opacity: .78 }
+.gx-srcbadge.gx-wait { opacity: .82 }
+.gx-srcbadge.gx-bad { opacity: .5; text-decoration: line-through }
+.gx-ico { --c: var(--accent) !important; color: var(--accent-text) !important; background: color-mix(in srgb, var(--accent) 12%, transparent) !important; border-color: color-mix(in srgb, var(--accent) 30%, transparent) !important }
+.gx-st.ok { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 34%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent) }
+.gx-st.bad { color: var(--text-3); border-color: var(--line); background: transparent }
+#srcTabs .chip[data-gk] i, #srcTabs .chip b { color: inherit !important }
+
+/* ── 14. 响应式：所有宽度都保持「堆叠卡片 | 流麻」左右并排 ── */
+@media (max-width: 860px) {
+  #hBody { padding-left: 10px; padding-right: 10px }
+}
+@media (max-width: 560px) {
+  .carplay { grid-template-columns: minmax(0, .80fr) minmax(0, 1.20fr) !important; grid-template-areas: "art panel" "ctl ctl" !important; gap: 10px !important; padding: 10px !important }
+  .cp-stack { max-width: none }
+  .cp-right { min-height: 150px }
+  .cp-transport { gap: 9%; padding-top: 9px }
+  .cp-transport .cb { width: 33px; height: 33px; border-radius: 11px }
+  .cp-transport .cb.main { width: 46px; height: 40px; border-radius: 13px }
+  .cp-name { font-size: 13px }
+  .cp-artist { font-size: 10.5px }
+  .cat { flex-basis: 118px; min-height: 92px; border-radius: 15px }
+  .v2q { height: 32px; padding: 0 11px; font-size: 11.5px }
+  #hBody > .hd { margin-top: 18px }
+  .hd h3 { font-size: 15.5px }
+  .hd .tag { display: none }
+}
+@media (max-width: 360px) {
+  /* 关键：360px 及以下也绝不竖排 */
+  .carplay { grid-template-columns: minmax(0, .74fr) minmax(0, 1.26fr) !important; grid-template-areas: "art panel" "ctl ctl" !important; gap: 8px !important; padding: 8px !important }
+  .cp-stack { width: 100% !important; max-width: none !important }
+  .cp-right { min-height: 140px }
+  .cp-transport { gap: 6% }
+  .cp-transport .cb { width: 30px; height: 30px }
+  .cp-transport .cb.main { width: 42px; height: 36px }
+  .cp-name { font-size: 12px }
+  .cat { flex-basis: 110px }
+}
+@media (min-width: 900px) {
+  .carplay { grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr) !important; gap: 16px !important; padding: 16px !important }
+  .cp-stack { width: min(100%, 250px) }
+  .cp-right { min-height: 300px }
+  .cp-name { font-size: 16px }
+  .cp-idx { display: block; font-size: 10.5px; letter-spacing: .14em; margin-bottom: 3px; color: var(--text-3) }
+  .cp-transport .cb { width: 42px; height: 42px; border-radius: 14px }
+  .cp-transport .cb.main { width: 60px; height: 48px; border-radius: 17px }
+  .cat { flex: 0 0 150px; min-height: 104px }
+  .cat .cn { font-size: 14.5px }
+  .hd h3 { font-size: 18px }
+  #hBody > .hd { margin-top: 26px }
+  .v2-quick { margin-top: 14px }
+}
+/* ── 15. 手机端顶栏减负：只留 搜索 + 设置，品牌不截断 ── */
+@media (max-width: 760px) {
+  .nav__end #hSrcCenter, .nav__end #hDlCenter, .nav__end #hTheme { display: none !important }
+  .brand .wm small { display: none }
+  .brand .wm b { font-size: 15px; letter-spacing: 0 }
+  .brand__badge { width: 28px; height: 28px; font-size: 12px }
+  .nav__start { gap: 6px }
+  .nav__end { gap: 4px }
+  .nav__end .icb { min-width: 34px; width: 34px }
+}
+@media (max-width: 380px) {
+  .brand__badge.not-m { display: none }
+}
+@media (max-width: 760px) {
+  .nav__end #hPalette, .nav__end #hStats { display: none !important }
+}
+
+</style>
 </head>
 <body>
 <!-- 启动加载遮罩 -->
@@ -7014,9 +7242,8 @@ window.__medMark=medMark;
     return k;
   }
   function colorOf(k){
-    if(META[k]) return META[k].c;
-    if(/^px_/.test(k)){ var p=findPlugin(k.slice(3)); return (p&&p.color)||'#a66bff'; }
-    return '#a78bfa';
+    /* V2: 所有音源标签统一使用主题紫罗兰色，不再按音源切换红/绿/蓝 */
+    return 'var(--accent)';
   }
 
   /* ---------- 2. 插件存储 ---------- */
@@ -7954,7 +8181,7 @@ window.__medMark=medMark;
     if(!plugins.length){ box.innerHTML='<div class="empty" style="padding:12px 0">还没有导入插件<br>可点「填入 JSON 模板」或「导入示例插件」体验</div>'; return; }
     box.innerHTML=plugins.map(function(p){
       var on=p.enabled!==false;
-      return '<div class="gx-src"><span class="gx-ico" style="--c:'+esc(p.color||'#a66bff')+'"><i class="fa-solid '+(p.icon||'fa-plug')+'"></i></span>'+
+      return '<div class="gx-src"><span class="gx-ico" style="--c:var(--accent)"><i class="fa-solid '+(p.icon||'fa-plug')+'"></i></span>'+
         '<div class="gx-src-i"><b>'+esc(p.name)+' <em class="gx-st'+(on?' ok':'')+'">'+(p.type==='js'?'JS':'JSON')+' · v'+esc(p.version||'1.0')+'</em></b><small>ID：'+esc(p.id)+(p.note?' · '+esc(p.note):'')+'</small></div>'+
         '<div class="gx-pl-a"><span class="btnp" data-pa="test" data-pid="'+esc(p.id)+'">测试</span><span class="btnp" data-pa="exp" data-pid="'+esc(p.id)+'">导出</span><span class="btnp" data-pa="del" data-pid="'+esc(p.id)+'">删除</span>'+
         '<div class="sw'+(on?' on':'')+'" data-pa="toggle" data-pid="'+esc(p.id)+'"></div></div></div>';
@@ -8132,7 +8359,7 @@ window.__medMark=medMark;
   function badgeHtml(s){
     if(!s) return '';
     var k=s.source||'';
-    if(k==='off') return '<span class="gx-badge" style="--c:#7dd3fc">离线</span>';
+    if(k==='off') return '<span class="gx-badge" style="--c:var(--accent)">离线</span>';
     var b='<span class="gx-badge" style="--c:'+colorOf(k)+'">'+esc(shortOf(k))+'</span>';
     if(s.ep===1) b+='<span class="gx-badge gx-prev">试听</span>';
     return b;
@@ -8374,6 +8601,318 @@ window.__medMark=medMark;
   setTimeout(initGX, 0);
 })();
 /* ==================== GX PATCH END ==================== */
+/* ==================== V2 PATCH START ==================== */
+/* =====================================================================
+   V2 PATCH · 第二次重构：旧版布局融合 / 点击修复 / 3D 旋转 / 设置平铺 / 快捷入口
+   （与页面主脚本同一作用域：可直接访问 loadList、full3D、applyFull3D 等）
+   ===================================================================== */
+(function(){
+  'use strict';
+  var D = document;
+  function $(id){ return D.getElementById(id); }
+
+  /* ---------------------------------------------------------------
+     1) 修复：音乐板块 / 歌手卡片点击无效（原先唯一处理器绑在了隐藏的
+        「最近播放」.catrows 上，可见的两行 catRow1/catRow2 没有处理器）
+     --------------------------------------------------------------- */
+  function v2AfterCat(){
+    // 让列表区滚入视野，并给被点的卡片一个选中态
+    try{
+      var el = $('listTitle');
+      if(el){
+        var y = el.getBoundingClientRect().top + (window.pageYOffset || D.documentElement.scrollTop) - 70;
+        window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+      }
+    }catch(e){}
+  }
+  function v2CatClick(e){
+    var c = e.target.closest ? e.target.closest('.cat') : null; if(!c) return;
+    var kind = c.getAttribute('data-t');
+    if(kind === 'add'){ if(typeof openSheet === 'function') openSheet('shNewCat'); return; }
+    if(kind === 'custom'){
+      var idx = +c.getAttribute('data-i'), cc = getCustomCats()[idx];
+      if(e.target.closest && e.target.closest('.kill')){
+        var arr2 = getCustomCats(); arr2.splice(idx, 1); LS.put('sl_music_cats', arr2); buildCats(); toast('已删除板块'); return;
+      }
+      if(!cc) return;
+      var cd = { k: cc.kw, t: cc.name, d: cc.sub || '自定义', i: 'fa-music', em: cc.icon, kw: cc.kw, kws: splitKw(cc.kw) };
+      loadList(cc.name, cc.name, 'fa-music', cd, { em: cc.icon });
+      v2AfterCat();
+      return;
+    }
+    var k = c.getAttribute('data-k'), def = CATS.filter(function(x){ return x.k === k; })[0] || {};
+    if(def.fav){ loadFavSection(); v2AfterCat(); return; }
+    loadList(k, def.t || k, def.i, def);
+    v2AfterCat();
+  }
+  try{
+    var rrows = D.querySelector('#recentSec .catrows');
+    if(rrows) rrows.onclick = null;                      // 去掉挂错位置的处理
+    var rows = D.querySelectorAll('.catrows');
+    for(var ri = 0; ri < rows.length; ri++){
+      if(rows[ri].closest && rows[ri].closest('#recentSec')) continue;
+      rows[ri].onclick = v2CatClick;                     // 真正的两行板块
+    }
+  }catch(e){}
+
+  /* ---------------------------------------------------------------
+     2) 修复：首页列表滚动加载（原处理器绑在 #hBody.onscroll 上，
+        但实际滚动的是 window，所以永远不触发 → 只有第一页）
+     --------------------------------------------------------------- */
+  try{
+    var hb = $('hBody'), _hScroll = hb && hb.onscroll;
+    if(typeof _hScroll === 'function'){
+      var _t = 0;
+      window.addEventListener('scroll', function(){
+        var v = $('vHome'); if(!v) return;
+        if(v.classList.contains('off') || v.classList.contains('hidden') || v.style.display === 'none') return;
+        var now = Date.now(); if(now - _t < 120) return; _t = now;
+        try{
+          _hScroll.call({
+            scrollHeight: Math.max(D.documentElement.scrollHeight, D.body.scrollHeight),
+            scrollTop: window.pageYOffset || D.documentElement.scrollTop || 0,
+            clientHeight: window.innerHeight
+          });
+        }catch(e){}
+      }, { passive: true });
+    }
+  }catch(e){}
+
+  /* ---------------------------------------------------------------
+     3) 设置面板：取消「一次只显示一个分区」，全部分区一滚到底；
+        顶部标签改为锚点跳转（点一下滚到对应分区）
+     --------------------------------------------------------------- */
+  try{
+    var setBody = $('setBody'), setTabs = $('setTabs'), setSearch = $('setSearch');
+    function v2ShowAllSet(){
+      if(!setBody) return;
+      if(setSearch && setSearch.value.trim()) return;      // 搜索时沿用原过滤
+      var secs = setBody.querySelectorAll('.set-sec');
+      for(var i = 0; i < secs.length; i++){
+        if(secs[i].style.display === 'none') secs[i].style.display = '';
+        var kids = secs[i].children;
+        for(var j = 0; j < kids.length; j++){
+          if(kids[j].style.display === 'none') kids[j].style.display = '';
+        }
+      }
+      if(setTabs){
+        var cs = setTabs.querySelectorAll('.chip');
+        for(var n = 0; n < cs.length; n++) cs[n].classList.add('on');
+      }
+      var nr = $('setNoRes'); if(nr && nr.style.display !== 'none') nr.style.display = 'none';
+    }
+    if(setBody && window.MutationObserver){
+      var _fixing = false;
+      var _mo = new MutationObserver(function(){
+        if(_fixing) return;
+        _fixing = true;
+        try{ v2ShowAllSet(); }catch(_){ }
+        setTimeout(function(){ _fixing = false; }, 0);
+      });
+      _mo.observe(setBody, { attributes: true, subtree: true, attributeFilter: ['style'] });
+    }
+    if(setTabs){
+      // 捕获阶段拦下原来的 tab 切换（原逻辑会隐藏 4/5 的分区）
+      D.addEventListener('click', function(e){
+        if(!e.target || !e.target.closest) return;
+        var chip = e.target.closest('#setTabs .chip'); if(!chip) return;
+        e.stopPropagation(); e.preventDefault();
+        var v = chip.getAttribute('data-v');
+        var sec = D.querySelector('#setBody .set-sec[data-sec="' + v + '"]');
+        if(sec){ try{ sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(_){ } }
+      }, true);
+    }
+  }catch(e){}
+
+  /* ---------------------------------------------------------------
+     4) 顶栏加「返回资源库」+ 首屏快捷入口胶囊
+     --------------------------------------------------------------- */
+  try{
+    var nstart = D.querySelector('.nav__start');
+    if(nstart && !$('gxNavBack')){
+      var a = D.createElement('a');
+      a.id = 'gxNavBack'; a.className = 'icb'; a.title = '返回资源库'; a.setAttribute('aria-label', '返回资源库');
+      a.href = '../index.html#top';
+      a.innerHTML = '<i class="fa-solid fa-arrow-left"></i>';
+      nstart.insertBefore(a, nstart.firstChild);
+    }
+    var host = $('uiSearch') && $('uiSearch').parentNode;
+    if(host && !D.querySelector('.v2-quick')){
+      var bar = D.createElement('div'); bar.className = 'v2-quick';
+      bar.innerHTML = [
+        '<button class="v2q" data-click="hSrcCenter"><i class="fa-solid fa-satellite-dish"></i>全网音源</button>',
+        '<button class="v2q" data-click="hDlCenter"><i class="fa-solid fa-cloud-arrow-down"></i>下载与缓存</button>',
+        '<button class="v2q" data-click="hTheme"><i class="fa-solid fa-palette"></i>主题外观</button>',
+        '<button class="v2q" data-click="oFx"><i class="fa-solid fa-wave-square"></i>音效变声</button>',
+        '<button class="v2q" data-click="oDual"><i class="fa-solid fa-headphones"></i>双声道</button>',
+        '<button class="v2q" data-click="hStats"><i class="fa-solid fa-chart-simple"></i>聆听档案</button>',
+        '<button class="v2q" data-click="hSet"><i class="fa-solid fa-sliders"></i>全部设置</button>'
+      ].join('');
+      host.insertBefore(bar, $('uiSearch'));
+    }
+  }catch(e){}
+
+  /* ---------------------------------------------------------------
+     5) 3D 全屏歌词：默认「左右拖动即旋转」（旧版手感）
+        · 单指左右拖 → 绕 Y 轴卷动（带惯性）；上下拖 → 绕 X 轴俯仰
+        · 双指 → 捏合缩放 + 扭转 + 拖动平移
+        · 打开「平移模式」(#fullLock) 后，单指拖动只平移
+        原监听器已绑在 #fullLrc 上，这里在祖先 #full 的捕获阶段接管
+     --------------------------------------------------------------- */
+  try{
+    var fl = $('fullLrc'), full = $('full');
+    if(fl && full && typeof full3D !== 'undefined' && typeof applyFull3D === 'function'){
+      var ptr = new Map(), st = null, pn = null, raf = 0;
+      function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+      function stopRaf(){ if(raf){ cancelAnimationFrame(raf); raf = 0; } }
+      function launch(vy, vx){
+        stopRaf();
+        function tick(){
+          if(!full3D.on){ raf = 0; return; }
+          full3D.ry += vy;
+          full3D.rx = clamp(full3D.rx + vx, -80, 80);
+          vy *= 0.925; vx *= 0.925;
+          applyFull3D();
+          if(Math.abs(vy) > 0.045 || Math.abs(vx) > 0.045) raf = requestAnimationFrame(tick); else raf = 0;
+        }
+        raf = requestAnimationFrame(tick);
+      }
+      function twoPts(){
+        var out = []; ptr.forEach(function(v, k){ out.push({ id: k, x: v.x, y: v.y }); }); return out;
+      }
+      function isUi(t){ return !!(t && t.closest && t.closest('button,input,select,textarea,.full-top,.full-tools,.full-cfg')); }
+
+      function v2Down(e){
+        if(!full3D.on) return;
+        if(isUi(e.target)) return;
+        stopRaf();
+        ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try{ fl.setPointerCapture(e.pointerId); }catch(_){}
+        fl.classList.add('grabbing');
+        var s = full3D.sens || 1;
+        if(ptr.size === 1){
+          st = { x: e.clientX, y: e.clientY, tx: full3D.tx, ty: full3D.ty, rx: full3D.rx, ry: full3D.ry,
+                 rot: !full3D.locked, s: s, pt: performance.now(), pry: full3D.ry, prx: full3D.rx, vy: 0, vx: 0 };
+        } else { st = null; pn = null; }
+        if(e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      }
+      function v2Move(e){
+        if(!full3D.on || !ptr.has(e.pointerId)) return;
+        ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        var P = twoPts();
+        if(P.length === 1 && st){
+          var dx = e.clientX - st.x, dy = e.clientY - st.y, s = st.s;
+          if(st.rot){
+            var ny = st.ry + dx * 0.30 * s;
+            var nx = clamp(st.rx - dy * 0.30 * s, -80, 80);
+            var now = performance.now(), dt = Math.max(8, now - st.pt);
+            if(dt > 0 && dt < 200){
+              st.vy = (ny - st.pry) * (16 / dt);
+              st.vx = (nx - st.prx) * (16 / dt);
+              st.pt = now; st.pry = ny; st.prx = nx;
+            }
+            full3D.ry = ny; full3D.rx = nx;
+          } else {
+            full3D.tx = st.tx + dx * s;
+            full3D.ty = st.ty + dy * s;
+          }
+          applyFull3D();
+        } else if(P.length >= 2){
+          var a = P[0], b = P[1];
+          var d = Math.hypot(a.x - b.x, a.y - b.y);
+          var ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+          var cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+          if(!pn){
+            pn = { d: d, a: ang, cx: cx, cy: cy, scale: full3D.scale, ry: full3D.ry, rx: full3D.rx, tx: full3D.tx, ty: full3D.ty, s: full3D.sens || 1 };
+          } else {
+            full3D.scale = clamp(pn.scale * (d / Math.max(1, pn.d)), 0.25, 4);
+            full3D.ry = pn.ry + (ang - pn.a) * 0.9 * pn.s;
+            full3D.tx = pn.tx + (cx - pn.cx);
+            full3D.ty = pn.ty + (cy - pn.cy);
+            applyFull3D();
+          }
+        }
+        if(e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      }
+      function v2Up(e){
+        if(!ptr.has(e.pointerId)) return;
+        ptr.delete(e.pointerId);
+        if(ptr.size === 0){
+          fl.classList.remove('grabbing');
+          if(st && st.rot && (Math.abs(st.vy) > 0.08 || Math.abs(st.vx) > 0.08)) launch(st.vy, st.vx);
+          st = null; pn = null;
+        } else if(ptr.size === 1){
+          pn = null;
+          var one = null; ptr.forEach(function(v, k){ if(!one) one = { x: v.x, y: v.y }; });
+          if(one){
+            st = { x: one.x, y: one.y, tx: full3D.tx, ty: full3D.ty, rx: full3D.rx, ry: full3D.ry,
+                   rot: !full3D.locked, s: full3D.sens || 1, pt: performance.now(), pry: full3D.ry, prx: full3D.rx, vy: 0, vx: 0 };
+          }
+        }
+        if(e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      }
+      full.addEventListener('pointerdown', v2Down, true);
+      full.addEventListener('pointermove', v2Move, true);
+      full.addEventListener('pointerup', v2Up, true);
+      full.addEventListener('pointercancel', v2Up, true);
+
+      // 锁定开关 → 改成「平移模式」开关（默认关闭 = 旋转）
+      var lockEl = $('fullLock');
+      if(lockEl){
+        var lb = lockEl.parentNode && lockEl.parentNode.querySelector('.lb');
+        if(lb) lb.innerHTML = '平移模式<small style="color:#8ea0c6;font-size:10px">开启后拖动只移动歌词，不旋转</small>';
+        lockEl.__b = 1;
+        lockEl.onclick = function(){
+          full3D.locked = !full3D.locked;
+          this.classList.toggle('on', full3D.locked);
+          S.full3d = { on: full3D.on, sens: full3D.sens, locked: full3D.locked };
+          LS.set();
+          toast(full3D.locked ? '平移模式：拖动只移动歌词' : '旋转模式：左右拖动旋转歌词，双指可缩放/扭转');
+        };
+      }
+      var b3 = $('ft3D');
+      if(b3){
+        b3.title = '3D 模式（左右拖动旋转歌词 · 双指缩放/扭转）';
+        b3.onclick = function(){
+          full3D.on = !full3D.on;
+          this.classList.toggle('on', full3D.on);
+          S.full3d = { on: full3D.on, sens: full3D.sens, locked: full3D.locked };
+          LS.set();
+          if(!full3D.on){
+            full3D.rx = 0; full3D.ry = 0; full3D.tx = 0; full3D.ty = 0; full3D.scale = 1;
+            applyFull3D();
+            toast('3D 歌词已关闭');
+          } else {
+            full3D.rx = 0; full3D.ry = 0;
+            applyFull3D();
+            toast('3D 歌词已开启：左右拖动旋转 · 双指缩放/扭转');
+          }
+        };
+      }
+    }
+  }catch(e){}
+
+  /* ---------------------------------------------------------------
+     5.5) 首次默认展示「歌名 · 歌手」（堆叠卡片下方）
+     --------------------------------------------------------------- */
+  try{
+    var _sv = JSON.parse(localStorage.getItem('sl_music_set4') || '{}');
+    if(_sv.showMeta === undefined && S.showMeta === false) S.showMeta = true;
+  }catch(e){}
+
+  /* ---------------------------------------------------------------
+     6) 播放页：显示一个「歌词渐变 / 字体」快捷入口提示（首次进入播放页时）
+        不加新按钮，保持播放页清爽；仅保证渐变实时应用到当前歌词行
+     --------------------------------------------------------------- */
+  try{
+    if(typeof applyTheme === 'function') applyTheme();
+  }catch(e){}
+
+})();
+/* ==================== V2 PATCH END ==================== */
 
 boot();
 // 兜底：无论网络/脚本如何，8 秒后强制移除遮罩
