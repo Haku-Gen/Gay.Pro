@@ -76,35 +76,49 @@
     <div class="panel">
       <!-- 捏人 -->
       <div class="card mode-pane" data-pane="char">
-        <h3>角色基础</h3>
+        <h3>角色捏塑 · 白模人偶</h3>
+        <div class="hint" style="margin:-2px 0 8px">默认是帅气肌肉男性纯白哑光白模；拖滑块雕塑，点下方颜色即可上色。</div>
         <div class="seg-chips" id="charPresets">
-          <button data-p="default" class="on">标准体型</button>
+          <button data-p="white" class="on">白模肌肉男</button>
+          <button data-p="default">标准体型</button>
           <button data-p="slim">纤细</button>
           <button data-p="strong">健壮</button>
           <button data-p="cute">Q版</button>
           <button data-p="tall">高挑</button>
         </div>
         <div class="ctrl-grid" style="margin-top:10px">
-          <label class="ctrl"><span class="lab"><b>身高</b><span id="vHeight">1.72m</span></span><input type="range" id="pHeight" min="1.35" max="2.05" step="0.01" value="1.72"></label>
-          <label class="ctrl"><span class="lab"><b>头身比</b><span id="vHead">1.0</span></span><input type="range" id="pHeadScale" min="0.75" max="1.35" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>肩宽</b><span id="vShoulder">1.0</span></span><input type="range" id="pShoulder" min="0.7" max="1.45" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>胸围</b><span id="vChest">1.0</span></span><input type="range" id="pChest" min="0.75" max="1.4" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>腰围</b><span id="vWaist">1.0</span></span><input type="range" id="pWaist" min="0.7" max="1.5" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>臀围</b><span id="vHip">1.0</span></span><input type="range" id="pHip" min="0.75" max="1.5" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>手臂长度</b><span id="vArm">1.0</span></span><input type="range" id="pArmLen" min="0.75" max="1.3" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>腿部长度</b><span id="vLeg">1.0</span></span><input type="range" id="pLegLen" min="0.75" max="1.3" step="0.01" value="1"></label>
-          <label class="ctrl"><span class="lab"><b>胸肌/线条</b><span id="vMuscle">0.3</span></span><input type="range" id="pMuscle" min="0" max="1" step="0.05" value="0.3"></label>
+          <label class="ctrl"><span class="lab"><b>身高</b><span id="vHeight">1.83m</span></span><input type="range" id="pHeight" min="1.35" max="2.05" step="0.01" value="1.83"></label>
+          <label class="ctrl"><span class="lab"><b>头身比</b><span id="vHead">0.94</span></span><input type="range" id="pHeadScale" min="0.75" max="1.35" step="0.01" value="0.94"></label>
+          <label class="ctrl"><span class="lab"><b>肩宽</b><span id="vShoulder">1.28</span></span><input type="range" id="pShoulder" min="0.7" max="1.45" step="0.01" value="1.28"></label>
+          <label class="ctrl"><span class="lab"><b>胸围</b><span id="vChest">1.26</span></span><input type="range" id="pChest" min="0.75" max="1.4" step="0.01" value="1.26"></label>
+          <label class="ctrl"><span class="lab"><b>腰围</b><span id="vWaist">1.02</span></span><input type="range" id="pWaist" min="0.7" max="1.5" step="0.01" value="1.02"></label>
+          <label class="ctrl"><span class="lab"><b>臀围</b><span id="vHip">1.06</span></span><input type="range" id="pHip" min="0.75" max="1.5" step="0.01" value="1.06"></label>
+          <label class="ctrl"><span class="lab"><b>手臂长度</b><span id="vArm">1.04</span></span><input type="range" id="pArmLen" min="0.75" max="1.3" step="0.01" value="1.04"></label>
+          <label class="ctrl"><span class="lab"><b>腿部长度</b><span id="vLeg">1.04</span></span><input type="range" id="pLegLen" min="0.75" max="1.3" step="0.01" value="1.04"></label>
+          <label class="ctrl"><span class="lab"><b>胸肌/线条</b><span id="vMuscle">1.0</span></span><input type="range" id="pMuscle" min="0" max="1" step="0.05" value="1"></label>
           <label class="ctrl"><span class="lab"><b>肚腩</b><span id="vBelly">0.0</span></span><input type="range" id="pBelly" min="0" max="1" step="0.05" value="0"></label>
         </div>
         <div class="sep"></div>
-        <h3>外观配色</h3>
+        <h3>白模 / 上色</h3>
+        <div class="seg-chips" id="paintMode">
+          <button data-clay="1" class="on">白模（默认）</button>
+          <button data-clay="0">自由上色</button>
+        </div>
+        <div class="hint" style="margin:6px 0 8px">白模模式全身纯白；切换上色或直接点色块，就能给肤色、头发、衣服逐项配色。</div>
         <div class="ctrl-grid">
-          <label class="ctrl"><span class="lab"><b>肤色</b></span><input type="color" id="cSkin" value="#f0c7a5"></label>
-          <label class="ctrl"><span class="lab"><b>发色</b></span><input type="color" id="cHair" value="#231a33"></label>
-          <label class="ctrl"><span class="lab"><b>上衣</b></span><input type="color" id="cTop" value="#6b4ce6"></label>
-          <label class="ctrl"><span class="lab"><b>下装</b></span><input type="color" id="cPants" value="#1d1b33"></label>
-          <label class="ctrl"><span class="lab"><b>鞋子</b></span><input type="color" id="cShoe" value="#f4f1ff"></label>
-          <label class="ctrl"><span class="lab"><b>眼睛</b></span><input type="color" id="cEye" value="#5e7cff"></label>
+          <label class="ctrl"><span class="lab"><b>肤色</b></span><input type="color" id="cSkin" value="#f4f3f7"></label>
+          <label class="ctrl"><span class="lab"><b>发色</b></span><input type="color" id="cHair" value="#e3e1eb"></label>
+          <label class="ctrl"><span class="lab"><b>上衣</b></span><input type="color" id="cTop" value="#f4f3f7"></label>
+          <label class="ctrl"><span class="lab"><b>下装</b></span><input type="color" id="cPants" value="#f2f1f6"></label>
+          <label class="ctrl"><span class="lab"><b>鞋子</b></span><input type="color" id="cShoe" value="#efedf4"></label>
+          <label class="ctrl"><span class="lab"><b>眼睛</b></span><input type="color" id="cEye" value="#dad7e4"></label>
+        </div>
+        <div class="seg-chips" id="colorPresets" style="margin-top:8px">
+          <button data-cp="warm">暖肤日常</button>
+          <button data-cp="cool">冷白少年</button>
+          <button data-cp="dark">黑金硬汉</button>
+          <button data-cp="sport">运动少年</button>
+          <button data-cp="mecha">机甲银灰</button>
         </div>
         <div class="ctrl-grid" style="margin-top:8px">
           <label class="ctrl"><span class="lab"><b>发型</b></span>
@@ -210,7 +224,7 @@
         <h3>引擎与许可</h3>
         <div class="kv"><span>3D 引擎</span><span>Three.js r128 · MIT</span></div>
         <div class="kv"><span>模块体积</span><span>单文件离线 &lt; 2MB</span></div>
-        <div class="kv"><span>模块版本</span><span class="mono">10.7.0</span></div>
+        <div class="kv"><span>模块版本</span><span class="mono">10.7.1</span></div>
       </div>
     </div>
   </div>
@@ -221,6 +235,7 @@
 <script src="vendor/GLTFLoader.js"></script>
 <script src="vendor/GLTFExporter.js"></script>
 <script>
+
 (function(){
 'use strict';
 const $=SLX.$, $$=SLX.$$;
@@ -251,8 +266,8 @@ let character=null, characterRoot=null, importedModel=null, generated=null, rigg
 let joints={}, hairMeshes=[], accessoryMeshes=[];
 let anim={name:'idle',playing:true,speed:1,amp:1,t:0,oneShot:false};
 let antiClip=true;
-const P={height:1.72,headScale:1,shoulder:1,chest:1,waist:1,hip:1,armLen:1,legLen:1,muscle:.3,belly:0,
-  skin:'#f0c7a5',hair:'#231a33',top:'#6b4ce6',pants:'#1d1b33',shoe:'#f4f1ff',eye:'#5e7cff',hairStyle:'short',acc:'none'};
+const P={height:1.83,headScale:.94,shoulder:1.28,chest:1.26,waist:1.02,hip:1.06,armLen:1.04,legLen:1.04,muscle:1,belly:0,clay:true,
+  skin:'#f4f3f7',hair:'#e3e1eb',top:'#f4f3f7',pants:'#f2f1f6',shoe:'#efedf4',eye:'#dad7e4',hairStyle:'short',acc:'none'};
 let currentMode='char';
 
 function resize(){ const w=stage.clientWidth,h=stage.clientHeight; if(w&&h){ renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); } }
@@ -267,86 +282,129 @@ function sphere(r,material,ws,hs){ return mesh(new THREE.SphereGeometry(r,ws||20
 function box(w,h,d,material){ return mesh(new THREE.BoxGeometry(w,h,d),material); }
 
 function clearCharacter(){ if(characterRoot){ scene.remove(characterRoot); characterRoot=null; } joints={}; hairMeshes=[]; accessoryMeshes=[]; character=null; }
+function latheMesh(profile, material, zScale, seg){
+  const pts=[]; for(let i=0;i<profile.length;i++) pts.push(new THREE.Vector2(Math.max(0.0001,profile[i][0]),profile[i][1]));
+  const m=mesh(new THREE.LatheGeometry(pts, seg||28), material); m.scale.z=zScale||1; return m;
+}
 function buildCharacter(){
   clearCharacter();
-  const s=P.height/1.72;
-  const skin=mat(P.skin,{roughness:.68}), top=mat(P.top,{roughness:.6}), pants=mat(P.pants,{roughness:.68}), shoe=mat(P.shoe,{roughness:.4});
-  const hairM=mat(P.hair,{roughness:.5}); const eyeM=mat(P.eye,{roughness:.2,metalness:.1,emissive:new THREE.Color(P.eye).multiplyScalar(.12)});
+  const s=P.height/1.72, hs=P.headScale;
+  const clay=!!P.clay;
+  // 白模：统一纯白哑光 + 细微冷暖区分结构；上色：按用户选的肤色/服装色
+  const skinM=mat(clay?'#f4f3f7':P.skin,{roughness:clay?.86:.68,metalness:0});
+  const topM=mat(clay?'#f4f3f7':P.top,{roughness:clay?.86:.6,metalness:0});
+  const pantsM=mat(clay?'#f2f1f6':P.pants,{roughness:clay?.86:.68,metalness:0});
+  const shoeM=mat(clay?'#efedf4':P.shoe,{roughness:clay?.8:.4,metalness:clay?0:.04});
+  const hairM=mat(clay?'#e3e1eb':P.hair,{roughness:clay?.8:.5,metalness:0});
+  const eyeM=mat(clay?'#dad7e4':P.eye,{roughness:clay?.55:.2,metalness:0,emissive:new THREE.Color(clay?'#dad7e4':P.eye).multiplyScalar(clay?.02:.1)});
+  const browM=mat(clay?'#cfcbdc':P.hair,{roughness:.65});
+  const lipM=mat(clay?'#d8d4e2':'#b25b6b',{roughness:.55});
+  const bodyM=clay?skinM:topM, legM=clay?skinM:pantsM, armM=skinM;
   const root=new THREE.Group(); characterRoot=root; scene.add(root); character=root;
-  const hipY=0.92*s*P.legLen, legHipW=0.115*s*P.hip;
+  const hipY=0.82*s*P.legLen+0.058*s;
+  // 骨盆 / 臀腿衔接
   const hips=new THREE.Group(); hips.position.set(0,hipY,0); root.add(hips); joints.hips=hips;
-  // 骨盆
-  const pelvis=sphere(0.155*s, pants); pelvis.scale.set(1.35*P.hip,0.72,0.95*P.waist+0.2); pelvis.position.y=0.02*s; hips.add(pelvis);
-  const waist=new THREE.Group(); waist.position.y=0.08*s; hips.add(waist); joints.waist=waist;
-  const torsoH=0.32*s;
-  const torso=limb(0.125*s,torsoH,top); torso.scale.set(1.15*P.shoulder,1,0.82*P.chest+0.12); torso.position.y=torsoH*0.42; waist.add(torso);
-  // 胸肌
-  if(P.muscle>0.05){
-    for(const side of [-1,1]){ const pec=sphere(0.075*s,top,16,12); pec.scale.set(1.15,0.72+0.15*P.muscle,0.55); pec.position.set(side*0.075*s*P.shoulder,torsoH*0.56,0.095*s*(0.9+0.2*P.chest)); waist.add(pec); }
+  const pelvis=latheMesh([[0.0001,-0.095*s],[0.088*s*P.hip,-0.082*s],[0.128*s*P.hip,-0.035*s],[0.136*s*P.hip,0.02*s],[0.115*s*P.waist,0.065*s],[0.0001,0.075*s]], legM, (0.78+0.08*P.chest), 26);
+  hips.add(pelvis);
+  for(const side of [-1,1]){
+    const glute=sphere(0.082*s*P.hip,legM,20,14); glute.scale.set(0.95,0.95,0.85); glute.position.set(side*0.062*s*P.hip,-0.012*s,-0.055*s); hips.add(glute);
   }
-  if(P.belly>0.02){ const belly=sphere(0.135*s,top,18,14); belly.scale.set(1.1*P.waist,0.9*P.belly+0.25,0.9*P.waist); belly.position.set(0,torsoH*0.12,0.03*s); waist.add(belly); }
-  // 衣摆/裤腰
-  const belt=cylinder(0.14*s,0.15*s,0.045*s,mat('#2b2148',{roughness:.5}),20); belt.scale.set(1.25*P.waist,1,0.85*P.waist); belt.position.y=0.03*s; waist.add(belt);
-  // 脖子与头
-  const neck=new THREE.Group(); neck.position.set(0,torsoH*0.92,0); waist.add(neck); joints.neck=neck;
-  const neckMesh=cylinder(0.045*s,0.052*s,0.08*s,skin); neckMesh.position.y=0.035*s; neck.add(neckMesh);
-  const headG=new THREE.Group(); headG.position.y=0.09*s; neck.add(headG); joints.head=headG;
-  const hs=P.headScale;
-  const head=sphere(0.115*s*hs,skin,26,20); head.scale.set(0.9,1.02,0.92); head.position.y=0.1*s*hs; headG.add(head);
-  // 耳朵
-  for(const side of [-1,1]){ const ear=sphere(0.025*s*hs,skin,12,10); ear.scale.set(0.55,1,0.7); ear.position.set(side*0.102*s*hs,0.1*s*hs,0); headG.add(ear); }
-  // 眼睛
-  for(const side of [-1,1]){ const eye=sphere(0.017*s*hs,eyeM,12,10); eye.scale.set(1,1.15,0.45); eye.position.set(side*0.038*s*hs,0.108*s*hs,0.103*s*hs); headG.add(eye);
-    const brow=box(0.042*s*hs,0.008*s*hs,0.01*s*hs,mat(P.hair)); brow.position.set(side*0.038*s*hs,0.136*s*hs,0.102*s*hs); brow.rotation.z=side*-0.08; headG.add(brow); }
-  const nose=sphere(0.012*s*hs,skin,10,8); nose.scale.set(0.8,0.9,1.1); nose.position.set(0,0.088*s*hs,0.112*s*hs); headG.add(nose);
-  const mouth=box(0.04*s*hs,0.006*s*hs,0.008*s*hs,mat('#b25b6b')); mouth.position.set(0,0.058*s*hs,0.104*s*hs); headG.add(mouth);
-  // 头发
-  const hg=new THREE.Group(); headG.add(hg);
-  if(P.hairStyle!=='none'){
-    const cap=sphere(0.122*s*hs,hairM,24,18); cap.scale.set(0.95,0.98,0.98); cap.position.set(0,0.125*s*hs,-0.008*s*hs); hg.add(cap); hairMeshes.push(cap);
-    const fringe=box(0.19*s*hs,0.05*s*hs,0.06*s*hs,hairM); fringe.position.set(0,0.19*s*hs,0.065*s*hs); fringe.rotation.x=-0.25; hg.add(fringe); hairMeshes.push(fringe);
-    if(P.hairStyle==='long'||P.hairStyle==='bun'){
-      const back=limb(0.09*s*hs,0.25*s*hs,hairM,14); back.position.set(0,0.02*s*hs,-0.075*s*hs); back.scale.set(1.15,1,0.55); hg.add(back); hairMeshes.push(back);
-      for(const side of [-1,1]){ const sideHair=limb(0.045*s*hs,0.2*s*hs,hairM,12); sideHair.position.set(side*0.1*s*hs,0.03*s*hs,-0.01*s*hs); sideHair.scale.set(0.8,1,0.9); hg.add(sideHair); hairMeshes.push(sideHair); }
+  const waist=new THREE.Group(); waist.position.y=0.068*s; hips.add(waist); joints.waist=waist;
+  // 胸廓 / 腰腹（Lathe 平滑曲面，比圆柱自然）
+  const torsoZ=0.60+0.09*P.chest;
+  const cm=0.82+0.22*P.muscle;
+  const chestW=0.168*s*(0.72+0.32*P.chest)*cm;
+  const waistW=0.108*s*P.waist*(0.92+0.08*P.chest);
+  const shoulderW=0.158*s*P.shoulder;
+  const tprof=[
+    [0.0001,-0.035*s],[0.115*s*P.waist,-0.028*s],[waistW,0.025*s],[waistW*1.01,0.095*s],
+    [chestW*0.76,0.175*s],[chestW,0.245*s],[shoulderW,0.305*s],[shoulderW*0.72,0.345*s],[0.078*s,0.372*s],[0.0001,0.38*s]
+  ];
+  const torso=latheMesh(tprof, bodyM, torsoZ, 30); waist.add(torso);
+  // 背阔肌 / 斜方肌 / 胸肌 / 腹肌
+  for(const side of [-1,1]){
+    const lat=sphere(0.060*s*(0.75+0.3*P.muscle),bodyM,18,14); lat.scale.set(0.65,1.2,0.85); lat.position.set(side*0.118*s*P.shoulder,0.265*s,-0.015*s); waist.add(lat);
+    const trap=sphere(0.056*s,bodyM,18,14); trap.scale.set(1.05,0.55,0.85); trap.position.set(side*0.076*s*P.shoulder,0.345*s,-0.008*s); waist.add(trap);
+    if(P.muscle>0.12 && P.belly<0.62){
+      const pec=sphere(0.078*s*(0.82+0.25*P.muscle),bodyM,24,18); pec.scale.set(1.22,0.76,0.55); pec.position.set(side*0.074*s*P.shoulder,0.253*s,0.086*s*(0.86+0.18*P.chest)); waist.add(pec);
     }
-    if(P.hairStyle==='bun'){ const bun=sphere(0.055*s*hs,hairM,16,12); bun.position.set(0,0.245*s*hs,-0.03*s*hs); hg.add(bun); hairMeshes.push(bun); }
-    if(P.hairStyle==='spiky'){ for(let i=0;i<7;i++){ const sp=mesh(new THREE.ConeGeometry(0.028*s*hs,0.085*s*hs,8),hairM); const a=(i/7)*Math.PI*2; sp.position.set(Math.cos(a)*0.07*s*hs,0.235*s*hs+Math.sin(i)*0.01,Math.sin(a)*0.07*s*hs); sp.rotation.z=Math.cos(a)*0.35; sp.rotation.x=Math.sin(a)*-0.35; hg.add(sp); hairMeshes.push(sp); } }
+    if(P.muscle>0.22 && P.belly<0.32){
+      for(let r=0;r<3;r++){ const ab=sphere(0.027*s*(0.9+0.25*P.muscle),bodyM,16,12); ab.scale.set(0.9,0.78,0.36); ab.position.set(side*0.033*s*(0.95+0.1*P.waist),0.183*s-r*0.036*s,0.095*s*(0.86+0.16*P.chest)); waist.add(ab); }
+      const ob=sphere(0.030*s,bodyM,14,12); ob.scale.set(0.7,1.25,0.55); ob.position.set(side*0.085*s*P.waist,0.125*s,0.045*s); waist.add(ob);
+    }
+  }
+  if(P.belly>0.03){ const belly=sphere(0.128*s,bodyM,22,16); belly.scale.set(1.0*P.waist,0.62+0.55*P.belly,0.85); belly.position.set(0,0.08*s,0.018*s); waist.add(belly); }
+  if(!clay){ const belt=cylinder(0.136*s,0.143*s,0.042*s,mat('#2b2148',{roughness:.5}),24); belt.scale.set(1.2*P.waist,1,0.82*P.waist); belt.position.y=0.022*s; waist.add(belt); }
+  // 脖子与头
+  const neck=new THREE.Group(); neck.position.set(0,0.382*s,0); waist.add(neck); joints.neck=neck;
+  const neckMesh=cylinder(0.052*s,0.061*s,0.095*s,skinM,24); neckMesh.position.y=0.042*s; neck.add(neckMesh);
+  const headG=new THREE.Group(); headG.position.y=0.105*s; neck.add(headG); joints.head=headG;
+  const hy=0.105*s*hs;
+  const cranium=sphere(0.108*s*hs,skinM,32,24); cranium.scale.set(0.90,1.06,0.96); cranium.position.y=hy; headG.add(cranium);
+  const jaw=sphere(0.090*s*hs,skinM,28,20); jaw.scale.set(0.82,0.74,0.86); jaw.position.set(0,0.058*s*hs,0.008*s*hs); headG.add(jaw);
+  const chin=sphere(0.034*s*hs,skinM,18,14); chin.scale.set(1.0,0.78,0.85); chin.position.set(0,0.022*s*hs,0.070*s*hs); headG.add(chin);
+  for(const side of [-1,1]){
+    const cheek=sphere(0.040*s*hs,skinM,18,14); cheek.scale.set(0.78,0.62,0.55); cheek.position.set(side*0.060*s*hs,0.086*s*hs,0.060*s*hs); headG.add(cheek);
+    const browR=sphere(0.030*s*hs,skinM,18,12); browR.scale.set(1.65,0.38,0.55); browR.position.set(side*0.034*s*hs,0.140*s*hs,0.085*s*hs); headG.add(browR);
+    const ear=sphere(0.026*s*hs,skinM,16,12); ear.scale.set(0.5,1.0,0.7); ear.position.set(side*0.099*s*hs,0.095*s*hs,-0.004*s*hs); headG.add(ear);
+    const eye=sphere(0.0155*s*hs,eyeM,16,12); eye.scale.set(1.05,0.72,0.46); eye.position.set(side*0.038*s*hs,0.112*s*hs,0.095*s*hs); headG.add(eye);
+    const brow=box(0.042*s*hs,0.0065*s*hs,0.008*s*hs,browM); brow.position.set(side*0.038*s*hs,0.135*s*hs,0.098*s*hs); brow.rotation.z=side*-0.10; headG.add(brow);
+  }
+  const noseBridge=sphere(0.019*s*hs,skinM,18,14); noseBridge.scale.set(0.72,1.55,0.9); noseBridge.position.set(0,0.104*s*hs,0.104*s*hs); headG.add(noseBridge);
+  const noseTip=sphere(0.0175*s*hs,skinM,16,12); noseTip.scale.set(1.05,0.9,1.0); noseTip.position.set(0,0.084*s*hs,0.115*s*hs); headG.add(noseTip);
+  const lips=sphere(0.022*s*hs,lipM,18,10); lips.scale.set(1.9,0.34,0.55); lips.position.set(0,0.047*s*hs,0.094*s*hs); headG.add(lips);
+  // 发型（白模也保留同色雕塑发型，轮廓更帅气）
+  if(P.hairStyle!=='none'){
+    const cap=sphere(0.112*s*hs,hairM,30,22); cap.scale.set(0.99,1.02,1.02); cap.position.set(0,0.142*s*hs,-0.012*s*hs); headG.add(cap); hairMeshes.push(cap);
+    const quiff=sphere(0.060*s*hs,hairM,24,16); quiff.scale.set(1.42,0.60,0.82); quiff.position.set(0.012*s*hs,0.208*s*hs,0.048*s*hs); quiff.rotation.x=0.28; quiff.rotation.z=-0.08; headG.add(quiff); hairMeshes.push(quiff);
+    for(const side of [-1,1]){ const sideHair=sphere(0.034*s*hs,hairM,18,14); sideHair.scale.set(0.52,1.2,0.85); sideHair.position.set(side*0.098*s*hs,0.125*s*hs,0.002*s*hs); headG.add(sideHair); hairMeshes.push(sideHair); }
+    if(P.hairStyle==='long'||P.hairStyle==='bun'){ const back=limb(0.088*s*hs,0.26*s*hs,hairM,16); back.position.set(0,0.03*s*hs,-0.07*s*hs); back.scale.set(1.1,1,0.55); headG.add(back); hairMeshes.push(back); for(const side of [-1,1]){ const sh=limb(0.042*s*hs,0.2*s*hs,hairM,12); sh.position.set(side*0.098*s*hs,0.04*s*hs,-0.01*s*hs); sh.scale.set(0.8,1,0.85); headG.add(sh); hairMeshes.push(sh); } }
+    if(P.hairStyle==='bun'){ const bun=sphere(0.055*s*hs,hairM,18,14); bun.position.set(0,0.245*s*hs,-0.04*s*hs); headG.add(bun); hairMeshes.push(bun); }
+    if(P.hairStyle==='spiky'){ for(let i=0;i<8;i++){ const sp=mesh(new THREE.ConeGeometry(0.026*s*hs,0.08*s*hs,8),hairM); const a=(i/8)*Math.PI*2; sp.position.set(Math.cos(a)*0.065*s*hs,0.238*s*hs+Math.sin(i)*0.008,Math.sin(a)*0.065*s*hs); sp.rotation.z=Math.cos(a)*0.35; sp.rotation.x=Math.sin(a)*-0.35; headG.add(sp); hairMeshes.push(sp); } }
   }
   // 配饰
-  if(P.acc==='glasses'){ const gm=mat('#1b1630',{metalness:.5,roughness:.25}); for(const side of [-1,1]){ const lens=mesh(new THREE.TorusGeometry(0.033*s*hs,0.006*s*hs,8,20),gm); lens.position.set(side*0.039*s*hs,0.108*s*hs,0.108*s*hs); headG.add(lens); accessoryMeshes.push(lens); } const bridge=box(0.022*s*hs,0.006*s*hs,0.006*s*hs,gm); bridge.position.set(0,0.108*s*hs,0.11*s*hs); headG.add(bridge); accessoryMeshes.push(bridge); }
-  if(P.acc==='hat'){ const hatM=mat('#2d2450'); const brim=cylinder(0.17*s*hs,0.19*s*hs,0.02*s*hs,hatM,28); brim.position.set(0,0.205*s*hs,0); headG.add(brim); const crown=cylinder(0.105*s*hs,0.12*s*hs,0.11*s*hs,hatM,24); crown.position.set(0,0.265*s*hs,0); headG.add(crown); accessoryMeshes.push(brim,crown); }
-  if(P.acc==='earring'){ for(const side of [-1,1]){ const ring=mesh(new THREE.TorusGeometry(0.018*s,0.004*s,8,16),mat('#ffd36e',{metalness:.8,roughness:.2})); ring.position.set(side*0.108*s*hs,0.072*s*hs,0); headG.add(ring); accessoryMeshes.push(ring); } }
+  if(P.acc==='glasses'){ const gm=mat('#1b1630',{metalness:.5,roughness:.25}); for(const side of [-1,1]){ const lens=mesh(new THREE.TorusGeometry(0.033*s*hs,0.0055*s*hs,8,22),gm); lens.position.set(side*0.039*s*hs,0.110*s*hs,0.104*s*hs); headG.add(lens); accessoryMeshes.push(lens); } const bridge=box(0.022*s*hs,0.006*s*hs,0.006*s*hs,gm); bridge.position.set(0,0.110*s*hs,0.106*s*hs); headG.add(bridge); accessoryMeshes.push(bridge); }
+  if(P.acc==='hat'){ const hatM=mat('#2d2450'); const brim=cylinder(0.17*s*hs,0.19*s*hs,0.02*s*hs,hatM,28); brim.position.set(0,0.208*s*hs,0); headG.add(brim); const crown=cylinder(0.105*s*hs,0.12*s*hs,0.11*s*hs,hatM,24); crown.position.set(0,0.268*s*hs,0); headG.add(crown); accessoryMeshes.push(brim,crown); }
+  if(P.acc==='earring'){ for(const side of [-1,1]){ const ring=mesh(new THREE.TorusGeometry(0.018*s,0.004*s,8,16),mat('#ffd36e',{metalness:.8,roughness:.2})); ring.position.set(side*0.106*s*hs,0.072*s*hs,0); headG.add(ring); accessoryMeshes.push(ring); } }
   if(P.acc==='mask'){ const mask=box(0.17*s*hs,0.08*s*hs,0.03*s*hs,mat('#b8c4ff')); mask.position.set(0,0.055*s*hs,0.096*s*hs); headG.add(mask); accessoryMeshes.push(mask); }
 
-  // 手臂
+  // 手臂（A-pose 自然下垂略外展，带三角肌/肱二头肌/前臂肌群/手掌手指）
   function buildArm(side){
-    const shoulder=new THREE.Group(); shoulder.position.set(side*0.17*s*P.shoulder, torsoH*0.78, 0); waist.add(shoulder); joints['shoulder'+(side<0?'L':'R')]=shoulder;
-    const cap=sphere(0.072*s*(0.75+0.25*P.muscle),top,16,12); cap.position.y=-0.005*s; shoulder.add(cap);
-    const upperLen=0.26*s*P.armLen;
-    const upper=limb(0.055*s*(0.8+0.35*P.muscle),upperLen,top); upper.position.y=-upperLen/2; shoulder.add(upper);
+    const shoulder=new THREE.Group(); shoulder.position.set(side*0.198*s*P.shoulder, 0.315*s, 0); waist.add(shoulder); joints['shoulder'+(side<0?'L':'R')]=shoulder;
+    const deltoid=sphere(0.068*s*(0.80+0.28*P.muscle),armM,24,16); deltoid.scale.set(1.05,1.02,1.0); deltoid.position.set(side*0.012*s,0.0,0); shoulder.add(deltoid);
+    const upperLen=0.265*s*P.armLen;
+    const upper=limb(0.052*s*(0.82+0.30*P.muscle),upperLen,armM,20); upper.position.y=-upperLen/2; shoulder.add(upper);
+    const biceps=sphere(0.050*s*(0.82+0.32*P.muscle),armM,20,14); biceps.scale.set(0.95,1.62,0.95); biceps.position.set(0,-upperLen*0.44,0.014*s); shoulder.add(biceps);
+    const triceps=sphere(0.045*s*(0.82+0.25*P.muscle),armM,18,14); triceps.scale.set(0.9,1.5,0.9); triceps.position.set(0,-upperLen*0.42,-0.018*s); shoulder.add(triceps);
     const elbow=new THREE.Group(); elbow.position.y=-upperLen; shoulder.add(elbow); joints['elbow'+(side<0?'L':'R')]=elbow;
-    const foreLen=0.24*s*P.armLen;
-    const fore=limb(0.047*s*(0.8+0.3*P.muscle),foreLen,skin); fore.position.y=-foreLen/2; elbow.add(fore);
+    const elb=sphere(0.047*s,armM,18,14); elbow.add(elb);
+    const foreLen=0.245*s*P.armLen;
+    const fore=cylinder(0.048*s,0.036*s,foreLen,armM,22); fore.position.y=-foreLen/2; elbow.add(fore);
+    const foreMuscle=sphere(0.045*s*(0.85+0.2*P.muscle),armM,18,14); foreMuscle.scale.set(0.9,1.45,0.9); foreMuscle.position.set(0,-foreLen*0.3,0.01*s); elbow.add(foreMuscle);
     const wrist=new THREE.Group(); wrist.position.y=-foreLen; elbow.add(wrist); joints['wrist'+(side<0?'L':'R')]=wrist;
-    const hand=sphere(0.052*s,skin,14,12); hand.scale.set(0.85,1.15,0.65); hand.position.y=-0.035*s; wrist.add(hand);
+    const palm=sphere(0.043*s,armM,18,14); palm.scale.set(0.95,1.1,0.55); palm.position.y=-0.034*s; wrist.add(palm);
+    for(let i=0;i<4;i++){ const f=limb(0.0095*s,0.068*s,armM,8); f.position.set((i-1.5)*0.017*s,-0.092*s,0.002*s); wrist.add(f); }
+    const thumb=limb(0.011*s,0.05*s,armM,8); thumb.position.set(side*-0.036*s,-0.045*s,0.008*s); thumb.rotation.z=side*0.55; wrist.add(thumb);
   }
   buildArm(-1); buildArm(1);
-  // 腿
+  // 腿（股四头肌/小腿肌群/脚掌脚趾）
   function buildLeg(side){
-    const thighG=new THREE.Group(); thighG.position.set(side*legHipW,0,0); hips.add(thighG); joints['hip'+(side<0?'L':'R')]=thighG;
+    const thighG=new THREE.Group(); thighG.position.set(side*0.098*s*P.hip,0,0); hips.add(thighG); joints['hip'+(side<0?'L':'R')]=thighG;
     const upperLen=0.42*s*P.legLen;
-    const thigh=limb(0.078*s*(0.85+0.18*P.hip),upperLen,pants); thigh.position.y=-upperLen/2; thighG.add(thigh);
+    const thigh=cylinder(0.086*s*(0.9+0.16*P.hip),0.060*s,upperLen,legM,24); thigh.position.y=-upperLen/2; thighG.add(thigh);
+    const quad=sphere(0.068*s*(0.85+0.22*P.muscle),legM,20,14); quad.scale.set(0.78,1.55,0.85); quad.position.set(side*-0.010*s,-upperLen*0.40,0.026*s); thighG.add(quad);
     const knee=new THREE.Group(); knee.position.y=-upperLen; thighG.add(knee); joints['knee'+(side<0?'L':'R')]=knee;
-    const shinLen=0.4*s*P.legLen;
-    const shin=limb(0.058*s,pants); const shinMesh=limb(0.058*s,shinLen,pants); shinMesh.position.y=-shinLen/2; knee.add(shinMesh);
+    const kneecap=sphere(0.056*s,legM,20,14); kneecap.scale.set(0.95,0.85,0.95); knee.add(kneecap);
+    const shinLen=0.40*s*P.legLen;
+    const shin=cylinder(0.056*s,0.037*s,shinLen,legM,22); shin.position.y=-shinLen/2; knee.add(shin);
+    const calf=sphere(0.053*s*(0.85+0.2*P.muscle),legM,20,14); calf.scale.set(0.82,1.45,0.86); calf.position.set(0,-shinLen*0.30,-0.018*s); knee.add(calf);
     const ankle=new THREE.Group(); ankle.position.y=-shinLen; knee.add(ankle); joints['ankle'+(side<0?'L':'R')]=ankle;
-    const foot=box(0.095*s,0.065*s,0.2*s,shoe); foot.position.set(0,-0.03*s,0.045*s); ankle.add(foot);
-    const toe=box(0.088*s,0.05*s,0.08*s,shoe); toe.position.set(0,-0.038*s,0.145*s); ankle.add(toe);
+    const foot=sphere(0.050*s,shoeM,20,14); foot.scale.set(1.0,0.55,2.05); foot.position.set(0,-0.030*s,0.052*s); ankle.add(foot);
+    const toe=sphere(0.044*s,shoeM,16,12); toe.scale.set(1.05,0.5,0.9); toe.position.set(0,-0.034*s,0.145*s); ankle.add(toe);
   }
   buildLeg(-1); buildLeg(1);
 
-  // 防穿模微调：肢体关节加微小外扩，同时限制关键关节角度
-  root.traverse(o=>{ if(o.isMesh){ o.scale.multiplyScalar(1.001); } });
+  root.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
   controls.target.set(0, P.height*0.52, 0);
   applyPose(0); updateHud();
   return root;
@@ -357,10 +415,14 @@ function bindRange(id, key, fmt){ const el=$('#'+id); if(!el) return; el.addEven
 bindRange('pHeight','height',v=>v.toFixed(2)+'m'); bindRange('pHeadScale','headScale',v=>v.toFixed(2)); bindRange('pShoulder','shoulder',v=>v.toFixed(2));
 bindRange('pChest','chest',v=>v.toFixed(2)); bindRange('pWaist','waist',v=>v.toFixed(2)); bindRange('pHip','hip',v=>v.toFixed(2));
 bindRange('pArmLen','armLen',v=>v.toFixed(2)); bindRange('pLegLen','legLen',v=>v.toFixed(2)); bindRange('pMuscle','muscle',v=>v.toFixed(2)); bindRange('pBelly','belly',v=>v.toFixed(2));
-[['cSkin','skin'],['cHair','hair'],['cTop','top'],['cPants','pants'],['cShoe','shoe'],['cEye','eye']].forEach(([id,k])=>$('#'+id).addEventListener('input',e=>{ P[k]=e.target.value; buildCharacter(); }));
+[['cSkin','skin'],['cHair','hair'],['cTop','top'],['cPants','pants'],['cShoe','shoe'],['cEye','eye']].forEach(([id,k])=>$('#'+id).addEventListener('input',e=>{ P[k]=e.target.value; P.clay=false; document.querySelectorAll('#paintMode button').forEach(x=>x.classList.toggle('on',x.dataset.clay==='0')); buildCharacter(); }));
+const PAINT_PRESETS={warm:{skin:'#e8b48f',hair:'#231a33',top:'#6b4ce6',pants:'#1d1b33',shoe:'#f4f1ff',eye:'#5e7cff'},cool:{skin:'#f4d6c4',hair:'#3b2b45',top:'#8d7bff',pants:'#24213d',shoe:'#ffffff',eye:'#6b8cff'},dark:{skin:'#8a5a3c',hair:'#120d18',top:'#1d1830',pants:'#12101d',shoe:'#f0c45a',eye:'#c89b3c'},sport:{skin:'#e8b48f',hair:'#231a33',top:'#ff5d73',pants:'#22243a',shoe:'#f7f7fb',eye:'#5e7cff'},mecha:{skin:'#c9ccd6',hair:'#7f8598',top:'#606678',pants:'#383c4c',shoe:'#aeb4c4',eye:'#7ff3ff'}};
+document.querySelectorAll('#paintMode button').forEach(b=>b.addEventListener('click',()=>{ P.clay=b.dataset.clay==='1'; if(P.clay){ P.skin='#f4f3f7'; P.top='#f4f3f7'; P.pants='#f2f1f6'; P.shoe='#efedf4'; P.hair='#e3e1eb'; P.eye='#dad7e4'; } document.querySelectorAll('#paintMode button').forEach(x=>x.classList.toggle('on',x===b)); syncInputs(); buildCharacter(); }));
+document.querySelectorAll('#colorPresets button').forEach(b=>b.addEventListener('click',()=>{ Object.assign(P,PAINT_PRESETS[b.dataset.cp]||{}); P.clay=false; document.querySelectorAll('#paintMode button').forEach(x=>x.classList.toggle('on',x.dataset.clay==='0')); syncInputs(); buildCharacter(); }));
 $('#sHair').addEventListener('change',e=>{ P.hairStyle=e.target.value; buildCharacter(); });
 $('#sAcc').addEventListener('change',e=>{ P.acc=e.target.value; buildCharacter(); });
 const PRESETS={
+  white:{height:1.83,headScale:.94,shoulder:1.28,chest:1.26,waist:1.02,hip:1.06,armLen:1.04,legLen:1.04,muscle:1,belly:0},
   default:{height:1.72,headScale:1,shoulder:1,chest:1,waist:1,hip:1,armLen:1,legLen:1,muscle:.3,belly:0},
   slim:{height:1.7,headScale:.96,shoulder:.84,chest:.85,waist:.8,hip:.9,armLen:1.04,legLen:1.06,muscle:.12,belly:0},
   strong:{height:1.82,headScale:.96,shoulder:1.32,chest:1.28,waist:1.05,hip:1.05,armLen:1.08,legLen:1.02,muscle:.95,belly:.08},
@@ -373,11 +435,12 @@ function syncInputs(){
   for(const id in map){ const el=$('#'+id); if(el){ el.value=P[map[id]]; const v=$('#v'+id.slice(1)); if(v) v.textContent=(id==='pHeight'?P.height.toFixed(2)+'m':Number(P[map[id]]).toFixed(2)); } }
   $('#cSkin').value=P.skin; $('#cHair').value=P.hair; $('#cTop').value=P.top; $('#cPants').value=P.pants; $('#cShoe').value=P.shoe; $('#cEye').value=P.eye;
   $('#sHair').value=P.hairStyle; $('#sAcc').value=P.acc;
+  document.querySelectorAll('#paintMode button').forEach(b=>b.classList.toggle('on',(b.dataset.clay==='1')===!!P.clay));
 }
 $('#charPresets').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) applyPreset(b.dataset.p); });
 function randHex(h,s,l){ return '#'+new THREE.Color().setHSL(h,s,l).getHexString(); }
 $('#btnRandomChar').onclick=()=>{ P.height=1.45+Math.random()*0.5; P.headScale=.85+Math.random()*.45; P.shoulder=.8+Math.random()*.55; P.chest=.85+Math.random()*.4; P.waist=.78+Math.random()*.45; P.hip=.85+Math.random()*.4; P.armLen=.85+Math.random()*.3; P.legLen=.85+Math.random()*.35; P.muscle=Math.random(); P.belly=Math.random()*.5; const base=Math.random(); P.skin=randHex(0.05+Math.random()*.05,.4+Math.random()*.25,.65+Math.random()*.2); P.hair=randHex(base,.35,.2+Math.random()*.25); P.top=randHex(base,.55+Math.random()*.25,.45+Math.random()*.2); P.pants=randHex((base+.5)%1,.25,.2+Math.random()*.15); P.shoe=randHex(base,.1,.8); P.eye=randHex((base+.3)%1,.7,.55); P.hairStyle=['short','long','bun','spiky'][Math.floor(Math.random()*4)]; P.acc=['none','glasses','hat','earring','mask'][Math.floor(Math.random()*5)]; syncInputs(); $$('#charPresets button').forEach(b=>b.classList.remove('on')); buildCharacter(); };
-$('#btnResetChar').onclick=()=>{ Object.assign(P,PRESETS.default,{skin:'#f0c7a5',hair:'#231a33',top:'#6b4ce6',pants:'#1d1b33',shoe:'#f4f1ff',eye:'#5e7cff',hairStyle:'short',acc:'none'}); syncInputs(); applyPreset('default'); };
+$('#btnResetChar').onclick=()=>{ Object.assign(P,PRESETS.white,{clay:true,skin:'#f4f3f7',hair:'#e3e1eb',top:'#f4f3f7',pants:'#f2f1f6',shoe:'#efedf4',eye:'#dad7e4',hairStyle:'short',acc:'none'}); syncInputs(); buildCharacter(); $$('#charPresets button').forEach(b=>b.classList.toggle('on',b.dataset.p==='white')); };
 $('#btnResetCam').onclick=()=>{ camera.position.set(2.3,1.75,3.6); controls.target.set(0,P.height*0.52,0); controls.update(); };
 $('#btnShot').onclick=()=>{ renderer.render(scene,camera); const url=renderer.domElement.toDataURL('image/png'); const a=document.createElement('a'); a.href=url; a.download='3d-角色-'+Date.now()+'.png'; a.click(); SLX.toast('已截图 PNG'); };
 
@@ -389,10 +452,10 @@ function applyPose(t){
   const A=anim.amp, sp=anim.oneShot?t:t*anim.speed, n=anim.name;
   // 复位
   ['shoulderL','shoulderR','elbowL','elbowR','wristL','wristR','hipL','hipR','kneeL','kneeR','ankleL','ankleR','waist','neck','head'].forEach(k=>{ if(joints[k]) joints[k].rotation.set(0,0,0); });
-  joints.hips.position.y = 0.92*(P.height/1.72)*P.legLen;
+  const _hs=(P.height/1.72); joints.hips.position.y = 0.82*_hs*P.legLen + 0.058*_hs;
   joints.hips.rotation.set(0,0,0);
   const swing=Math.sin(sp*(n==='run'?9:5))*A;
-  if(n==='idle'){ joints.hips.position.y += Math.sin(sp*1.8)*0.008; setRot('waist',Math.sin(sp*1.8)*0.02,Math.sin(sp*0.9)*0.03,0); setRot('shoulderL',0.04,0,0.08+Math.sin(sp*1.8)*0.015); setRot('shoulderR',0.04,0,-0.08-Math.sin(sp*1.8)*0.015); setRot('elbowL',-0.12,0,0); setRot('elbowR',-0.12,0,0); setRot('head',Math.sin(sp*0.7)*0.03,Math.sin(sp*0.45)*0.08,0); }
+  if(n==='idle'){ joints.hips.position.y += Math.sin(sp*1.8)*0.008; setRot('waist',Math.sin(sp*1.8)*0.02,Math.sin(sp*0.9)*0.03,0); setRot('shoulderL',0.04,0,0.16+Math.sin(sp*1.8)*0.015); setRot('shoulderR',0.04,0,-0.16-Math.sin(sp*1.8)*0.015); setRot('elbowL',-0.12,0,0); setRot('elbowR',-0.12,0,0); setRot('head',Math.sin(sp*0.7)*0.03,Math.sin(sp*0.45)*0.08,0); }
   else if(n==='walk'||n==='run'){ const r=n==='run'?1.5:0.72; joints.hips.position.y += Math.abs(Math.sin(sp*(n==='run'?9:5)))*(n==='run'?0.07:0.025); setRot('hipL',limit(swing*r,-1.6,1.2),0,0); setRot('hipR',limit(-swing*r,-1.6,1.2),0,0); setRot('kneeL',Math.max(0,Math.sin(sp*(n==='run'?9:5)+0.8))*r*0.9,0,0); setRot('kneeR',Math.max(0,Math.sin(sp*(n==='run'?9:5)+0.8+Math.PI))*r*0.9,0,0); setRot('ankleL',Math.sin(sp+1)*0.25,0,0); setRot('ankleR',-Math.sin(sp+1)*0.25,0,0); setRot('shoulderL',-swing*r*0.75,0,0.08); setRot('shoulderR',swing*r*0.75,0,-0.08); setRot('elbowL',-0.35-Math.max(0,swing)*0.5,0,0); setRot('elbowR',-0.35-Math.max(0,-swing)*0.5,0,0); setRot('waist',0.06*(n==='run'?1.5:1),Math.sin(sp)*0.06,0); setRot('head',-0.03,0,0); }
   else if(n==='wave'){ setRot('shoulderR',-0.1,0,-2.15); setRot('elbowR',0,0,0.35+Math.sin(sp*7)*0.5); setRot('wristR',0,0,Math.sin(sp*7+0.6)*0.35); setRot('shoulderL',0.05,0,0.1); setRot('head',0,0.15,0.05*Math.sin(sp*2)); setRot('waist',0,0.08,0); }
   else if(n==='dance'){ const d=sp*3.2; joints.hips.position.y += Math.abs(Math.sin(d*2))*0.055; joints.hips.rotation.z=Math.sin(d)*0.14*A; joints.hips.rotation.y=Math.sin(d*0.5)*0.28*A; setRot('waist',Math.sin(d)*0.16*A,Math.sin(d+1)*0.25*A,Math.sin(d*2)*0.14); setRot('shoulderL',-1.2+Math.sin(d)*0.8,0,0.7+Math.sin(d*2)*0.35); setRot('shoulderR',-1.2-Math.sin(d)*0.8,0,-0.7-Math.sin(d*2)*0.35); setRot('elbowL',-0.9+Math.sin(d*2)*0.5,0,0); setRot('elbowR',-0.9-Math.sin(d*2)*0.5,0,0); setRot('hipL',Math.sin(d*2)*0.35,0,0.06); setRot('hipR',-Math.sin(d*2)*0.35,0,-0.06); setRot('kneeL',Math.max(0,Math.sin(d*2))*0.6,0,0); setRot('kneeR',Math.max(0,-Math.sin(d*2))*0.6,0,0); setRot('head',Math.sin(d*2)*0.12,Math.sin(d)*0.2,0); }
@@ -564,6 +627,7 @@ requestAnimationFrame(loop);
 // 启动：默认只显示角色；导入/生成场景时保留
 buildCharacter(); switchMode('char');
 })();
+
 </script>
 </body>
 </html>

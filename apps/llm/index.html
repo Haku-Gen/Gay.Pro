@@ -118,6 +118,7 @@ async function readDevice(){
 function estimateMemoryGB(){ if(device.mem) return device.mem; return Math.min(12,Math.max(3,Math.round(device.cores*0.8))); }
 function fillForm(){
   const s=loadLlama();
+  try{ if(window.SilongNative&&typeof window.SilongNative.getLlmConfig==='function'){ const cfg=SLX.safeJson(window.SilongNative.getLlmConfig(),null); if(cfg&&cfg.ok){ if(cfg.ctx) s.contextSize=cfg.ctx; if(cfg.threads) s.threads=cfg.threads; if(cfg.gpu!=null) s.gpuLayers=String(cfg.gpu); if(cfg.batch) s.nBatch=cfg.batch; if(cfg.kv){ s.cacheK=cfg.kv; s.cacheV=cfg.kv; } } } }catch(e){}
   $('#fQuant').value=s.quantization||'auto'; $('#fShard').value=String(s.modelShard||1); $('#fCtx').value=String(s.contextSize||1024); $('#fThreads').value=String(clampThreads(s.threads||4));
   $('#fGpu').value=String(s.gpuLayers==='auto'?'auto':(s.gpuLayers||'auto')); $('#fNpu').value=s.npu||'auto'; $('#fBatch').value=String(s.nBatch||256); $('#fFlash').value=String(s.flashAttn||'false');
   $('#fCacheK').value=s.cacheK||'f16'; $('#fCacheV').value=s.cacheV||'f16'; $('#fMem').value=Number(s.memoryLimitMB)|| (estimateMemoryGB()>=8?3072:1536); $('#fMaxTok').value=Number(s.maxTokens)||0;
@@ -138,7 +139,7 @@ $('#btnAutoTune').onclick=()=>{ const cores=device.cores, mem=estimateMemoryGB()
   if(mem>=8){ ctx=2048; quant='Q4_K_M'; batch=256; cache='q8_0'; memLim=4096; } else if(mem>=6){ ctx=1024; quant='Q4_K_M'; batch=256; cache='q8_0'; memLim=2048; } else { ctx=1024; quant='Q4_K_M'; batch=128; cache='q8_0'; memLim=1536; }
   $('#fQuant').value=quant; $('#fShard').value=String(shard); $('#fCtx').value=String(ctx); $('#fThreads').value=String(threads); $('#fGpu').value=gpu; $('#fNpu').value='auto'; $('#fBatch').value=String(batch); $('#fFlash').value=mem>=6?'true':'false'; $('#fCacheK').value=cache; $('#fCacheV').value=cache; $('#fMem').value=memLim; updateMem(); SLX.toast('已按本机推荐参数，记得点「保存并应用到酒馆」');
 };
-$('#btnSave').onclick=()=>{ const s=collect(); if(saveLlama(s)){ SLX.store.set('slx_llm_tuned',{at:Date.now(),device}); SLX.toast('已保存并同步到酒馆设置'); const lc=document.querySelector('.llama_chat'); } };
+$('#btnSave').onclick=()=>{ const s=collect(); if(saveLlama(s)){ let nativeOk=false; try{ if(window.SilongNative&&typeof window.SilongNative.setLlmConfig==='function'){ const kv=(s.cacheK==='q8_0')?'q8_0':(s.cacheK==='f16'?'f16':'stable'); const r=SLX.safeJson(window.SilongNative.setLlmConfig(JSON.stringify({ctx:s.contextSize,threads:s.threads,gpu:s.gpuLayers==='auto'?-1:Number(s.gpuLayers||0),batch:s.nBatch,kv:kv,forget:true})),null); nativeOk=!!(r&&r.ok); } }catch(e){} SLX.store.set('slx_llm_tuned',{at:Date.now(),device}); SLX.toast(nativeOk?'已保存并写入原生模型设置 + 酒馆设置':'已保存并同步到酒馆设置'); } };
 $('#btnReload').onclick=()=>{ fillForm(); SLX.toast('已重新读取酒馆设置'); };
 $('#btnExportCfg').onclick=()=>SLX.downloadText('silong-llm-tuning.json',JSON.stringify(collect(),null,2));
 $('#btnImportCfg').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const o=JSON.parse(await SLX.readText(f)); const s=Object.assign(loadLlama(),o); saveLlama(s); fillForm(); SLX.toast('配置已导入'); }catch(e){ SLX.toast('导入失败：'+e.message); } };
