@@ -1,62 +1,62 @@
 {
- "tag_name": "v10.7.1",
- "published_at": "2026-12-24T18:20:56Z",
- "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v10.7.1",
- "body": "巳泷资源库 10.7.1 全平台修复增强版：Android / Android TV / Windows / macOS / Linux 与 iOS 描述文件、Xcode 源码包统一同步为安卓 10.7.1 同一套最新内容。\n\n### 本次修复与增强\n- **全部功能真正写进 Java 原生**：常用入口新增「原生设置」，APP 内直接操作，不再依赖网页才能用。\n  - 更新下载与安全设置：检查更新、立即更新 / 后台更新 / 暂不更新三按钮、安全检测开关。\n  - 原生下载引擎：Java 实现 HTTP 多线程 Range 分片极速下载 + 磁力链接 / BT 种子（内置 jlibtorrent，无需安装 Gopeed 外部应用）；默认 6 线程（可在原生设置调 2–12 线程），支持粘贴链接开始下载、暂停/继续/删除、任务进度管理，保存到 Download/SilongShare。\n  - 局域网互控：启动/停止互控服务、无障碍授权、显示配对码与连接地址。\n  - 本地模型调优：上下文长度、CPU 线程、GPU 层数、批处理大小、KV 缓存与遗忘线，直接写进 APP 原生配置；AI 资源管家页面与原生配置双向同步。\n- **更新下载同样走极速多线程**：发现新版本后的更新包用原生多线程 Range 分片下载，线程数与嗅探下载共用同一设置；下载完成校验 APK 的 ZIP 完整性、包名与签名一致性后再安装，确保安装包不破损、可正常安装打开。\n- **3D 捏人重做**：默认改为帅气肌肉男性纯白哑光白模人偶，全新平滑胸廓、宽肩窄腰、手臂/腿部肌群与干净短发造型；支持 10 项体型滑杆实时捏塑，白模 / 自由上色一键切换，新增暖肤日常、冷白少年、黑金硬汉、运动少年、机甲银灰 5 套配色预设，颜色仍可逐项自定义；保留全部动作动画、绑骨、防穿模、截图与 GLB 导出。\n- **网盘 / Gopeed 融合**：网盘聚合保留 Gopeed 页签，直链与磁力/种子优先调用 APP 原生下载引擎，网页兜底保留；不再只有网页入口才能用。\n- **保留紫罗兰极简界面与全部原有功能**：无边框极简底栏常在、弱提醒更新红点、黑屏修复、整包备份保留数据等全部保留。\n\n### 各平台说明\n- **Android / HarmonyOS**：`SilongResource-10.7.1.apk`，Android 7.0+，覆盖安装保留数据，不清理缓存。\n- **Android TV**：`SilongResource-10.7.1-android-tv.apk`，同一份 10.7.1 内容。\n- **Windows 10/11 x64**：`SilongResource-10.7.1-windows-x64.zip`，解压运行 `SilongResource.exe`。\n- **macOS Apple Silicon / Intel**：`SilongResource-10.7.1-macos-arm64.zip` / `SilongResource-10.7.1-macos-x64.zip`。\n- **Linux x64**：`SilongResource-10.7.1-linux-x64.zip`。\n- **iOS / iPadOS**：`SilongResource-10.7.1-ios-webclip.mobileconfig`、`SilongResource-10.7.1-ios-xcode-source.zip`。\n",
+ "tag_name": "v10.7.2",
+ "published_at": "2026-12-24T18:55:30Z",
+ "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v10.7.2",
+ "body": "# 巳泷资源库 10.7.2\n\nAndroid / Android TV / Windows / macOS / Linux / iOS 全平台统一为同一套 10.7.2 最新内容。\n\n## 本次更新\n- **3D 白模换新**：默认角色改为免费开源 CC0 亚洲男性白模（MakeHuman 基础人体，网格 + 完整骨骼蒙皮），纯白哑光；不再自建人物，也不再用“帅气”等尴尬文案。支持身高、头身比、肩宽、胸围、腰围、臀围、手臂/腿长、胸肌线条、肚腩滑块，自由上色与配色预设，待机 / 走路 / 跑步 / 挥手 / 跳舞 / 跳跃 / 坐下动作，截图与 GLB 导出。\n- **设置红点不占位**：底栏「设置」红点改为挂在图标右上角的绝对定位小圆点，图标与下方文字保持原有对齐。\n- **更新与提醒面板回到设置里**：设置弹窗最顶部固定显示「更新与提醒」：检查新版本、下载管理、弱提醒 / 强提醒 / 静默更新三模式可调。默认弱提醒（只在设置图标右上角亮红点）；强提醒弹窗保留「立即更新 / 后台更新 / 暂不更新」；静默更新自动后台下载安装。\n- **酒馆同步增强**：新增应用大厅（资源库各功能卡片直达），APP 内优先走原生极速连接与流式轻量渲染提速；网页版酒馆同步。\n- **极速更新下载**：更新包继续走原生多线程 Range 分片下载，下载后校验 ZIP/CRC、包名与签名，确认完整可安装才唤起安装。\n\n## 各平台资产\n- Android / HarmonyOS：`SilongResource-10.7.2.apk`\n- Android TV：`SilongResource-10.7.2-android-tv.apk`\n- Windows x64：`SilongResource-10.7.2-windows-x64.zip`\n- macOS Apple Silicon / Intel：`SilongResource-10.7.2-macos-arm64.zip` / `SilongResource-10.7.2-macos-x64.zip`\n- Linux x64：`SilongResource-10.7.2-linux-x64.zip`\n- iOS：`SilongResource-10.7.2-ios-webclip.mobileconfig` / `SilongResource-10.7.2-ios-xcode-source.zip`\n",
  "assets": [
   {
-   "name": "SilongResource-10.7.1-android-tv.apk",
-   "size": 83912056,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-android-tv.apk",
+   "name": "SilongResource-10.7.2-android-tv.apk",
+   "size": 83916152,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-android-tv.apk",
    "content_type": "application/vnd.android.package-archive",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1-ios-webclip.mobileconfig",
+   "name": "SilongResource-10.7.2-ios-webclip.mobileconfig",
    "size": 24834,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-ios-webclip.mobileconfig",
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-ios-webclip.mobileconfig",
    "content_type": "application/octet-stream",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1-ios-xcode-source.zip",
-   "size": 36742,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-ios-xcode-source.zip",
+   "name": "SilongResource-10.7.2-ios-xcode-source.zip",
+   "size": 20729,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-ios-xcode-source.zip",
    "content_type": "application/zip",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1-linux-x64.zip",
-   "size": 114810338,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-linux-x64.zip",
+   "name": "SilongResource-10.7.2-linux-x64.zip",
+   "size": 114810339,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-linux-x64.zip",
    "content_type": "application/zip",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1-macos-arm64.zip",
-   "size": 112445921,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-macos-arm64.zip",
+   "name": "SilongResource-10.7.2-macos-arm64.zip",
+   "size": 112445923,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-macos-arm64.zip",
    "content_type": "application/zip",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1-macos-x64.zip",
-   "size": 112795129,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-macos-x64.zip",
+   "name": "SilongResource-10.7.2-macos-x64.zip",
+   "size": 112795131,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-macos-x64.zip",
    "content_type": "application/zip",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1-windows-x64.zip",
-   "size": 125818815,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1-windows-x64.zip",
+   "name": "SilongResource-10.7.2-windows-x64.zip",
+   "size": 125818814,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2-windows-x64.zip",
    "content_type": "application/zip",
    "downloadCount": 0
   },
   {
-   "name": "SilongResource-10.7.1.apk",
-   "size": 83912056,
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.1/SilongResource-10.7.1.apk",
+   "name": "SilongResource-10.7.2.apk",
+   "size": 83916152,
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.7.2/SilongResource-10.7.2.apk",
    "content_type": "application/vnd.android.package-archive",
    "downloadCount": 0
   }
