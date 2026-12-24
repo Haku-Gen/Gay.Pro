@@ -39,13 +39,14 @@
 <div class="wrap">
   <div class="hero">
     <h2>网盘挂载 · 目录浏览 · 在线播放 · 字幕 · 断点续播</h2>
-    <p>统一管理 WebDAV、Alist/OpenList、直链文件与局域网共享；支持目录浏览、分享链接解析、视频/音频/图片/文本在线预览、字幕挂载、0.5–2× 倍速、断点续播、下载队列、收藏和整包备份。登录凭证只保存在本机。</p>
+    <p>统一管理 WebDAV、Alist/OpenList、直链文件与局域网共享；支持目录浏览、分享链接解析、视频/音频/图片/文本在线预览、字幕挂载、0.5–2× 倍速、断点续播、下载队列、收藏和整包备份。已合并 Gopeed 开源下载器：磁力/BT 种子/HTTP/FTP/HLS/ed2k 多协议极速下载，免费无广告。登录凭证只保存在本机。</p>
     <div class="tabs" id="tabs">
       <button class="tab on" data-t="files">文件管理</button>
       <button class="tab" data-t="parse">分享链接解析</button>
       <button class="tab" data-t="fav">收藏与续播</button>
       <button class="tab" data-t="mounts">网盘挂载</button>
       <button class="tab" data-t="dl">下载与传输</button>
+      <button class="tab" data-t="gopeed">Gopeed 磁力</button>
     </div>
   </div>
 
@@ -119,6 +120,34 @@
       <p class="small muted" style="margin:0 0 8px">点击文件后可「下载」保存到本机浏览器下载目录；大文件建议在 Wi-Fi 下进行。播放过的音频/视频进度自动保存在本机。</p>
       <div class="list" id="dlList"><div class="empty">暂无下载记录</div></div>
       <div class="row" style="margin-top:8px"><button class="btn sm" id="btnClearDl">清空下载记录</button></div>
+    </div>
+  </section>
+
+  <!-- Gopeed 磁力与极速下载（合并进网盘聚合） -->
+  <section data-pane="gopeed" class="hidden">
+    <div class="card">
+      <h3>Gopeed 极速下载器 <span class="pill" id="gpState">未连接</span></h3>
+      <p class="small muted" style="margin:0 0 8px">合并 Gopeed 开源下载能力：磁力链接 / BT 种子 / HTTP / FTP / HLS / ed2k 多协议、多线程分片不限速、免费无广告。电脑或手机安装 Gopeed 并开启 REST API（默认 <span class="mono">http://127.0.0.1:9999</span>，建议设置 API Token）后，在下方连接即可统一管理任务；也支持 APP 内直接下载 HTTP 直链到本机下载目录。</p>
+      <div class="grid g2">
+        <label class="field"><span>Gopeed API 地址</span><input class="input" id="gpUrl" placeholder="http://127.0.0.1:9999"></label>
+        <label class="field"><span>API Token（X-Api-Token，可选）</span><input class="input" id="gpToken" type="password" placeholder="Gopeed 设置里的 API Token"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn pri sm" id="gpSave">保存并连接</button><button class="btn sm" id="gpPing">测试连接</button><button class="btn sm" id="gpRefresh">刷新任务</button><a class="btn sm" href="https://github.com/GopeedLab/gopeed/releases" target="_blank" rel="noopener">下载 Gopeed</a></div>
+      <div id="gpStat" class="small muted" style="margin-top:8px">未连接。可填本机、局域网电脑或手机的 Gopeed 地址。</div>
+    </div>
+    <div class="card">
+      <h3>新建下载任务</h3>
+      <textarea id="gpInput" placeholder="粘贴磁力链接 magnet:?xt=urn:btih:... / ed2k / .torrent 地址 / HTTP(S) 直链 / m3u8 / FTP，一行一个可批量创建"></textarea>
+      <div class="grid g2" style="margin-top:8px">
+        <label class="field"><span>保存目录（Gopeed 所在设备，可选）</span><input class="input" id="gpDir" placeholder="例如 D:\\Downloads 或 /storage/emulated/0/Download"></label>
+        <label class="field"><span>连接数（HTTP 分片/BT 并发）</span><input class="input" id="gpConn" type="number" min="1" max="64" value="8"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="gpAdd">添加到 Gopeed</button><button class="btn" id="gpLocal">本机极速下载（HTTP 直链）</button><button class="btn" id="gpOpenMag">用外部下载器打开磁力</button></div>
+      <p class="small muted" style="margin:8px 0 0">磁力/BT 任务由 Gopeed 的 DHT、Tracker、uTP 引擎负责加速；HTTP 直链在 APP 内走原生下载保存到 Download/SilongShare，在 Gopeed 中走多连接分片下载。仅下载你有权获取的资源。</p>
+    </div>
+    <div class="card">
+      <div class="row between" style="margin-bottom:6px"><h3 style="margin:0">任务列表</h3><span class="pill" id="gpCount">0</span></div>
+      <div class="list" id="gpTasks"><div class="empty">连接 Gopeed 后显示磁力/种子/HTTP 任务</div></div>
     </div>
   </section>
 </div>
@@ -229,7 +258,7 @@ function openViewer(ctx){ viewerCtx=ctx; const v=$('#viewer'); v.classList.remov
 function srtToVtt(s){ return 'WEBVTT\n\n'+String(s).replace(/\r/g,'').replace(/^\d+\s*\n/gm,'').replace(/(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})/g,'$1:$2:$3.$4 --> $5:$6:$7.$8'); }
 function formatTime(t){ t=Math.floor(Number(t)||0); const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60; return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
 $('#vClose').onclick=()=>{ const el=$('#vBody').querySelector('video,audio'); if(el) el.pause(); $('#viewer').classList.add('hidden'); document.body.style.overflow=''; renderFav(); };
-async function downloadFile(ctx){ const f=ctx.file; addDl({name:f.name,status:'下载中',size:f.size||0,at:Date.now()}); try{ const r=await fetchBlobWithProgress(ctx.mount&&ctx.mount.type==='direct'?null:ctx.mount,f,(a)=>{ updateDlProgress(f.name,a); }); const blob=r.blob||new Blob([r.text]); SLX.downloadBlob(f.name,blob); updateDlStatus(f.name,'完成'); }catch(e){ updateDlStatus(f.name,'失败：'+e.message); SLX.toast('下载失败：'+e.message); } }
+async function downloadFile(ctx){ const f=ctx.file; addDl({name:f.name,status:'下载中',size:f.size||0,at:Date.now()}); try{ if(window.SilongNative&&typeof window.SilongNative.downloadUrl==='function'&&/^https?:\/\//i.test(String(f.url||''))){ const raw=window.SilongNative.downloadUrl(String(f.url),f.name,'{}'); const jr=SLX.safeJson(raw,{ok:false}); if(!jr.ok) throw new Error(jr.error||'原生下载失败'); updateDlStatus(f.name,'完成'); SLX.toast('已保存到 Download/SilongShare'); return; } const r=await fetchBlobWithProgress(ctx.mount&&ctx.mount.type==='direct'?null:ctx.mount,f,(a)=>{ updateDlProgress(f.name,a); }); const blob=r.blob||new Blob([r.text]); SLX.downloadBlob(f.name,blob); updateDlStatus(f.name,'完成'); }catch(e){ updateDlStatus(f.name,'失败：'+e.message); SLX.toast('下载失败：'+e.message); } }
 function addDl(d){ const l=SLX.store.get(K.dl,[]); const i=l.findIndex(x=>x.name===d.name&&x.status==='下载中'); if(i>=0) l.splice(i,1); l.unshift(d); SLX.store.set(K.dl,l.slice(0,30)); renderDl(); }
 function updateDlProgress(name,p){ const l=SLX.store.get(K.dl,[]); const it=l.find(x=>x.name===name&&x.status==='下载中'); if(it){ it.progress=Math.round(p*100); SLX.store.set(K.dl,l); renderDl(); } }
 function updateDlStatus(name,status){ const l=SLX.store.get(K.dl,[]); const it=l.find(x=>x.name===name); if(it){ it.status=status; SLX.store.set(K.dl,l); renderDl(); } }
@@ -237,9 +266,35 @@ function renderDl(){ const l=SLX.store.get(K.dl,[]); const box=$('#dlList'); box
 $('#btnClearDl').onclick=()=>{ SLX.store.set(K.dl,[]); renderDl(); };
 
 /* ---------- 备份 ---------- */
-$('#btnExportCloud').onclick=()=>SLX.downloadText('silong-cloud-backup.json',JSON.stringify({app:'silong-cloud',v:1,at:Date.now(),mounts:mounts(),fav:SLX.store.get(K.fav,[]),pos:SLX.store.get(K.pos,{}),dl:SLX.store.get(K.dl,[])},null,2));
-$('#btnImportCloud').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const d=JSON.parse(await SLX.readText(f)); if(d.app!=='silong-cloud') throw new Error('不是网盘聚合备份'); saveMounts(d.mounts||[]); SLX.store.set(K.fav,d.fav||[]); SLX.store.set(K.pos,d.pos||{}); SLX.store.set(K.dl,d.dl||[]); renderFav(); renderDl(); SLX.toast('备份已恢复'); }catch(e){ SLX.toast('恢复失败：'+e.message); } };
+$('#btnExportCloud').onclick=()=>SLX.downloadText('silong-cloud-backup.json',JSON.stringify({app:'silong-cloud',v:1,at:Date.now(),mounts:mounts(),fav:SLX.store.get(K.fav,[]),pos:SLX.store.get(K.pos,{}),dl:SLX.store.get(K.dl,[]),gopeed:SLX.store.get(GP_KEY,{})},null,2));
+$('#btnImportCloud').onclick=async()=>{ const f=await SLX.pickFile('.json,application/json'); if(!f) return; try{ const d=JSON.parse(await SLX.readText(f)); if(d.app!=='silong-cloud') throw new Error('不是网盘聚合备份'); saveMounts(d.mounts||[]); SLX.store.set(K.fav,d.fav||[]); SLX.store.set(K.pos,d.pos||{}); SLX.store.set(K.dl,d.dl||[]); if(d.gopeed) SLX.store.set(GP_KEY,d.gopeed); renderFav(); renderDl(); gpRenderCfg(); SLX.toast('备份已恢复'); }catch(e){ SLX.toast('恢复失败：'+e.message); } };
 
+/* ---------- Gopeed 磁力与极速下载（合并自 Gopeed 开源下载器） ---------- */
+const GP_KEY='slx_gopeed_cfg', GP_HIST='slx_gopeed_hist';
+let gpTimer=null;
+function gpCfg(){ return Object.assign({url:'http://127.0.0.1:9999',token:''}, SLX.store.get(GP_KEY,{})||{}); }
+function gpBase(){ return String(gpCfg().url||'').trim().replace(/\/+$/,''); }
+function gpHeaders(){ const c=gpCfg(); const h={'Content-Type':'application/json'}; if(c.token) h['X-Api-Token']=c.token; return h; }
+function gpUnwrap(j){ if(j&&typeof j==='object'&&'data' in j&&('code' in j||'msg' in j)) return j.data; return j; }
+async function gpReq(path,method,body,timeout){ const c=gpCfg(); if(!c.url) throw new Error('请先填写 Gopeed API 地址'); const r=await SLX.http(method||'GET', gpBase()+path, gpHeaders(), body==null?null:JSON.stringify(body), timeout||15000); if(!r.ok) throw new Error(r.error||('HTTP '+r.status)); let j=r.json; if(j==null&&r.text){ try{ j=JSON.parse(r.text); }catch(e){ j=r.text; } } return gpUnwrap(j); }
+function gpRenderCfg(){ const c=gpCfg(); $('#gpUrl').value=c.url||''; $('#gpToken').value=c.token||''; }
+function gpStatus(text,ok){ $('#gpStat').textContent=text; const el=$('#gpState'); el.textContent=ok?'已连接':(/失败|错误|未/.test(text)?'未连接':'连接中'); el.className='pill '+(ok?'ok':'warn'); }
+async function gpPing(showToast){ try{ if(showToast) gpStatus('正在连接…',false); let info; try{ info=await gpReq('/api/v1/info','GET',null,8000); }catch(e){ info=await gpReq('/api/v1/version','GET',null,8000); } const ver=(info&&(info.version||info.Version))||(typeof info==='string'?info.slice(0,30):'未知'); gpStatus('已连接 Gopeed · 版本 '+ver+' · '+gpBase(),true); if(showToast) SLX.toast('Gopeed 连接成功'); gpLoadTasks(); return true; }catch(e){ gpStatus('连接失败：'+e.message+'（确认 Gopeed 已启动并开启 REST API / 端口 9999）',false); if(showToast) SLX.toast('连接失败：'+e.message); return false; } }
+function gpNormTask(t){ if(!t) return {}; const id=t.id||t.ID||''; const name=t.name||t.Name||((t.req&&t.req.url)||'未命名任务'); const status=String(t.status||t.Status||'unknown').toLowerCase(); let prog=Number(t.progress!=null?t.progress:(t.Progress!=null?t.Progress:0)); if(prog<=1) prog=Math.round(prog*100); else if(prog>100) prog=100; return {raw:t,id,name,status,progress:Math.round(prog),size:t.size||t.Size||0,downloaded:t.downloaded||t.Downloaded||0,speed:t.speed||t.Speed||0,url:(t.req&&t.req.url)||t.url||''}; }
+async function gpLoadTasks(){ try{ let data=await gpReq('/api/v1/tasks?page=1&pageSize=50&status=','GET',null,10000); let arr=Array.isArray(data)?data:(data&&(data.tasks||data.list||data.items))||[]; arr=arr.map(gpNormTask); $('#gpCount').textContent=String(arr.length); const box=$('#gpTasks'); if(!arr.length){ box.innerHTML='<div class="empty">暂无任务，粘贴磁力或直链创建一个吧</div>'; return; } const stName={running:'下载中',pending:'等待中',paused:'已暂停',completed:'已完成',failed:'失败',error:'失败',canceled:'已取消'}; box.innerHTML=arr.map(function(t){ const label=stName[t.status]||t.status; const speed=t.speed?(' · '+SLX.fmtSize(t.speed)+'/s'):''; return '<div class="item" data-gpid="'+SLX.esc(t.id)+'"><div class="main"><div class="title">'+SLX.esc(t.name)+'</div><div class="sub">'+label+' '+t.progress+'%'+(t.size?' · '+SLX.fmtSize(t.size):'')+speed+'</div>'+(t.status==='running'||t.status==='pending'?'<div class="progress"><i style="width:'+t.progress+'%"></i></div>':'')+'<div class="row" style="margin-top:6px;gap:6px"><button class="btn sm" data-gpact="pause">暂停</button><button class="btn sm" data-gpact="continue">继续</button><button class="btn sm dan" data-gpact="delete">删除</button></div></div></div>'; }).join(''); $$('#gpTasks [data-gpact]').forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const id=b.closest('[data-gpid]').dataset.gpid, act=b.dataset.gpact; try{ if(act==='pause'){ try{ await gpReq('/api/v1/tasks/'+encodeURIComponent(id)+'/pause','PUT',{}); }catch(e){ await gpReq('/api/v1/tasks/'+encodeURIComponent(id)+'/pause','POST',{}); } } else if(act==='continue'){ try{ await gpReq('/api/v1/tasks/'+encodeURIComponent(id)+'/continue','PUT',{}); }catch(e){ await gpReq('/api/v1/tasks/'+encodeURIComponent(id)+'/continue','POST',{}); } } else if(act==='delete'){ await gpReq('/api/v1/tasks/'+encodeURIComponent(id)+'?force=true','DELETE'); } SLX.toast('已'+(act==='pause'?'暂停':act==='continue'?'继续':'删除')+'任务'); setTimeout(gpLoadTasks,350); }catch(err){ SLX.toast('操作失败：'+err.message); } }); }catch(e){ $('#gpStat').textContent='读取任务失败：'+e.message; } }
+async function gpCreateTask(url,opt){ const body={req:{url:String(url),method:'GET',headers:{},labels:{}},opts:Object.assign({dir:($('#gpDir').value||'').trim(),connections:Math.max(1,Math.min(64,Number($('#gpConn').value||8)))},opt||{})}; let res; try{ res=await gpReq('/api/v1/tasks','POST',body,20000); }catch(e){ if(/resolve|rid|extension/i.test(e.message)){ const r=await gpReq('/api/v1/resolve','POST',{req:{url:String(url),method:'GET',headers:{},labels:{}},opts:body.opts},25000); if(r&&r.id){ res=await gpReq('/api/v1/tasks','POST',{rid:r.id,opts:Object.assign({},body.opts,{selectFiles:[]})},20000); } else throw e; } else throw e; } return res; }
+$('#gpSave').onclick=async()=>{ SLX.store.set(GP_KEY,{url:$('#gpUrl').value.trim()||'http://127.0.0.1:9999',token:$('#gpToken').value.trim()}); SLX.toast('Gopeed 设置已保存'); const ok=await gpPing(true); if(ok) gpLoop(); };
+$('#gpPing').onclick=()=>gpPing(true);
+$('#gpRefresh').onclick=()=>gpLoadTasks();
+$('#gpAdd').onclick=async()=>{ const raw=$('#gpInput').value.trim(); if(!raw){ SLX.toast('请粘贴磁力/种子/HTTP 链接'); return; } const list=raw.split(/\n+/).map(x=>x.trim()).filter(Boolean); if(!gpBase()){ SLX.toast('先填写 Gopeed 地址'); return; } let ok=0,fail=0; for(const u of list){ try{ await gpCreateTask(u); ok++; }catch(e){ fail++; SLX.toast('创建失败：'+e.message); } } if(ok){ SLX.toast('已添加 '+ok+' 个任务'+(fail?'，失败 '+fail:'')); $('#gpInput').value=''; gpLoadTasks(); } };
+$('#gpLocal').onclick=()=>{ const raw=$('#gpInput').value.trim().split(/\n+/).map(x=>x.trim()).filter(Boolean); const httpList=raw.filter(u=>/^https?:\/\//i.test(u)); if(!httpList.length){ SLX.toast('本机下载仅支持 HTTP(S) 直链；磁力请添加到 Gopeed 或用外部下载器打开'); return; } const nat=window.SilongNative; if(!nat||typeof nat.downloadUrl!=='function'){ httpList.forEach(u=>{ const a=document.createElement('a'); a.href=u; a.download=''; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }); SLX.toast('浏览器开始下载 '+httpList.length+' 个直链'); return; } let ok=0; httpList.forEach(u=>{ try{ const name=decodeURIComponent((u.split('?')[0].split('/').pop()||'download.bin')); const r=SLX.safeJson(nat.downloadUrl(u,name,'{}'),{ok:false}); if(r.ok) ok++; else SLX.toast('下载失败：'+(r.error||'')); }catch(e){ SLX.toast('下载失败：'+e.message); } }); SLX.toast('已保存 '+ok+' 个文件到 Download/SilongShare'); };
+$('#gpOpenMag').onclick=()=>{ const raw=$('#gpInput').value.trim(); if(!raw){ SLX.toast('请先粘贴磁力链接'); return; } const m=raw.split(/\n+/).map(x=>x.trim()).filter(x=>/^(magnet:|ed2k:|thunder:)/i.test(x))[0]; if(!m){ SLX.toast('没有识别到 magnet:/ed2k: 链接'); return; } try{ if(navigator.clipboard) navigator.clipboard.writeText(m).catch(()=>{}); SLX.openExternal(m); SLX.toast('已复制磁力并尝试调用外部下载器（如已安装 Gopeed）'); }catch(e){ SLX.toast('调用失败：'+e.message); } };
+function gpLoop(){ if(gpTimer) clearInterval(gpTimer); gpTimer=setInterval(()=>{ const pane=document.querySelector('[data-pane="gopeed"]'); if(pane&&!pane.classList.contains('hidden')) gpLoadTasks(); }, 3500); }
+gpRenderCfg();
+const origSwitchTab=switchTab;
+switchTab=function(t){ origSwitchTab(t); if(t==='gopeed'){ gpPing(false); gpLoop(); } };
+// 若直接带 #gopeed 打开
+if(location.hash==='#gopeed'){ switchTab('gopeed'); }
 /* ---------- Tabs ---------- */
 function switchTab(t){ $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t)); $$('[data-pane]').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==t)); }
 $('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(b) switchTab(b.dataset.t); };

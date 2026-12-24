@@ -113,9 +113,11 @@
     catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); SLX.toast('已复制'); } catch (_) {} t.remove(); }
   };
   SLX.openExternal = function (url) {
-    if (!/^https?:\/\//i.test(url || '')) { SLX.toast('仅支持 http/https 链接'); return; }
+    url=String(url||'');
+    if (!/^(https?:\/\/|magnet:|ed2k:|thunder:)/i.test(url)) { SLX.toast('仅支持 http/https 或 magnet:/ed2k: 链接'); return; }
+    try { if (window.SilongNative && typeof window.SilongNative.openExternal === 'function') { window.SilongNative.openExternal(url); return; } } catch (e) {}
     if (window.Android && typeof window.Android.openExternalUrl === 'function') { try { window.Android.openExternalUrl(url); return; } catch (e) {} }
-    window.open(url, '_blank', 'noopener');
+    if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); else { try { location.href = url; } catch (e) {} }
   };
   SLX.back = function () { location.href = '../../index.html'; };
 
