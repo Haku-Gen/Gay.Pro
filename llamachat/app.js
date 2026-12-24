@@ -113,6 +113,7 @@ const DEFAULT_SETTINGS = {
   cacheK: 'f16',
   cacheV: 'f16',
   connectionMode: 'local',
+  thinkMode: false,
   apiBase: 'https://api.openai.com/v1',
   apiKey: '',
   apiModel: '',
@@ -515,6 +516,723 @@ const els = {
   personaNewBtn: $('personaNewBtn'),
   personaSaveBtn: $('personaSaveBtn'),
 };
+
+/* ============================================================
+ * Tarkh 风格外壳 + 原生模型管理（10.7.3）
+ * 默认未连接；用户主动下载/导入/加载；加载记录由原生端持久化。
+ * ============================================================ */
+
+const tk = {
+  menuBtn: $('tkMenuBtn'),
+  drawer: $('tkDrawer'),
+  drawerMask: $('tkDrawerMask'),
+  drawerClose: $('tkDrawerClose'),
+  drawerModelName: $('tkDrawerModelName'),
+  drawerDot: $('tkDrawerDot'),
+  modelPill: $('modelPill'),
+  modelTag: $('tkModelTag'),
+  offlineBanner: $('tkOfflineBanner'),
+  offlineChooseBtn: $('tkOfflineChooseBtn'),
+  welcome: $('tkWelcome'),
+  welcomeDot: $('tkWelcomeDot'),
+  welcomeState: $('tkWelcomeState'),
+  welcomeTitle: $('tkWelcomeTitle'),
+  welcomeSub: $('tkWelcomeSub'),
+  welcomeChar: $('tkWelcomeChar'),
+  chooseModelBtn: $('tkChooseModelBtn'),
+  downloadModelBtn: $('tkDownloadModelBtn'),
+  thinkBtn: $('thinkBtn'),
+  webBtn: $('webBtn'),
+  ctxUsed: $('tkCtxUsed'),
+  ctxTotal: $('tkCtxTotal'),
+  ctxFill: $('tkCtxFill'),
+  modelTabs: $('tkModelTabs'),
+  nativePanel: $('nativeModelPanel'),
+  serverPanel: $('tkServerPanel'),
+  localBrowserPanel: null,
+  nativeCurrentName: $('nativeCurrentName'),
+  nativeCurrentMeta: $('nativeCurrentMeta'),
+  nativeUnloadBtn: $('nativeUnloadBtn'),
+  nativeImportBtn: $('nativeImportBtn'),
+  nativeRefreshBtn: $('nativeRefreshBtn'),
+  nativeModelCount: $('nativeModelCount'),
+  nativeModelList: $('nativeModelList'),
+  nativeModelEmpty: $('nativeModelEmpty'),
+  nativeRecList: $('nativeRecList'),
+  nativeDownloadBox: $('nativeDownloadBox'),
+  nativeDownloadName: $('nativeDownloadName'),
+  nativeDownloadPct: $('nativeDownloadPct'),
+  nativeDownloadBar: $('nativeDownloadBar'),
+  nativeDownloadMeta: $('nativeDownloadMeta'),
+  nativeDownloadCancel: $('nativeDownloadCancel'),
+  openApiSettingsBtn: $('tkOpenApiSettingsBtn'),
+  openTerminalSettingsBtn: $('tkOpenTerminalSettingsBtn'),
+};
+
+const nativeState = {
+  checked: false,
+  available: false,
+  loaded: false,
+  model: '',
+  loading: false,
+  loadingId: '',
+  loadError: '',
+  activeId: '',
+  models: [],
+  download: null,
+  downloadTimer: null,
+  statusTimer: null,
+  restoreAttempts: 0,
+};
+
+function tkIsNative() {
+  return isNativeAppHost();
+}
+
+async function nativeJson(path, opts) {
+  const res = await fetch(`${location.origin}${path}`, {
+    cache: 'no-store',
+    ...(opts || {}),
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : {}; } catch (e) { data = null; }
+  if (!res.ok) {
+    const msg = (data && (data.error || data.message)) || text || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data || {};
+}
+
+function updateTarkhChips() {
+  if (tk.thinkBtn) {
+    const on = !!state.settings.thinkMode;
+    tk.thinkBtn.textContent = `✦ 思考：${on ? '开' : '关'}`;
+    tk.thinkBtn.classList.toggle('is-active', on);
+  }
+  if (tk.webBtn) {
+    let on = false;
+    try { on = isPluginInstalled('web_search'); } catch (e) {}
+    tk.webBtn.textContent = on ? '◎ Web：开' : '◎ Web';
+    tk.webBtn.classList.toggle('is-active', on);
+  }
+}
+
+function updateTarkhContext() {
+  if (!tk.ctxUsed) return;
+  let used = 0, ctx = Number(state.settings.contextSize) || 1024;
+  try {
+    const info = analyzeContextForgetting();
+    if (info) { used = Math.max(0, Number(info.used) || 0); ctx = Math.max(1, Number(info.ctx) || ctx); }
+  } catch (e) {}
+  tk.ctxUsed.textContent = String(used);
+  tk.ctxTotal.textContent = ctx >= 1024 ? `${(ctx / 1024).toFixed(ctx % 1024 === 0 ? 0 : 1)}K` : String(ctx);
+  if (tk.ctxFill) tk.ctxFill.style.width = `${Math.min(100, Math.max(0, used / ctx * 100))}%`;
+}
+
+function updateTarkhUI() {
+  const native = tkIsNative();
+  const apiMode = state.settings.connectionMode === 'api';
+  const externalApi = apiMode && state.settings.apiModel && !isTerminalApiBase(state.settings.apiBase);
+  const nativeLoaded = native && nativeState.loaded;
+  const nativeLoading = native && (nativeState.loading || state.loading);
+  const localLoaded = !apiMode && state.loaded;
+  const connected = !!(nativeLoaded || externalApi || localLoaded);
+  const loading = nativeLoading || state.loading;
+
+  let name = '未连接';
+  let tag = '选择模型';
+  if (loading) { name = nativeState.loadingId ? `正在加载 ${nativeState.loadingId}` : '正在加载模型…'; tag = '加载中'; }
+  else if (connected) {
+    name = apiMode ? state.settings.apiModel : (state.loaded && state.loaded.name) || '已连接';
+    tag = nativeLoaded ? '本地' : (apiMode ? 'API' : '本地');
+  }
+  if (els.modelName) els.modelName.textContent = name;
+  if (tk.modelTag) tk.modelTag.textContent = tag;
+  if (tk.modelPill) {
+    tk.modelPill.classList.toggle('is-loaded', connected && !loading);
+    tk.modelPill.classList.toggle('is-loading', !!loading);
+  }
+  if (tk.offlineBanner) {
+    tk.offlineBanner.classList.toggle('hidden', connected || loading);
+    const span = tk.offlineBanner.querySelector('span');
+    if (span) span.textContent = loading ? '正在加载模型，请稍候…' : '当前未连接模型 · 下载或导入 GGUF 后加载即可开始';
+    if (tk.offlineChooseBtn) tk.offlineChooseBtn.hidden = !!loading;
+  }
+  if (tk.drawerModelName) tk.drawerModelName.textContent = name;
+  if (tk.drawerDot) tk.drawerDot.className = loading ? 'loading' : (connected ? 'loaded' : '');
+
+  if (tk.welcomeDot) tk.welcomeDot.className = loading ? 'loading' : (connected ? 'loaded' : '');
+  if (tk.welcomeState) tk.welcomeState.textContent = loading ? '加载中' : (connected ? (nativeLoaded ? '本地已连接' : (apiMode ? 'API 已连接' : '已连接')) : '未连接');
+  const char = (() => { try { return state.groupMode && isGroupMode() ? groupPseudoCharacter() : activeCharacter(); } catch (e) { return null; } })();
+  if (tk.welcomeTitle) {
+    tk.welcomeTitle.textContent = loading ? '正在准备模型…' : (connected ? '有什么可以帮你？' : '你好，想聊点什么？');
+  }
+  if (tk.welcomeSub) {
+    if (loading) tk.welcomeSub.textContent = '正在加载本地模型。加载完成后会自动进入对话，下次打开也会自动恢复上次的模型。';
+    else if (connected) tk.welcomeSub.textContent = apiMode
+      ? `已连接 ${state.settings.apiModel}，直接发消息开始对话。`
+      : `已加载 ${nativeLoaded ? state.settings.apiModel : (state.loaded && state.loaded.name) || ''}，直接发消息开始对话。`;
+    else tk.welcomeSub.textContent = '当前未连接模型。下载或导入一个 GGUF 模型，加载后即可开始。模型只在本机运行，不会上传。';
+  }
+  if (tk.welcomeChar) {
+    if (char && (!state.groupMode || !isGroupMode())) {
+      const desc = char.desc || (char.description ? String(char.description).slice(0, 34) : '');
+      tk.welcomeChar.textContent = `当前角色：${char.name}${desc ? ' · ' + desc : ''}`;
+    } else tk.welcomeChar.textContent = '';
+  }
+  updateTarkhContext();
+  renderNativeModelPanel();
+}
+
+function renderNativeModelPanel() {
+  if (!tk.nativeCurrentName) return;
+  const loaded = nativeState.loaded;
+  tk.nativeCurrentName.textContent = loaded ? (nativeState.model || '已加载') : (nativeState.loading ? (nativeState.loadingId || '正在加载…') : '未连接');
+  let meta = '还没有加载模型';
+  if (loaded) meta = `原生引擎已加载 · ${shortName(nativeState.model, 34)}`;
+  else if (nativeState.loading) meta = '正在加载模型权重，请稍候…';
+  else if (nativeState.loadError) meta = nativeState.loadError;
+  else if (nativeState.models.length) meta = '在下方选择已下载模型，或下载推荐模型';
+  tk.nativeCurrentMeta.textContent = meta;
+  if (tk.nativeUnloadBtn) tk.nativeUnloadBtn.hidden = !loaded;
+
+  const list = Array.isArray(nativeState.models) ? nativeState.models : [];
+  if (tk.nativeModelCount) tk.nativeModelCount.textContent = `${list.length} 个`;
+  if (tk.nativeModelEmpty) tk.nativeModelEmpty.hidden = list.length > 0;
+  if (tk.nativeModelList) {
+    tk.nativeModelList.innerHTML = list.map(m => {
+      const id = String(m.id || m.name || '');
+      const name = String(m.name || m.id || '模型');
+      const active = loaded && (nativeState.model === name || nativeState.model === id);
+      const size = fmtSize(Number(m.size) || 0);
+      return `<div class="tk-model-item${active ? ' is-active' : ''}" data-native-item="${escapeAttr(id)}">` +
+        `<span class="tk-model-ico">${active ? '●' : 'GG'}</span>` +
+        `<span class="tk-model-info"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(size)}${active ? ' · 已加载' : ''}</span></span>` +
+        `<span class="tk-model-actions">` +
+        (active
+          ? `<button class="tk-model-btn" type="button" data-native-open="1">打开对话</button>`
+          : `<button class="tk-model-btn" type="button" data-native-load="${escapeAttr(id)}" data-native-path="${escapeAttr(m.path || '')}" data-native-name="${escapeAttr(name)}">加载</button>`) +
+        `<button class="tk-model-btn is-ghost" type="button" data-native-delete="${escapeAttr(id)}">删除</button>` +
+        `</span></div>`;
+    }).join('');
+  }
+  if (tk.nativeRecList) {
+    const recs = (typeof RECOMMENDED_MODELS !== 'undefined' ? RECOMMENDED_MODELS : [])
+      .filter(x => x && x.url && (x.cats || []).some(c => c === 'mobile' || c === 'lite')).slice(0, 4);
+    tk.nativeRecList.innerHTML = recs.map(item => {
+      const busy = nativeState.download && nativeState.download.itemId === item.id;
+      return `<div class="tk-model-item" data-native-rec="${escapeAttr(item.id)}">` +
+        `<span class="tk-model-ico">${escapeHtml(item.icon || 'GG')}</span>` +
+        `<span class="tk-model-info"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sizeLabel || '')} · ${escapeHtml(item.fit || '')}</span></span>` +
+        `<span class="tk-model-actions"><button class="tk-model-btn" type="button" data-native-download="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${busy ? '下载中…' : '下载'}</button></span>` +
+        `</div>`;
+    }).join('');
+  }
+  if (tk.nativeDownloadBox && nativeState.download) tk.nativeDownloadBox.hidden = false;
+}
+
+function applyNativeModelStatus(status) {
+  if (!status) return;
+  nativeState.checked = true;
+  nativeState.available = true;
+  nativeState.loaded = !!(status.loaded && (status.model || status.loadedId));
+  nativeState.model = String(status.model || status.loadedId || '');
+  nativeState.loading = !!status.loading;
+  nativeState.loadingId = String(status.loadingId || '');
+  nativeState.loadError = String(status.loadError || '');
+  if (status.lastModel || status.activeId) nativeState.activeId = String(status.lastModel || status.activeId);
+  if (nativeState.loaded) {
+    const s = state.settings;
+    const base = `${location.origin}/v1`;
+    if (s.connectionMode !== 'api' || normalizeApiBase(s.apiBase) !== normalizeApiBase(base) || s.apiModel !== nativeState.model) {
+      s.connectionMode = 'api';
+      s.apiBase = base;
+      s.apiKey = '';
+      s.apiModel = nativeState.model;
+      s.apiStream = 'true';
+      writeSettings();
+      if (els.setApiBase) els.setApiBase.value = base;
+      if (els.setApiKey) els.setApiKey.value = '';
+      if (els.setApiModel) els.setApiModel.value = nativeState.model;
+      if (els.setApiStream) els.setApiStream.value = 'true';
+      try { updateModeUI('api'); } catch (e) {}
+    }
+    state.loading = false;
+    state.loadingName = '';
+  } else if (!nativeState.loading) {
+    const s = state.settings;
+    const base = normalizeApiBase(s.apiBase);
+    const staleLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/v1$/i.test(base || '') || String(s.apiModel || '') === 'local-gguf';
+    if (s.connectionMode === 'api' && staleLocal) {
+      s.connectionMode = 'local';
+      s.apiBase = DEFAULT_SETTINGS.apiBase;
+      s.apiModel = '';
+      s.apiKey = '';
+      writeSettings();
+      if (els.setApiModel) els.setApiModel.value = '';
+      if (els.setApiBase) els.setApiBase.value = DEFAULT_SETTINGS.apiBase;
+      try { updateModeUI('local'); } catch (e) {}
+    }
+    if (state.loading) { state.loading = false; state.loadingName = ''; }
+  } else {
+    state.loading = true;
+    state.loadingName = nativeState.loadingId || '上次模型';
+  }
+}
+
+function scheduleNativeStatusPoll() {
+  if (nativeState.statusTimer) return;
+  nativeState.statusTimer = setTimeout(async () => {
+    nativeState.statusTimer = null;
+    const st = await refreshNativeStatus({ pollIfLoading: false });
+    if (st && st.loading) scheduleNativeStatusPoll();
+  }, 900);
+}
+
+async function refreshNativeStatus(opts = {}) {
+  if (!tkIsNative()) return null;
+  try {
+    const st = await nativeJson('/api/status');
+    applyNativeModelStatus(st);
+    if (st && st.loaded) nativeState.restoreAttempts = 0;
+    if (st && st.loading) {
+      nativeState.restoreAttempts = 0;
+      if (opts.pollIfLoading !== false) scheduleNativeStatusPoll();
+    }
+    if (st && !st.loaded && !st.loading && st.lastModel && nativeState.restoreAttempts < 6) {
+      nativeState.restoreAttempts++;
+      setTimeout(() => { refreshNativeStatus().then(() => refreshNativeModels()).catch(() => {}); }, 1000);
+    }
+    updateHeaderUI();
+    updateModelCurrentUI();
+    renderEmptyState();
+    updateComposerState();
+    return st;
+  } catch (e) {
+    nativeState.available = false;
+    nativeState.checked = true;
+    return null;
+  }
+}
+
+async function refreshNativeModels() {
+  if (!tkIsNative()) return [];
+  try {
+    const data = await nativeJson('/api/models');
+    nativeState.models = Array.isArray(data.models) ? data.models : [];
+    nativeState.activeId = String(data.activeId || nativeState.activeId || '');
+    applyNativeModelStatus({
+      loaded: data.loaded,
+      loadedId: data.loadedId,
+      loading: data.loading,
+      loadingId: data.loadingId,
+      loadError: data.loadError,
+      lastModel: data.activeId,
+    });
+    renderNativeModelPanel();
+    updateHeaderUI();
+    updateModelCurrentUI();
+    renderEmptyState();
+    updateComposerState();
+    return nativeState.models;
+  } catch (e) {
+    return [];
+  }
+}
+
+async function loadNativeModel(id, path, displayName) {
+  if (!tkIsNative()) return false;
+  if (state.generating) { showToast('正在生成回答，请先停止再切换模型', 3000); return false; }
+  const label = displayName || id || '模型';
+  nativeState.loaded = false;
+  nativeState.loading = true;
+  nativeState.loadingId = label;
+  nativeState.loadError = '';
+  state.loading = true;
+  state.loadingName = label;
+  updateHeaderUI();
+  updateModelCurrentUI();
+  renderEmptyState();
+  updateComposerState();
+  showToast(`正在加载 ${shortName(label, 24)}，请保持酒馆在前台…`, 3600);
+  try {
+    const params = {
+      id: id || label,
+      path: path || '',
+      ctx: Number(state.settings.contextSize) || 1024,
+      threads: Number(state.settings.threads) || 4,
+    };
+    const res = await nativeJson('/api/models/load', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!res || !res.ok) throw new Error((res && res.error) || '加载失败');
+    nativeState.loading = false;
+    state.loading = false;
+    await refreshNativeStatus({ pollIfLoading: false });
+    await refreshNativeModels();
+    closeModal('model');
+    showToast(`已加载：${shortName(res.id || label, 26)} · 下次打开自动恢复`, 3400);
+    try { lsSet(KEYS.lastNativeModel || 'llama_chat_last_native_model_v1', String(res.id || label)); } catch (e) {}
+    return true;
+  } catch (e) {
+    nativeState.loading = false;
+    nativeState.loadError = String(e && e.message ? e.message : e);
+    state.loading = false;
+    state.loadingName = '';
+    updateHeaderUI();
+    updateModelCurrentUI();
+    renderEmptyState();
+    updateComposerState();
+    renderNativeModelPanel();
+    showToast(`模型加载失败：${shortName(nativeState.loadError, 80)}`, 4600);
+    return false;
+  }
+}
+
+async function unloadNativeModel() {
+  if (!tkIsNative()) return;
+  try {
+    await nativeJson('/api/models/unload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    nativeState.loaded = false;
+    nativeState.model = '';
+    nativeState.loadError = '';
+    applyNativeModelStatus({ loaded: false, loading: false, lastModel: '' });
+    await refreshNativeModels();
+    updateHeaderUI();
+    updateModelCurrentUI();
+    renderEmptyState();
+    updateComposerState();
+    showToast('已卸载模型，当前未连接');
+  } catch (e) { showToast('卸载失败：' + (e && e.message ? e.message : e)); }
+}
+
+async function deleteNativeModel(id) {
+  if (!tkIsNative() || !id) return;
+  let ok = true;
+  try { ok = window.confirm(`删除模型文件「${id}」？删除后需要重新下载或导入。`); } catch (e) {}
+  if (!ok) return;
+  try {
+    await nativeJson('/api/models/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    showToast('已删除模型文件');
+    await refreshNativeModels();
+    await refreshNativeStatus();
+  } catch (e) { showToast('删除失败：' + (e && e.message ? e.message : e)); }
+}
+
+function stopNativeDownloadPoll() {
+  if (nativeState.downloadTimer) { clearTimeout(nativeState.downloadTimer); nativeState.downloadTimer = null; }
+}
+
+function paintNativeDownload() {
+  const d = nativeState.download;
+  if (!tk.nativeDownloadBox) return;
+  if (!d) { tk.nativeDownloadBox.hidden = true; return; }
+  tk.nativeDownloadBox.hidden = false;
+  const total = Number(d.total) || 0;
+  const got = Number(d.progress) || 0;
+  const pct = total > 0 ? Math.min(100, Math.floor(got / total * 100)) : (d.status === 'done' ? 100 : 0);
+  if (tk.nativeDownloadName) tk.nativeDownloadName.textContent = d.name || '下载模型';
+  if (tk.nativeDownloadPct) tk.nativeDownloadPct.textContent = `${pct}%`;
+  if (tk.nativeDownloadBar) tk.nativeDownloadBar.style.width = `${pct}%`;
+  if (tk.nativeDownloadMeta) {
+    let meta = '准备中…';
+    if (d.status === 'connecting-mirror') meta = '正在连接国内镜像…';
+    else if (d.status === 'downloading' || d.status === 'queued' || d.status === 'running') meta = total > 0 ? `${fmtSize(got)} / ${fmtSize(total)} · 原生多线程` : `已下载 ${fmtSize(got)}`;
+    else if (d.status === 'done') meta = '下载完成，准备加载…';
+    else if (d.status === 'failed' || d.status === 'error') meta = d.error || '下载失败';
+    else if (d.status === 'cancelled') meta = '已取消';
+    tk.nativeDownloadMeta.textContent = meta;
+  }
+  if (tk.nativeDownloadCancel) tk.nativeDownloadCancel.textContent = d.status === 'done' ? '关闭' : '取消';
+}
+
+function startNativeDownloadPoll(id) {
+  stopNativeDownloadPoll();
+  const tick = async () => {
+    const d = nativeState.download;
+    if (!d || d.id !== id) return;
+    try {
+      const st = await nativeJson(`/api/models/download/status?id=${encodeURIComponent(id)}`);
+      if (!nativeState.download || nativeState.download.id !== id) return;
+      nativeState.download.status = st.status || '';
+      nativeState.download.progress = Number(st.progress) || 0;
+      nativeState.download.total = Number(st.total) || 0;
+      nativeState.download.error = st.error || '';
+      nativeState.download.path = st.path || '';
+      paintNativeDownload();
+      if (st.done || st.status === 'done') {
+        nativeState.download.status = 'done';
+        paintNativeDownload();
+        nativeState.downloadTimer = null;
+        const fileName = nativeState.download.fileName;
+        const name = nativeState.download.name;
+        showToast(`下载完成：${shortName(name, 26)}，正在加载…`, 3200);
+        const list = await refreshNativeModels();
+        const m = (list || []).find(x => String(x.name || x.id) === String(fileName) || String(x.id) === String(fileName));
+        if (m) await loadNativeModel(m.id || m.name, m.path, m.name || fileName);
+        else {
+          nativeState.download = null;
+          paintNativeDownload();
+          renderNativeModelPanel();
+        }
+        return;
+      }
+      if (st.error || st.status === 'failed' || st.status === 'cancelled') {
+        nativeState.download.status = st.status || 'failed';
+        nativeState.download.error = st.error || '';
+        paintNativeDownload();
+        nativeState.downloadTimer = null;
+        showToast(`下载失败：${shortName(st.error || '未知错误', 80)}`, 4200);
+        return;
+      }
+      nativeState.downloadTimer = setTimeout(tick, 550);
+    } catch (e) {
+      if (!nativeState.download || nativeState.download.id !== id) return;
+      nativeState.download.status = 'failed';
+      nativeState.download.error = String(e && e.message ? e.message : e);
+      paintNativeDownload();
+      nativeState.downloadTimer = null;
+      showToast('下载状态异常：' + shortName(nativeState.download.error, 70), 4000);
+    }
+  };
+  nativeState.downloadTimer = setTimeout(tick, 350);
+}
+
+async function startNativeDownload(itemId) {
+  if (!tkIsNative()) return;
+  const item = (typeof RECOMMENDED_MODELS !== 'undefined' ? RECOMMENDED_MODELS : []).find(x => x && x.id === itemId);
+  if (!item || !item.url) { showToast('没有找到这个推荐模型'); return; }
+  if (nativeState.download && nativeState.download.status && !['done','failed','cancelled','error'].includes(nativeState.download.status)) {
+    showToast('已有模型正在下载，请等待完成或先取消'); return;
+  }
+  const fileName = baseFileName(item.url);
+  nativeState.download = { id: '', itemId, name: item.name, fileName, status: 'queued', progress: 0, total: Number(item.sizeBytes) || 0, error: '' };
+  paintNativeDownload();
+  renderNativeModelPanel();
+  try {
+    const res = await nativeJson('/api/models/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: item.url, file: fileName, kind: 'llm' }),
+    });
+    if (!res || !res.ok || !res.id) throw new Error((res && res.error) || '无法启动下载');
+    nativeState.download.id = res.id;
+    startNativeDownloadPoll(res.id);
+  } catch (e) {
+    nativeState.download.status = 'failed';
+    nativeState.download.error = String(e && e.message ? e.message : e);
+    paintNativeDownload();
+    renderNativeModelPanel();
+    showToast('启动下载失败：' + shortName(nativeState.download.error, 80), 4200);
+  }
+}
+
+async function cancelNativeDownload() {
+  const d = nativeState.download;
+  if (!d) return;
+  if (d.status === 'done') {
+    nativeState.download = null;
+    paintNativeDownload();
+    return;
+  }
+  stopNativeDownloadPoll();
+  if (d.id) {
+    try { await nativeJson('/api/models/download/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id }) }); } catch (e) {}
+  }
+  nativeState.download = null;
+  paintNativeDownload();
+  renderNativeModelPanel();
+  showToast('已取消下载');
+}
+
+function pickNativeModelFile() {
+  if (!tkIsNative()) return;
+  try {
+    if (window.Android && typeof window.Android.pickModel === 'function') {
+      window.Android.pickModel();
+    } else {
+      showToast('当前版本不支持原生文件选择，请更新 APK', 3200);
+    }
+  } catch (e) { showToast('无法打开文件选择器：' + (e && e.message ? e.message : e), 3200); }
+}
+
+function bindTarkhDrawer() {
+  const open = () => {
+    if (!tk.drawer) return;
+    tk.drawer.classList.add('open');
+    tk.drawer.setAttribute('aria-hidden', 'false');
+    if (tk.drawerMask) tk.drawerMask.hidden = false;
+  };
+  const close = () => {
+    if (!tk.drawer) return;
+    tk.drawer.classList.remove('open');
+    tk.drawer.setAttribute('aria-hidden', 'true');
+    if (tk.drawerMask) tk.drawerMask.hidden = true;
+  };
+  if (tk.menuBtn) tk.menuBtn.addEventListener('click', open);
+  if (tk.drawerClose) tk.drawerClose.addEventListener('click', close);
+  if (tk.drawerMask) tk.drawerMask.addEventListener('click', close);
+  if (tk.drawer) {
+    tk.drawer.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tk-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-tk-action');
+      close();
+      if (action === 'models') openModelModal();
+      else if (action === 'sessions') { const b = $('sessionsBtn'); if (b) b.click(); else openSessionsModal(); }
+      else if (action === 'characters') { const b = $('charLibraryBtn'); if (b) b.click(); else openCharacterLibrary(); }
+      else if (action === 'group') { const b = $('groupChatBtn'); if (b) b.click(); else openGroupChatModal(); }
+      else if (action === 'persona') { const b = $('personaBtn'); if (b) b.click(); else openPersonaModal(); }
+      else if (action === 'hub') { const b = $('featureHubBtn'); if (b) b.click(); }
+      else if (action === 'settings') { openSettings('connection'); }
+    });
+  }
+}
+
+function setTarkhModelTab(tab) {
+  const next = tab === 'server' ? 'server' : 'local';
+  state.tkModelTab = next;
+  if (tk.modelTabs) {
+    tk.modelTabs.querySelectorAll('[data-tk-mtab]').forEach(btn => {
+      const active = btn.getAttribute('data-tk-mtab') === next;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+  const native = tkIsNative();
+  if (tk.localBrowserPanel) tk.localBrowserPanel.hidden = next !== 'local' || native;
+  if (tk.nativePanel) tk.nativePanel.hidden = next !== 'local' || !native;
+  if (tk.serverPanel) tk.serverPanel.hidden = next !== 'server';
+  const title = document.getElementById('modelModalTitle');
+  if (title) title.textContent = next === 'server' ? '服务端连接' : '模型与引擎';
+}
+
+function initTarkhUI() {
+  // 把原模型库内容收进 localBrowserPanel，方便原生/网页两套面板切换
+  const body = document.querySelector('#modelModal .modal-body');
+  if (body && !tk.localBrowserPanel) {
+    const wrap = document.createElement('div');
+    wrap.id = 'localBrowserPanel';
+    const keep = new Set([tk.modelTabs, tk.nativePanel, tk.serverPanel].filter(Boolean));
+    Array.from(body.children).forEach(node => {
+      if (keep.has(node)) return;
+      if (node.classList && node.classList.contains('tk-sheet-handle')) return;
+      wrap.appendChild(node);
+    });
+    body.appendChild(wrap);
+    tk.localBrowserPanel = wrap;
+  }
+  const native = tkIsNative();
+  if (tk.modelTabs) tk.modelTabs.hidden = false;
+  if (tk.nativePanel) tk.nativePanel.hidden = !native;
+  if (tk.serverPanel) tk.serverPanel.hidden = true;
+  if (tk.localBrowserPanel) tk.localBrowserPanel.hidden = native;
+  state.tkModelTab = 'local';
+  const title = document.getElementById('modelModalTitle');
+  if (title) title.textContent = '模型与引擎';
+
+  bindTarkhDrawer();
+  if (tk.modelTabs) {
+    tk.modelTabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tk-mtab]');
+      if (btn) setTarkhModelTab(btn.getAttribute('data-tk-mtab'));
+    });
+  }
+  if (tk.chooseModelBtn) tk.chooseModelBtn.addEventListener('click', () => openModelModal());
+  if (tk.offlineChooseBtn) tk.offlineChooseBtn.addEventListener('click', () => openModelModal());
+  if (tk.downloadModelBtn) tk.downloadModelBtn.addEventListener('click', () => {
+    openModelModal();
+    setTarkhModelTab('local');
+    setTimeout(() => {
+      const target = tkIsNative() ? tk.nativeRecList : document.getElementById('recommendSection');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  });
+  if (tk.thinkBtn) tk.thinkBtn.addEventListener('click', () => {
+    state.settings.thinkMode = !state.settings.thinkMode;
+    writeSettings();
+    updateTarkhChips();
+    showToast(state.settings.thinkMode ? '深度思考已开启：API 请求会附带推理强度' : '深度思考已关闭');
+  });
+  if (tk.webBtn) tk.webBtn.addEventListener('click', () => {
+    try { togglePluginById('web_search'); } catch (e) { showToast('无法切换 Web 插件'); }
+    updateTarkhChips();
+    showToast(isPluginInstalled('web_search') ? 'Web 联网搜索已开启' : 'Web 联网搜索已关闭');
+  });
+  if (tk.nativeImportBtn) tk.nativeImportBtn.addEventListener('click', pickNativeModelFile);
+  if (tk.nativeRefreshBtn) tk.nativeRefreshBtn.addEventListener('click', async () => {
+    await refreshNativeStatus({ pollIfLoading: false });
+    await refreshNativeModels();
+    showToast('模型列表已刷新');
+  });
+  if (tk.nativeUnloadBtn) tk.nativeUnloadBtn.addEventListener('click', unloadNativeModel);
+  if (tk.nativeDownloadCancel) tk.nativeDownloadCancel.addEventListener('click', cancelNativeDownload);
+  if (tk.nativeModelList) {
+    tk.nativeModelList.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-native-open]')) { closeModal('model'); return; }
+      const loadBtn = e.target.closest('[data-native-load]');
+      if (loadBtn) {
+        await loadNativeModel(loadBtn.getAttribute('data-native-load'), loadBtn.getAttribute('data-native-path'), loadBtn.getAttribute('data-native-name'));
+        return;
+      }
+      const delBtn = e.target.closest('[data-native-delete]');
+      if (delBtn) await deleteNativeModel(delBtn.getAttribute('data-native-delete'));
+    });
+  }
+  if (tk.nativeRecList) {
+    tk.nativeRecList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-native-download]');
+      if (btn) startNativeDownload(btn.getAttribute('data-native-download'));
+    });
+  }
+  if (tk.openApiSettingsBtn) tk.openApiSettingsBtn.addEventListener('click', () => {
+    closeModal('model');
+    openSettings('connection');
+    updateModeUI('api');
+  });
+  if (tk.openTerminalSettingsBtn) tk.openTerminalSettingsBtn.addEventListener('click', () => {
+    closeModal('model');
+    openSettings('connection');
+    updateModeUI('api');
+    setTimeout(() => {
+      const el = $('terminalConnStatus');
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 150);
+  });
+
+  updateTarkhChips();
+  updateTarkhContext();
+  renderNativeModelPanel();
+  updateTarkhUI();
+
+  if (native) {
+    window.__tavernEvent = function (ev, data) {
+      if (ev === 'modelUploading') {
+        showToast('正在把模型导入应用目录，请稍候…', 4200);
+        return;
+      }
+      if (ev === 'modelPicked') {
+        if (data && data.ok) {
+          showToast(`已导入模型：${shortName(String(data.name || ''), 26)}，正在加载…`, 3200);
+          refreshNativeModels().then(async (list) => {
+            const name = String(data.name || '');
+            const m = (list || []).find(x => String(x.name || x.id) === name || String(x.id) === name);
+            if (m) await loadNativeModel(m.id || m.name, m.path, m.name || name);
+            else await loadNativeModel(name, '', name);
+          }).catch(() => {});
+        } else {
+          showToast('导入失败：' + shortName(String((data && data.error) || '未知错误'), 80), 4200);
+        }
+        return;
+      }
+    };
+    // 首次进入：只查询服务状态；上次主动加载过的模型会由原生端自动恢复。
+    refreshNativeStatus().then(() => refreshNativeModels()).catch(() => {});
+  }
+}
 
 const state = {
   wllama: null,
@@ -2255,6 +2973,7 @@ function renderEmptyState() {
   }
   els.emptyConnectBtn.dataset.mode = apiMode ? 'api' : 'local';
   els.emptyLibraryBtn.dataset.persona = persona.id;
+  if (typeof updateTarkhUI === 'function') updateTarkhUI();
 }
 
 function messageActionButtons(msg, index) {
@@ -3078,29 +3797,40 @@ function setLoadingUI(loading, name = '') {
 
 function updateHeaderUI() {
   const apiMode = state.settings.connectionMode === 'api';
+  const nativeLoaded = isNativeAppHost() && nativeState.loaded;
+  const externalApi = apiMode && state.settings.apiModel && !isTerminalApiBase(state.settings.apiBase);
   const terminalMode = apiMode && isTerminalApiBase(state.settings.apiBase);
+
   if (state.loading) {
-    els.modelName.textContent = '加载中…';
+    els.modelName.textContent = '正在加载模型…';
     els.statusDot.className = 'status-dot loading';
+    els.modelPill.title = '正在加载模型，请稍候';
+  } else if (nativeLoaded) {
+    els.modelName.textContent = shortName(state.settings.apiModel, 22);
+    els.modelPill.title = '应用内本地模型 · 点击更换模型';
+    els.statusDot.className = 'status-dot loaded';
   } else if (apiMode && state.settings.apiModel) {
     els.modelName.textContent = shortName(state.settings.apiModel, 22);
-    els.modelPill.title = terminalMode ? (isNativeAppHost() ? `应用内本地桥接：${normalizeApiBase(state.settings.apiBase)}（原生引擎已连接，无需 Termux）` : `终端直连：${normalizeApiBase(state.settings.apiBase)}（模型在终端原生运行）`) : `当前 API：${normalizeApiBase(state.settings.apiBase)}（点击修改连接）`;
+    els.modelPill.title = externalApi ? `当前 API：${normalizeApiBase(state.settings.apiBase)}（点击修改连接）` : '应用内本地桥接（点击更换模型）';
     els.statusDot.className = 'status-dot loaded';
   } else if (!apiMode && state.loaded) {
     els.modelName.textContent = shortName(state.loaded.name, 22);
     els.modelPill.title = `当前模型：${state.loaded.name}（点击切换）`;
     els.statusDot.className = 'status-dot loaded';
   } else {
-    els.modelName.textContent = apiMode ? '填写 API' : '选择模型';
-    els.modelPill.title = apiMode ? '填写 OpenAI 兼容 API 连接' : '选择、上传、扫描或下载本地模型';
+    els.modelName.textContent = '未连接';
+    els.modelPill.title = '未连接：点击下载、导入或选择模型';
     els.statusDot.className = 'status-dot';
   }
 
-  if (state.generating) els.engineNote.textContent = terminalMode ? '正在生成回答 · 终端原生模型' : '正在生成回答 · 本机 / API';
-  else if (terminalMode) els.engineNote.textContent = '终端直连 · 原生 llama-server / Ollama · 网页只做界面';
-  else if (apiMode) els.engineNote.textContent = '自定义 OpenAI 兼容 API · 密钥只存本机';
-  else if ('gpu' in navigator) els.engineNote.textContent = '本地 GGUF · WebGPU / WASM · 无需终端';
-  else els.engineNote.textContent = '本地 GGUF · WASM CPU · 无需终端和端口';
+  if (state.generating) els.engineNote.textContent = '正在生成回答…';
+  else if (state.loading) els.engineNote.textContent = '正在加载模型…';
+  else if (nativeLoaded) els.engineNote.textContent = '本地模型 · 原生引擎';
+  else if (externalApi) els.engineNote.textContent = '自定义 API · 密钥只存本机';
+  else if (state.loaded) els.engineNote.textContent = '本地 GGUF · 零云端';
+  else els.engineNote.textContent = '本地 · 零云端';
+
+  if (typeof updateTarkhUI === 'function') updateTarkhUI();
 }
 
 const LOCAL_UPLOAD_CACHE_ORIGIN = 'https://sillang.local/upload/';
@@ -5858,6 +6588,7 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
   if (Number(s.seed) >= 0) body.seed = (Math.round(Number(s.seed)) + (boostRepeat ? 1 : 0)) % 2147483647;
   const stops = String(s.stop || '').split('|').map(x => x.trim()).filter(Boolean);
   if (stops.length) body.stop = stops;
+  if (s.thinkMode) body.reasoning_effort = 'medium';
 
   const headers = { 'Content-Type': 'application/json' };
   if (String(s.apiKey || '').trim()) headers.Authorization = `Bearer ${s.apiKey.trim()}`;
@@ -6501,7 +7232,7 @@ function updateComposerState() {
   if (state.loading) {
     els.input.placeholder = '模型加载中…';
   } else if (!connected) {
-    els.input.placeholder = apiMode ? '请先在参数里填写 API 连接…' : '选择或下载本地模型后开始聊天…';
+    els.input.placeholder = apiMode ? '请先在参数里填写 API 连接…' : '未连接模型 · 点击上方选择或下载模型…';
   } else if (state.generating) {
     els.input.placeholder = '正在生成回答…';
   } else if (state.groupMode && isGroupMode()) {
@@ -6516,7 +7247,7 @@ function updateComposerState() {
   } else if (state.generating) {
     els.composerHint.textContent = '正在生成，点击停止可中断';
   } else if (apiMode && state.settings.apiModel) {
-    els.composerHint.textContent = `API · ${shortName(state.settings.apiModel, 18)}`;
+    els.composerHint.textContent = `${isNativeAppHost() ? '本地' : 'API'} · ${shortName(state.settings.apiModel, 18)}`;
   } else if (connected) {
     const ctx = state.loaded.info && state.loaded.info.n_ctx ? state.loaded.info.n_ctx : state.settings.contextSize;
     els.composerHint.textContent = `${shortName(state.loaded.name, 18)} · ctx ${ctx}${state.loaded.multimodal ? ' · 图片' : ''}`;
@@ -6530,11 +7261,17 @@ function updateComposerState() {
 function openModal(name) {
   if (name === 'model') {
     els.modelModal.hidden = false;
-    renderRecommended();
-    renderModelList();
-    refreshRecent();
+    if (typeof tkIsNative === 'function' && tkIsNative()) {
+      refreshNativeStatus({ pollIfLoading: false }).catch(() => {});
+      refreshNativeModels().catch(() => {});
+    } else {
+      renderRecommended();
+      renderModelList();
+      refreshRecent();
+      renderSlotBoard();
+    }
     updateModelCurrentUI();
-    renderSlotBoard();
+    if (typeof setTarkhModelTab === 'function') setTarkhModelTab('local');
   } else if (name === 'settings') {
     populateSettingsForm();
     els.settingsModal.hidden = false;
@@ -6601,9 +7338,13 @@ function openModelModal() {
 function updateModelCurrentUI() {
   if (state.loading) {
     els.modelCurrent.className = 'model-current loading';
+    els.modelCurrent.textContent = `正在加载 ${state.loadingName || '模型'}…`;
     return;
   }
-  if (state.loaded) {
+  if (isNativeAppHost() && nativeState.loaded) {
+    els.modelCurrent.className = 'model-current loaded';
+    els.modelCurrent.textContent = `已加载（应用内原生引擎）：${nativeState.model} · ctx ${state.settings.contextSize}`;
+  } else if (state.loaded) {
     const info = state.loaded.info || {};
     els.modelCurrent.className = 'model-current loaded';
     els.modelCurrent.textContent = `已加载：${state.loaded.name} · ${fmtSize(state.loaded.size)} · ctx ${info.n_ctx || state.settings.contextSize}${state.loaded.multimodal ? ' · 支持图片' : ''}`;
@@ -6612,7 +7353,7 @@ function updateModelCurrentUI() {
     els.modelCurrent.textContent = `当前使用自定义 API：${state.settings.apiModel}（本地模型未加载）`;
   } else {
     els.modelCurrent.className = 'model-current';
-    els.modelCurrent.textContent = '尚未加载模型';
+    els.modelCurrent.textContent = '未连接：请在下方下载、导入或选择模型';
   }
 }
 
@@ -6655,7 +7396,7 @@ function updateLocalSummary() {
       els.setLocalModelCurrent.textContent = `已加载：${state.loaded.name} · ${fmtSize(state.loaded.size)} · ctx ${info.n_ctx || state.settings.contextSize}${state.loaded.multimodal ? ' · 支持图片' : ''}`;
     } else {
       els.setLocalModelCurrent.className = 'model-current';
-      els.setLocalModelCurrent.textContent = '尚未加载模型。打开模型库扫描、上传，或从推荐下载列表直接加载。';
+      els.setLocalModelCurrent.textContent = '未连接：打开模型与引擎下载、导入或选择模型后加载。';
     }
   }
 }
@@ -6848,6 +7589,7 @@ function saveSettingsForm() {
     cacheK: els.setCacheK.value || 'f16',
     cacheV: els.setCacheV.value || 'f16',
     connectionMode: state.formMode === 'api' ? 'api' : 'local',
+    thinkMode: !!state.settings.thinkMode,
     apiBase: normalizeApiBase(els.setApiBase.value) || DEFAULT_SETTINGS.apiBase,
     apiKey: els.setApiKey.value.trim(),
     apiModel: els.setApiModel.value.trim(),
@@ -7129,10 +7871,10 @@ function updateTerminalCommand() {
   }
   if (native) {
     if (sel) sel.disabled = true;
-    if (code) code.textContent = '应用内已内置本地终端桥接，打开即自动连接，无需外部终端';
+    if (code) code.textContent = '应用内使用原生模型引擎：请在「模型与引擎」里下载或导入 GGUF 并加载；未加载时保持未连接，不会自动扫描。';
     if (link) link.hidden = true;
     if (input) { input.value = location.origin; input.disabled = true; }
-    if (status && /先在终端|等待终端|当前已是/.test(status.textContent || '')) status.textContent = '应用内桥接自动检测中…';
+    if (status && /先在终端|等待终端|当前已是|自动连接/.test(status.textContent || '')) status.textContent = '应用内默认未连接：在「模型与引擎」里下载/导入并加载模型后自动连接';
     return;
   }
   if (!sel || !code) return;
@@ -7362,55 +8104,20 @@ function restoreTerminalWait() {
 
 async function connectNativeFast() {
   if (!isNativeAppHost()) { openModelModal(); return false; }
-  const status = $('terminalConnStatus');
-  for (let i = 0; i < 4; i++) {
-    const probe = await probeTerminalBase(`${location.origin}/v1`, 1400);
-    if (probe.ok) {
-      applyTerminalConnection(probe.models, probe.base, { silent: false });
-      if (status) status.textContent = `原生极速桥接已连接：${probe.models[0] || 'local-gguf'}`;
-      showToast('原生极速模式已开启：本地模型在 APP 原生引擎运行，回复与软件同速', 3200);
-      return true;
-    }
-    await new Promise(r => setTimeout(r, 260));
+  const st = await refreshNativeStatus({ pollIfLoading: false });
+  if (st && st.loaded && st.model) {
+    applyNativeModelStatus(st);
+    showToast(`原生极速模式已连接：${shortName(st.model, 26)}`, 2600);
+    return true;
   }
-  showToast('原生引擎尚未就绪，已打开模型面板（可加载 GGUF 或填写 API）', 3000);
   openModelModal();
   return false;
 }
 
 async function autoConnectNativeApp() {
   if (!isNativeAppHost()) return;
-  const status = $('terminalConnStatus');
-  const nativeBase = `${location.origin}/v1`;
-  const s = state.settings;
-  try {
-    if (window.SilongNative && typeof window.SilongNative.getLlmConfig === 'function') {
-      const cfg = JSON.parse(window.SilongNative.getLlmConfig() || '{}');
-      if (cfg.ctx) s.contextSize = Math.max(512, Math.min(8192, Number(cfg.ctx) || s.contextSize));
-      if (cfg.threads) s.threads = Math.max(1, Math.min(8, Number(cfg.threads) || s.threads));
-      writeSettings();
-      const ctxEl = $('setCtx'); if (ctxEl) ctxEl.value = s.contextSize;
-      const thEl = $('setThreads'); if (thEl) thEl.value = String(s.threads);
-    }
-  } catch (e) {}
-  const externalApi = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase) && String(s.apiKey || '').trim();
-  if (externalApi) return;
-  try {
-    const savedLocalModel = s.connectionMode !== 'api' && lsGet(KEYS.lastLoadedChat, '');
-    if (savedLocalModel) return;
-  } catch (e) {}
-  for (let i = 0; i < 12; i++) {
-    const probe = await probeTerminalBase(nativeBase, 1400);
-    if (probe.ok) {
-      applyTerminalConnection(probe.models, probe.base, { silent: false });
-      if (status) status.textContent = `应用内桥接已连接：${probe.models[0] || 'local-gguf'}`;
-      return;
-    }
-    await new Promise(r => setTimeout(r, 350));
-  }
-  if (status) status.textContent = '应用内本地桥接未就绪：请返回主界面后重新打开 AI资源管家。';
+  await refreshNativeStatus();
 }
-
 async function autoConnectLocalTerminal() {
   if (isNativeAppHost()) {
     await autoConnectNativeApp();
@@ -9205,22 +9912,10 @@ function bindEvents() {
   }
 
   els.emptyConnectBtn.addEventListener('click', () => {
-    if (isNativeAppHost()) {
-      const s = state.settings;
-      const isExternal = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase);
-      if (!isExternal) { connectNativeFast(); return; }
-    }
-    if (state.settings.connectionMode === 'api') openSettings('connection');
-    else openModelModal();
+    openModelModal();
   });
   els.modelPill.addEventListener('click', () => {
-    if (isNativeAppHost()) {
-      const s = state.settings;
-      const isExternal = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase);
-      if (!isExternal) { connectNativeFast(); return; }
-    }
-    if (state.settings.connectionMode === 'api') openSettings('connection');
-    else openModelModal();
+    openModelModal();
   });
 
   /* 聊天输入 */
@@ -9980,6 +10675,21 @@ async function init() {
   let theme = 'light';
   try { theme = lsGet(KEYS.theme, 'light') || 'light'; } catch (e) {}
   applyTheme(theme);
+  // 原生端默认未连接：清掉旧版本自动桥接留下的 local-gguf 假连接，等原生状态/用户选择
+  if (isNativeAppHost()) {
+    try {
+      const s0 = state.settings;
+      const b0 = normalizeApiBase(s0.apiBase);
+      const staleLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/v1$/i.test(b0 || '') || String(s0.apiModel || '') === 'local-gguf';
+      if (s0.connectionMode === 'api' && staleLocal) {
+        s0.connectionMode = 'local';
+        s0.apiBase = DEFAULT_SETTINGS.apiBase;
+        s0.apiModel = '';
+        s0.apiKey = '';
+        writeSettings();
+      }
+    } catch (e) {}
+  }
   loadDownloadedManifest();
   loadFavorites();
   ensureLegacyTavernState();
@@ -9990,7 +10700,7 @@ async function init() {
   decorateParamHints();
   bindParamToasts();
   updateTerminalCommand();
-  restoreTerminalWait();
+  if (!isNativeAppHost()) restoreTerminalWait();
   renderRecommended();
   renderSlotBoard();
   ensurePersistentStorage();
@@ -10004,7 +10714,7 @@ async function init() {
   renderSlotBoard();
   renderPluginList();
   updatePluginBar();
-  if (state.settings.connectionMode !== 'api') {
+  if (!isNativeAppHost() && state.settings.connectionMode !== 'api') {
     restoreLastLoadedChat().catch(() => {});
   }
   await applyBgm();
@@ -10020,7 +10730,7 @@ async function init() {
     updateScanNote('模型只在本机浏览器读取与运行，不会上传到服务器。可以查看常用模型、上传 GGUF 文件，或点击「自定义 API」直接填写自己的 API 地址、密钥和模型名称。');
   }
   refreshRecent();
-  autoConnectLocalTerminal().catch(() => {});
+  initTarkhUI();
 
   try {
     if (sessionStorage.getItem('sillang_import_done') === '1') {
@@ -10079,7 +10789,7 @@ window.__silongCurrentView = function () {
 
 
 /* ============================================================
- * 10.7.2 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
+ * 10.7.3 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
  * ============================================================ */
 const SILONG_FEATURES = [
   { id: 'home', name: '资源库主页', ico: '库', cat: '系统', desc: '回到巳泷资源库首页，查看全部资源分类。', url: 'index.html', special: 'home' },
