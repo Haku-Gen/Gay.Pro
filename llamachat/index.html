@@ -8,7 +8,7 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=2026.12.24.1">
+<link rel="stylesheet" href="./styles.css?v=10.7.2">
 </head>
 <body>
 <div class="app" id="app">
@@ -44,6 +44,9 @@
       </button>
       <button class="icon-btn" id="newChatBtn" type="button" title="新建对话" aria-label="新建对话">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button class="icon-btn" id="featureHubBtn" type="button" title="全部功能 · 应用大厅" aria-label="全部功能">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
       </button>
       <button class="icon-btn" id="topSettingsBtn" type="button" title="全部设置与生成参数" aria-label="全部设置">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
@@ -1136,7 +1139,40 @@
     </div>
   </section>
 </div>
-<script src="./resource_data.js?v=2026.12.24.1"></script>
-<script type="module" src="./app.js?v=2026.12.24.1"></script>
+
+<div class="modal" id="featureHubModal" hidden>
+  <div class="modal-card feature-hub-card" role="dialog" aria-modal="true" aria-label="全部功能">
+    <div class="modal-head feature-hub-head">
+      <div>
+        <span class="eyebrow">SILONG WORKSPACE</span>
+        <h2 id="featureHubTitle">应用大厅</h2>
+        <p class="modal-sub" id="featureHubSub">软件里的功能都在这里，点一下直接在酒馆内打开。</p>
+      </div>
+      <button class="icon-btn" id="featureHubClose" type="button" aria-label="关闭">✕</button>
+    </div>
+    <div class="feature-hub-bar" id="featureHubBar">
+      <input id="featureSearch" type="search" placeholder="搜索功能，例如 3D、音乐、网盘、终端…" autocomplete="off">
+      <div class="feature-cats" id="featureCats">
+        <button type="button" class="feature-cat is-active" data-fcat="all">全部</button>
+        <button type="button" class="feature-cat" data-fcat="创作">创作</button>
+        <button type="button" class="feature-cat" data-fcat="娱乐">娱乐</button>
+        <button type="button" class="feature-cat" data-fcat="工具">工具</button>
+        <button type="button" class="feature-cat" data-fcat="系统">系统</button>
+      </div>
+    </div>
+    <div class="feature-grid" id="featureGrid"></div>
+    <div class="feature-frame-wrap" id="featureFrameWrap" hidden>
+      <div class="feature-frame-bar">
+        <button class="btn btn--sm" id="featureFrameBack" type="button">‹ 返回大厅</button>
+        <strong id="featureFrameTitle">功能</strong>
+        <button class="btn btn--sm" id="featureFrameReload" type="button">刷新</button>
+      </div>
+      <iframe id="featureFrame" title="功能页面" loading="eager" referrerpolicy="no-referrer"></iframe>
+    </div>
+  </div>
+</div>
+
+<script src="./resource_data.js?v=10.7.2"></script>
+<script type="module" src="./app.js?v=10.7.2"></script>
 </body>
 </html>

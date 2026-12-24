@@ -1,6 +1,6 @@
 # 巳泷资源库 iOS 壳
 
-这是与 Web / Android / PC / Harmony 共用同一套线上界面的 iOS WKWebView 壳。当前版本 10.7.1，内容与安卓 10.7.1、网页版完全同源。
+这是与 Web / Android / PC / Harmony 共用同一套线上界面的 iOS WKWebView 壳。当前版本 10.7.2，内容与安卓 10.7.2、网页版完全同源。
 
 - 首页加载 `https://haku-gen.github.io/Gay.Pro/`，因此视觉、导航和 Web 功能与网页版保持一致。
 - 支持安全区、深色状态栏、外链、`target=_blank`、JS alert/confirm/prompt、无网络重试。

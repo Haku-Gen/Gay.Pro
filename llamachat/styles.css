@@ -2547,3 +2547,27 @@ html[data-theme="dark"] { --scene-overlay: 12, 13, 15; }
   flex: 0 0 auto;
   white-space: nowrap;
 }
+
+
+/* ===== 10.7.2 应用大厅：与软件功能对应 ===== */
+.feature-hub-card{width:min(1080px,96vw);max-height:92vh;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.feature-hub-head{padding:18px 20px 12px;margin:0;border-bottom:1px solid var(--line,#e5e5e5)}
+.feature-hub-bar{padding:12px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-bottom:1px solid var(--line,#e5e5e5)}
+#featureSearch{flex:1 1 240px;min-width:180px;height:38px;padding:0 12px;border:1px solid var(--line,#ddd);border-radius:10px;background:var(--bg,#fff);color:inherit;font-size:13px}
+.feature-cats{display:flex;gap:6px;flex-wrap:wrap}
+.feature-cat{height:34px;padding:0 12px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font-size:12px;cursor:pointer}
+.feature-cat.is-active{background:var(--fg,#111);color:var(--bg,#fff);border-color:transparent}
+.feature-grid{padding:16px 20px 22px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;overflow:auto}
+.feature-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;border:1px solid var(--line,#e2e2e2);border-radius:14px;background:var(--card,#fff);color:inherit;text-align:left;cursor:pointer;transition:transform .12s ease,border-color .12s ease}
+.feature-card:hover{transform:translateY(-1px);border-color:var(--fg,#111)}
+.feature-card .fc-top{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px}
+.feature-card .fc-ico{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--fg,#111);color:var(--bg,#fff);font-weight:800;font-size:15px}
+.feature-card .fc-cat{font-size:10px;padding:2px 7px;border:1px solid var(--line,#ddd);border-radius:999px;opacity:.7}
+.feature-card strong{font-size:14px}
+.feature-card span.fc-desc{font-size:11.5px;line-height:1.5;opacity:.68}
+.feature-empty{grid-column:1/-1;padding:30px;text-align:center;opacity:.6;font-size:13px}
+.feature-frame-wrap{flex:1;min-height:0;display:flex;flex-direction:column}
+.feature-frame-bar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line,#e5e5e5)}
+.feature-frame-bar strong{flex:1;text-align:center;font-size:13px}
+#featureFrame{flex:1;width:100%;min-height:62vh;border:0;background:#fff}
+@media (max-width:640px){.feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}.feature-card{padding:11px}.feature-hub-head{padding:14px}}

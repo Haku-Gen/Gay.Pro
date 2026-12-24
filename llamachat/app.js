@@ -2363,7 +2363,9 @@ function updateStreamingNode(index) {
   const node = els.messages.querySelector(`.msg[data-index="${index}"]`);
   if (!msg || !node) return;
   const content = node.querySelector('.msg-content');
-  if (content) content.innerHTML = renderMarkdown(msg.content);
+  if (content) content.innerHTML = state.generating
+    ? escapeHtml(msg.content).replace(/\n/g, '<br>')
+    : renderMarkdown(msg.content);
   const stat = node.querySelector('.msg-stat');
   if (stat && msg.stats) stat.textContent = msg.stats;
   const errorEl = node.querySelector('.msg-error');
@@ -2383,13 +2385,13 @@ function updateStreamingNode(index) {
 function scheduleStreamUpdate(index) {
   state.streamIndex = index;
   if (state.streamRaf) return;
-  // 以约 12fps 合并流式重绘，避免每个 token 都重跑整段 Markdown 解析拖慢生成
+  // 流式阶段用轻量纯文本增量渲染 + 约 20fps 节流，结束后再做完整 Markdown 渲染，回复更快更跟手
   state.streamRaf = setTimeout(() => {
     state.streamRaf = null;
     updateStreamingNode(state.streamIndex);
     scrollToBottom(true);
     updateQuickNavCount();
-  }, 80);
+  }, 48);
 }
 
 function scrollToBottom(ifNearBottom = true) {
@@ -6858,6 +6860,14 @@ function saveSettingsForm() {
   };
   state.settings = s;
   writeSettings();
+  try {
+    if (window.SilongNative && typeof window.SilongNative.setLlmConfig === 'function') {
+      window.SilongNative.setLlmConfig(JSON.stringify({ ctx: s.contextSize, threads: s.threads }));
+    }
+    if (isNativeAppHost()) {
+      fetch(`${location.origin}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ctx: s.contextSize, threads: s.threads }) }).catch(() => {});
+    }
+  } catch (e) {}
   state.global = normalizeGlobal(state.formGlobal);
   tvPut('meta', { key: 'global', value: state.global });
 
@@ -7225,7 +7235,8 @@ function applyTerminalConnection(models, baseOverride, opts) {
   updateComposerState();
   try { localStorage.removeItem(TERMINAL_WAIT_KEY); } catch (e) {}
   const status = $('terminalConnStatus');
-  if (status) status.textContent = `${native ? '应用内桥接' : '已连接'}：${chosen}`;
+  if (status) status.textContent = `${native ? '原生极速桥接' : '已连接'}：${chosen}`;
+  try { if (native && els.engineNote) els.engineNote.textContent = '原生极速引擎 · 流式回复 · 与软件同源'; } catch (e) {}
   if (!options.keepModal) closeModal('settings');
   if (!options.silent) {
     showToast(native
@@ -7349,11 +7360,39 @@ function restoreTerminalWait() {
   } catch (e) {}
 }
 
+async function connectNativeFast() {
+  if (!isNativeAppHost()) { openModelModal(); return false; }
+  const status = $('terminalConnStatus');
+  for (let i = 0; i < 4; i++) {
+    const probe = await probeTerminalBase(`${location.origin}/v1`, 1400);
+    if (probe.ok) {
+      applyTerminalConnection(probe.models, probe.base, { silent: false });
+      if (status) status.textContent = `原生极速桥接已连接：${probe.models[0] || 'local-gguf'}`;
+      showToast('原生极速模式已开启：本地模型在 APP 原生引擎运行，回复与软件同速', 3200);
+      return true;
+    }
+    await new Promise(r => setTimeout(r, 260));
+  }
+  showToast('原生引擎尚未就绪，已打开模型面板（可加载 GGUF 或填写 API）', 3000);
+  openModelModal();
+  return false;
+}
+
 async function autoConnectNativeApp() {
   if (!isNativeAppHost()) return;
   const status = $('terminalConnStatus');
   const nativeBase = `${location.origin}/v1`;
   const s = state.settings;
+  try {
+    if (window.SilongNative && typeof window.SilongNative.getLlmConfig === 'function') {
+      const cfg = JSON.parse(window.SilongNative.getLlmConfig() || '{}');
+      if (cfg.ctx) s.contextSize = Math.max(512, Math.min(8192, Number(cfg.ctx) || s.contextSize));
+      if (cfg.threads) s.threads = Math.max(1, Math.min(8, Number(cfg.threads) || s.threads));
+      writeSettings();
+      const ctxEl = $('setCtx'); if (ctxEl) ctxEl.value = s.contextSize;
+      const thEl = $('setThreads'); if (thEl) thEl.value = String(s.threads);
+    }
+  } catch (e) {}
   const externalApi = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase) && String(s.apiKey || '').trim();
   if (externalApi) return;
   try {
@@ -9166,10 +9205,20 @@ function bindEvents() {
   }
 
   els.emptyConnectBtn.addEventListener('click', () => {
+    if (isNativeAppHost()) {
+      const s = state.settings;
+      const isExternal = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase);
+      if (!isExternal) { connectNativeFast(); return; }
+    }
     if (state.settings.connectionMode === 'api') openSettings('connection');
     else openModelModal();
   });
   els.modelPill.addEventListener('click', () => {
+    if (isNativeAppHost()) {
+      const s = state.settings;
+      const isExternal = s.connectionMode === 'api' && s.apiBase && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(s.apiBase);
+      if (!isExternal) { connectNativeFast(); return; }
+    }
     if (state.settings.connectionMode === 'api') openSettings('connection');
     else openModelModal();
   });
@@ -10027,3 +10076,116 @@ window.__silongCurrentView = function () {
     return open ? (open.id || 'open') : 'chat';
   } catch (e) { return 'chat'; }
 };
+
+
+/* ============================================================
+ * 10.7.2 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
+ * ============================================================ */
+const SILONG_FEATURES = [
+  { id: 'home', name: '资源库主页', ico: '库', cat: '系统', desc: '回到巳泷资源库首页，查看全部资源分类。', url: 'index.html', special: 'home' },
+  { id: 'video', name: '影视 · 短剧', ico: '影', cat: '娱乐', desc: '影视乐园与短剧专区，收藏和历史同步。', url: 'apps/video/index.html' },
+  { id: 'music', name: '音律', ico: '音', cat: '娱乐', desc: '歌单、变声器、音效与多源在线音乐。', url: 'apps/music/index.html' },
+  { id: 'books', name: 'Breeze 书库', ico: '书', cat: '娱乐', desc: '漫画 / 轻小说书源、书架与离线缓存。', url: 'apps/books/index.html' },
+  { id: 'gittok', name: 'GitTok', ico: 'G', cat: '工具', desc: '竖版 GitHub 开源项目信息流与收藏。', url: 'apps/gittok/index.html' },
+  { id: '3d', name: '3D 工作台', ico: '3D', cat: '创作', desc: 'CC0 亚洲男性白模 / 体型捏塑、绑骨、动作动画与 GLB 导出。', url: 'apps/3d/index.html' },
+  { id: '2d', name: '2D 拆层', ico: '2D', cat: '创作', desc: '立绘去背、颜色拆层、框选 / 魔棒拆层。', url: 'apps/2d/index.html' },
+  { id: 'live2d', name: 'L2D 工坊', ico: 'L', cat: '创作', desc: 'Live2D 与动图制作，GIF / WebP / PNG 导出。', url: 'apps/live2d/index.html' },
+  { id: 'imagepro', name: '图像工坊', ico: '图', cat: '创作', desc: '图层、蒙版、滤镜、调色与本地修图。', url: 'apps/imagepro/index.html' },
+  { id: 'cloud', name: '网盘聚合', ico: '盘', cat: '工具', desc: 'WebDAV / Alist / 直链 / 磁力 BT 极速下载。', url: 'apps/cloud/index.html' },
+  { id: 'lan', name: '文件互传', ico: '传', cat: '工具', desc: '局域网发现、发送接收与 Download/SilongShare。', url: 'apps/lan/index.html' },
+  { id: 'remote', name: '远控设备', ico: '控', cat: '工具', desc: '两台手机互控、电脑助手与远程任务。', url: 'apps/remote/index.html' },
+  { id: 'security', name: '安全中心', ico: '安', cat: '系统', desc: '网址 / 文件检测开关与多引擎安全检测。', url: 'apps/security/index.html' },
+  { id: 'llm', name: '模型调优', ico: 'AI', cat: '系统', desc: '量化、上下文、线程、GPU、KV 缓存与速度测试。', url: 'apps/llm/index.html' },
+  { id: 'tools', name: '自媒体工具', ico: '具', cat: '工具', desc: '24 个免费工具分类、搜索与收藏。', url: 'apps/tools/index.html' },
+  { id: 'games', name: '游戏机', ico: '游', cat: '娱乐', desc: '合并模拟器舞台，游戏菜单内直接切换。', url: 'apps/games/index.html' },
+  { id: 'story', name: 'AI 文游', ico: '文', cat: '创作', desc: '上传小说或设定，AI 构建世界推进剧情。', url: 'apps/story/index.html' },
+  { id: 'hub', name: '功能板块总览', ico: '全', cat: '系统', desc: '软件新增能力的完整导航总览页。', url: 'apps/hub/index.html' },
+  { id: 'terminal', name: '内置终端', ico: '>_', cat: '系统', desc: 'APP 内直接打开原生终端，对话与命令同屏。', special: 'terminal' },
+  { id: 'native', name: '原生设置', ico: '设', cat: '系统', desc: '更新下载、安全、局域网互控与本地模型调优。', special: 'native' },
+];
+function silongHubBase() {
+  try {
+    if (location.pathname.indexOf('/llamachat/') >= 0) return new URL('../', location.href).href;
+    if (window.Android || /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(location.origin)) return 'https://haku-gen.github.io/Gay.Pro/';
+    return new URL('../', location.href).href;
+  } catch (e) { return 'https://haku-gen.github.io/Gay.Pro/'; }
+}
+const silongHubState = { cat: 'all', q: '', open: null };
+function renderSilongHub() {
+  const grid = $('featureGrid'); if (!grid) return;
+  const q = silongHubState.q.trim().toLowerCase();
+  const list = SILONG_FEATURES.filter(f => (silongHubState.cat === 'all' || f.cat === silongHubState.cat) && (!q || (f.name + ' ' + f.desc + ' ' + f.cat).toLowerCase().includes(q)));
+  grid.innerHTML = list.length ? list.map(f => `<button type="button" class="feature-card" data-feature="${f.id}">
+    <span class="fc-top"><span class="fc-ico">${f.ico}</span><span class="fc-cat">${f.cat}</span></span>
+    <strong>${f.name}</strong><span class="fc-desc">${f.desc}</span>
+  </button>`).join('') : '<div class="feature-empty">没有找到对应功能，换个关键词试试。</div>';
+  const wrap = $('featureFrameWrap'), bar = $('featureHubBar'), sub = $('featureHubSub');
+  if (wrap) wrap.hidden = true;
+  if (bar) bar.hidden = false;
+  if (sub) sub.hidden = false;
+  if ($('featureHubTitle')) $('featureHubTitle').textContent = '应用大厅';
+}
+function openSilongHub() {
+  const modal = $('featureHubModal'); if (!modal) return;
+  modal.hidden = false;
+  if (modal.classList) modal.classList.add('is-open');
+  renderSilongHub();
+}
+function closeSilongHub() {
+  const modal = $('featureHubModal'); if (!modal) return;
+  const frame = $('featureFrame'); if (frame) frame.src = 'about:blank';
+  modal.hidden = true;
+  if (modal.classList) modal.classList.remove('is-open');
+  silongHubState.open = null;
+}
+function openSilongFeature(id) {
+  const f = SILONG_FEATURES.find(x => x.id === id); if (!f) return;
+  if (f.special === 'home') {
+    closeSilongHub();
+    if (window.Android && typeof window.Android.openMain === 'function') window.Android.openMain();
+    else location.href = silongHubBase() + 'index.html';
+    return;
+  }
+  if (f.special === 'terminal') {
+    closeSilongHub();
+    if (window.Android && typeof window.Android.openTerminal === 'function') window.Android.openTerminal();
+    else { try { openSettings('terminal'); } catch (e) {} }
+    return;
+  }
+  if (f.special === 'native') {
+    if (window.SilongNative && typeof window.SilongNative.openNativeSettings === 'function') { closeSilongHub(); window.SilongNative.openNativeSettings(); return; }
+    closeSilongHub(); try { openSettings('connection'); } catch (e) {}
+    return;
+  }
+  const wrap = $('featureFrameWrap'), frame = $('featureFrame'), bar = $('featureHubBar'), sub = $('featureHubSub');
+  if (!wrap || !frame) return;
+  silongHubState.open = f;
+  frame.src = silongHubBase() + f.url;
+  if ($('featureFrameTitle')) $('featureFrameTitle').textContent = f.name;
+  wrap.hidden = false;
+  if (bar) bar.hidden = true;
+  if (sub) sub.hidden = true;
+  if ($('featureHubTitle')) $('featureHubTitle').textContent = f.name;
+  wrap.scrollIntoView && wrap.scrollIntoView({ block: 'nearest' });
+}
+(function bindSilongHub() {
+  const btn = $('featureHubBtn'); if (!btn) return;
+  btn.addEventListener('click', openSilongHub);
+  const close = $('featureHubClose'); if (close) close.addEventListener('click', closeSilongHub);
+  const modal = $('featureHubModal');
+  if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeSilongHub(); });
+  const grid = $('featureGrid');
+  if (grid) grid.addEventListener('click', e => { const c = e.target.closest('[data-feature]'); if (c) openSilongFeature(c.dataset.feature); });
+  const cats = $('featureCats');
+  if (cats) cats.addEventListener('click', e => {
+    const b = e.target.closest('[data-fcat]'); if (!b) return;
+    silongHubState.cat = b.dataset.fcat;
+    cats.querySelectorAll('.feature-cat').forEach(x => x.classList.toggle('is-active', x === b));
+    renderSilongHub();
+  });
+  const search = $('featureSearch');
+  if (search) search.addEventListener('input', () => { silongHubState.q = search.value || ''; renderSilongHub(); });
+  const back = $('featureFrameBack'); if (back) back.addEventListener('click', renderSilongHub);
+  const reload = $('featureFrameReload'); if (reload) reload.addEventListener('click', () => { const f = $('featureFrame'); if (f && f.src && f.src !== 'about:blank') f.src = f.src; });
+  const sub = $('featureHubSub'); if (sub) sub.textContent = '软件里的功能都在这里，点一下直接在酒馆内打开；APP 与网页版同步。';
+})();
