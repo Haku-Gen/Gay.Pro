@@ -200,7 +200,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 "target": target,
                 "bridge": "sillang",
                 "web": True,
-                "version": "2026.12.23.11",
+                "version": "2026.12.24.1",
                 "local_url": "http://127.0.0.1:%d/" % self.server.server_address[1],
             })
             return

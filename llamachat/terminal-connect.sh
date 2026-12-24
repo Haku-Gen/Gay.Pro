@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# 巳泷酒馆 · 终端直连一键脚本
-# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.23.11" | bash
+# 巳泷酒馆 · 终端直连一键脚本 v10.6.7
+# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.24.1" | bash
 # 指定模型：... | MODEL=/path/to/model.gguf bash
 # 低配快速版：... | AUTO_MODEL=2 bash （不询问，直接下载 Qwen2.5-0.5B）
+# 10.6.7：优先使用零依赖 Go 桥接二进制，不再强制要求 Python 3 或 pip 第三方包。
 set -u
 
 PAGE_BASE="https://haku-gen.github.io/Gay.Pro/llamachat"
-VERSION="2026.12.23.11"
+VERSION="2026.12.24.1"
 BRIDGE_PORT="${BRIDGE_PORT:-18082}"
 TARGET_PORT="${TARGET_PORT:-18080}"
 TARGET="${LLAMA_SERVER_URL:-http://127.0.0.1:${TARGET_PORT}}"
 TMP_DIR="${TMPDIR:-/tmp}"
-BRIDGE="$TMP_DIR/sillang-terminal-bridge.py"
+BIN_DIR="$HOME/.sillang/bin"
+BRIDGE_BIN="$BIN_DIR/sillang-bridge"
+BRIDGE_PY="$TMP_DIR/sillang-terminal-bridge.py"
 LOG="$TMP_DIR/sillang-llama-server.log"
 SPAWNED_PID=""
 PY=""
@@ -26,6 +29,15 @@ is_termux() {
   [ -n "${TERMUX_VERSION:-}" ] && return 0
   case "${PREFIX:-}" in *com.termux*) return 0 ;; esac
   return 1
+}
+
+ensure_curl() {
+  command -v curl >/dev/null 2>&1 && return 0
+  if is_termux && command -v pkg >/dev/null 2>&1; then
+    say "未找到 curl，正在通过 Termux 自动安装（pkg install -y curl）…"
+    pkg install -y curl >/dev/null 2>&1 || { pkg update -y >/dev/null 2>&1 || true; pkg install -y curl || true; }
+  fi
+  command -v curl >/dev/null 2>&1
 }
 
 find_python() {
@@ -43,63 +55,45 @@ ensure_python() {
   PY="$(find_python || true)"
   [ -n "$PY" ] && return 0
   if is_termux && command -v pkg >/dev/null 2>&1; then
-    say "未找到 Python 3，正在通过 Termux 自动安装（pkg install -y python）…"
-    if ! pkg install -y python; then
-      say "直接安装失败，正在更新 Termux 软件源后重试（pkg update -y）…"
-      pkg update -y || true
-      pkg install -y python || true
-    fi
+    say "Go 桥接不可用，正在回退到 Python 桥接并自动安装 Python 3（pkg install -y python）…"
+    pkg install -y python || { pkg update -y || true; pkg install -y python || true; }
   elif command -v apt-get >/dev/null 2>&1; then
-    say "未找到 Python 3，正在尝试通过 apt 安装…"
-    if [ "$(id -u)" -eq 0 ]; then
-      apt-get update -y >/dev/null 2>&1 || true
-      apt-get install -y python3 || true
-    elif command -v sudo >/dev/null 2>&1; then
-      sudo apt-get update -y >/dev/null 2>&1 || true
-      sudo apt-get install -y python3 || true
-    fi
+    say "Go 桥接不可用，正在回退到 Python 桥接并尝试通过 apt 安装…"
+    if [ "$(id -u)" -eq 0 ]; then apt-get update -y >/dev/null 2>&1 || true; apt-get install -y python3 || true
+    elif command -v sudo >/dev/null 2>&1; then sudo apt-get update -y >/dev/null 2>&1 || true; sudo apt-get install -y python3 || true; fi
   elif command -v brew >/dev/null 2>&1; then
-    say "未找到 Python 3，正在通过 Homebrew 安装…"
     brew install python || true
   fi
   PY="$(find_python || true)"
   if [ -z "$PY" ]; then
-    say "自动安装 Python 3 未成功，请手动执行后重试："
-    say "  Termux: pkg update && pkg install -y python"
-    say "  Debian/Ubuntu: sudo apt update && sudo apt install -y python3"
-    say "  macOS: brew install python"
+    say "桥接启动失败：Go 二进制无法运行，且未找到 Python 3。"
+    say "Termux 可手动执行：pkg update && pkg install -y python"
     exit 1
   fi
-  say "Python 3 已就绪：$PY"
 }
 
 http_ok() {
-  "$PY" - "$1" <<'PY'
-import sys, urllib.request
-try:
-    r = urllib.request.urlopen(sys.argv[1], timeout=1.2)
-    sys.exit(0 if 200 <= r.status < 300 else 1)
-except Exception:
-    sys.exit(1)
-PY
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -fsS -m 2 -o /dev/null "$1" 2>/dev/null
 }
 
 bridge_ready() {
-  "$PY" - "http://127.0.0.1:${BRIDGE_PORT}/health" <<'PY'
-import sys, json, urllib.request
-try:
-    r = urllib.request.urlopen(sys.argv[1], timeout=1.2)
-    data = json.loads(r.read().decode("utf-8", "replace"))
-    sys.exit(0 if data.get("web") is True else 2)
-except Exception:
-    sys.exit(1)
-PY
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -fsS -m 2 "http://127.0.0.1:${BRIDGE_PORT}/health" 2>/dev/null \
+    | grep -Eq '"web"[[:space:]]*:[[:space:]]*true' && return 0
+  return 2
 }
 
 target_ready() {
   http_ok "${TARGET%/}/health" && return 0
   http_ok "${TARGET%/}/v1/models" && return 0
   return 1
+}
+
+is_gguf() {
+  local magic
+  magic="$(dd if="$1" bs=4 count=1 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')"
+  [ "$magic" = "47475546" ]
 }
 
 cleanup() {
@@ -112,7 +106,7 @@ cleanup() {
   fi
 }
 
-open_local_web() {
+print_local_web() {
   local url="http://127.0.0.1:${BRIDGE_PORT}/"
   say ""
   say "本地终端版（推荐直接打开，不再受在线网页本地网络权限限制）："
@@ -120,16 +114,6 @@ open_local_web() {
   say "终端桥接 API：http://127.0.0.1:${BRIDGE_PORT}/v1（网页设置里的「终端桥接地址」可手动填 http://127.0.0.1:${BRIDGE_PORT}）"
   say "保持本终端窗口开启；关闭窗口或按 Ctrl+C 会停止终端模型服务。"
   say ""
-  if is_termux; then
-    (
-      sleep 1.6
-      if command -v termux-open-url >/dev/null 2>&1; then
-        termux-open-url "$url" >/dev/null 2>&1 || true
-      elif command -v am >/dev/null 2>&1; then
-        am start -a android.intent.action.VIEW -d "$url" >/dev/null 2>&1 || true
-      fi
-    ) &
-  fi
 }
 
 find_model() {
@@ -146,20 +130,12 @@ find_model() {
 }
 
 download_with_sources() {
-  local rel="$1" dest="$2" part="${2}.part" base magic
+  local rel="$1" dest="$2" part="${2}.part" base
   mkdir -p "$(dirname "$dest")"
   for base in "https://hf-mirror.com" "https://huggingface.co"; do
     say "下载模型（源：$base）…"
     if curl -fL --progress-bar --retry 1 --retry-delay 2 -C - "$base/$rel" -o "$part"; then
-      if "$PY" - "$part" <<'PY'
-import sys
-try:
-    with open(sys.argv[1], "rb") as fh:
-        sys.exit(0 if fh.read(4) == b"GGUF" else 1)
-except Exception:
-    sys.exit(1)
-PY
-      then
+      if is_gguf "$part"; then
         mv -f "$part" "$dest"
         say "模型下载完成：$dest"
         return 0
@@ -214,6 +190,7 @@ choose_model() {
       ;;
     *)
       say "无效选择：$choice"
+      say "重新执行命令，按提示输入 1 或 2；本脚本不再需要手动安装 Python。"
       return 1
       ;;
   esac
@@ -232,13 +209,7 @@ resolve_llama_bin() {
 
 spawn_llama_server() {
   local bin="$1" model="$2" ctx threads ngl i
-  if is_termux; then
-    ctx="${CTX:-2048}"
-    ngl="${NGL:-0}"
-  else
-    ctx="${CTX:-4096}"
-    ngl="${NGL:-99}"
-  fi
+  if is_termux; then ctx="${CTX:-2048}"; ngl="${NGL:-0}"; else ctx="${CTX:-4096}"; ngl="${NGL:-99}"; fi
   threads="${THREADS:-4}"
   say "找到模型：$model"
   say "正在启动 llama-server（原生 CPU/GPU，上下文 $ctx，线程 $threads，GPU 层 $ngl）…"
@@ -248,23 +219,71 @@ spawn_llama_server() {
   SPAWNED_PID=$!
   i=0
   while [ "$i" -lt 180 ]; do
-    if target_ready; then
-      say "llama-server 已就绪（PID $SPAWNED_PID）。"
-      return 0
-    fi
+    if target_ready; then say "llama-server 已就绪（PID $SPAWNED_PID）。"; return 0; fi
     if ! kill -0 "$SPAWNED_PID" >/dev/null 2>&1; then
-      say "llama-server 启动失败，最近日志："
-      tail -n 20 "$LOG" 2>/dev/null || true
-      return 1
+      say "llama-server 启动失败，最近日志："; tail -n 20 "$LOG" 2>/dev/null || true; return 1
     fi
-    i=$((i + 1))
-    sleep 1
+    i=$((i + 1)); sleep 1
   done
   say "等待 llama-server 超时，请查看日志：$LOG"
   return 1
 }
 
-ensure_python
+bridge_platform() {
+  local os arch
+  os="$(uname -s 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  case "$os" in
+    linux*|android*)
+      case "$arch" in
+        aarch64|arm64) printf 'linux-arm64\n' ;;
+        armv7*|armv8l|armv7l|arm) printf 'linux-armv7\n' ;;
+        x86_64|amd64) printf 'linux-amd64\n' ;;
+        *) return 1 ;;
+      esac ;;
+    darwin*)
+      case "$arch" in
+        arm64|aarch64) printf 'darwin-arm64\n' ;;
+        x86_64|amd64) printf 'darwin-amd64\n' ;;
+        *) return 1 ;;
+      esac ;;
+    *) return 1 ;;
+  esac
+}
+
+install_go_bridge() {
+  local platform url tmp
+  platform="$(bridge_platform || true)"
+  [ -n "$platform" ] || return 1
+  mkdir -p "$BIN_DIR" || return 1
+  if [ -x "$BRIDGE_BIN" ] && "$BRIDGE_BIN" --version 2>/dev/null | grep -q "$VERSION"; then
+    return 0
+  fi
+  url="${PAGE_BASE}/bin/sillang-bridge-${platform}"
+  tmp="${BRIDGE_BIN}.download.$$"
+  say "正在下载零依赖终端桥接（$platform，内置二进制，无需 Python）…"
+  if ! curl -fL --retry 2 --retry-delay 1 -m 120 "$url" -o "$tmp"; then
+    rm -f "$tmp"; return 1
+  fi
+  chmod +x "$tmp" 2>/dev/null || true
+  if ! "$tmp" --version >/dev/null 2>&1; then
+    say "下载的桥接二进制无法在当前设备运行，将自动改用 Python 桥接。"
+    rm -f "$tmp"; return 1
+  fi
+  mv -f "$tmp" "$BRIDGE_BIN"
+  chmod +x "$BRIDGE_BIN" 2>/dev/null || true
+  return 0
+}
+
+install_python_bridge() {
+  ensure_python || return 1
+  say "正在下载 Python 终端桥接脚本…"
+  local url="${PAGE_BASE}/terminal-bridge.py?v=${VERSION}"
+  curl -fsSL "$url" -o "$BRIDGE_PY" || return 1
+  return 0
+}
+
+ensure_curl || { say "缺少 curl，无法下载桥接组件。请先安装 curl 后重试。"; exit 1; }
 if is_termux && command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock >/dev/null 2>&1 || true
 fi
@@ -275,15 +294,12 @@ bridge_ready
 case $? in
   0)
     say "终端桥接已经在运行：http://127.0.0.1:${BRIDGE_PORT}/v1"
-    open_local_web
+    print_local_web
     exit 0
-    ;;
-  2)
-    say "端口 ${BRIDGE_PORT} 上是旧版终端桥接；请先回到原终端窗口按 Ctrl+C 关闭它，再重新运行本命令。"
-    exit 1
     ;;
 esac
 
+# 先准备本地模型服务
 if [ -z "${LLAMA_SERVER_URL:-}" ] && ! target_ready; then
   LLAMA_BIN="$(resolve_llama_bin || true)"
   if [ -z "$LLAMA_BIN" ] && is_termux && command -v pkg >/dev/null 2>&1; then
@@ -311,48 +327,33 @@ if [ -z "${LLAMA_SERVER_URL:-}" ] && ! target_ready; then
       nohup ollama serve > "$TMP_DIR/sillang-ollama.log" 2>&1 &
       SPAWNED_PID=$!
       i=0
-      while [ "$i" -lt 30 ]; do
-        http_ok "http://127.0.0.1:11434/api/tags" && break
-        i=$((i + 1)); sleep 1
-      done
+      while [ "$i" -lt 30 ]; do http_ok "http://127.0.0.1:11434/api/tags" && break; i=$((i + 1)); sleep 1; done
     fi
-    if ! http_ok "http://127.0.0.1:11434/api/tags"; then
-      say "Ollama 启动失败，日志：$TMP_DIR/sillang-ollama.log"; exit 1
-    fi
+    if ! http_ok "http://127.0.0.1:11434/api/tags"; then say "Ollama 启动失败，日志：$TMP_DIR/sillang-ollama.log"; exit 1; fi
     MODELS="$(ollama list 2>/dev/null | awk 'NR>1 && NF {print $1}' | head -n 1)"
-    if [ -z "$MODELS" ]; then
-      say "Ollama 已启动但还没有模型。请先运行：ollama pull qwen2.5:1.5b"
-      exit 1
-    fi
+    if [ -z "$MODELS" ]; then say "Ollama 已启动但还没有模型。请先运行：ollama pull qwen2.5:1.5b"; exit 1; fi
     TARGET="http://127.0.0.1:11434"
     say "使用 Ollama 模型：$MODELS"
   else
     say "未找到本地模型服务。请先准备以下任意一种："
-    if is_termux; then
-      say "  Termux 自动安装：pkg update && pkg install -y python llama-cpp"
-    else
-      say "  1) llama.cpp 的 llama-server 和一个 .gguf 模型（推荐）"
-    fi
+    if is_termux; then say "  Termux 自动安装：pkg update && pkg install -y llama-cpp"; else say "  1) llama.cpp 的 llama-server 和一个 .gguf 模型（推荐）"; fi
     say "  2) Ollama（先 ollama pull qwen2.5:1.5b）"
     say "安装后重新运行本命令；已有模型可指定：MODEL=/路径/模型.gguf"
     exit 1
   fi
 fi
 
-say "正在下载终端桥接脚本…"
-BRIDGE_URL="${PAGE_BASE}/terminal-bridge.py?v=${VERSION}"
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSL "$BRIDGE_URL" -o "$BRIDGE" || {
-    say "桥接脚本下载失败，请检查网络。"; exit 1;
-  }
-else
-  "$PY" - "$BRIDGE_URL" "$BRIDGE" <<'PY' || { say "桥接脚本下载失败，请检查网络。"; exit 1; }
-import sys, urllib.request
-urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
-PY
-fi
-
 say "本地模型地址：$TARGET"
 say "桥接 API 地址：http://127.0.0.1:${BRIDGE_PORT}/v1"
-open_local_web
-"$PY" "$BRIDGE" --port "$BRIDGE_PORT" --target "$TARGET"
+print_local_web
+
+if install_go_bridge; then
+  say "桥接引擎：sillang-terminal-bridge（Go 零依赖版 $VERSION）"
+  "$BRIDGE_BIN" --port "$BRIDGE_PORT" --target "$TARGET"
+  exit $?
+fi
+
+say "零依赖二进制不可用，自动回退到 Python 桥接…"
+install_python_bridge || { say "桥接脚本下载失败，请检查网络。"; exit 1; }
+"$PY" "$BRIDGE_PY" --port "$BRIDGE_PORT" --target "$TARGET"
+exit $?
