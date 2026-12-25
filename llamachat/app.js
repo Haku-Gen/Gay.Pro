@@ -91,6 +91,7 @@ const DEFAULT_SETTINGS = {
   showForgetLine: true,
   fullyForget: false,
   fastLocal: true,
+  resumeLastPage: true,
   plugins: {},
   customPlugins: [],
   ttsMode: 'off',
@@ -1805,7 +1806,7 @@ function loadSettings() {
     if (saved.injectApi == null) s.injectApi = true;
   }
   if (savedVersion < 3) {
-    // 10.8.1 提速迁移：旧版默认 4 线程 → 原生满 8 线程，上下文保持 1024 快启动
+    // 10.8.0 提速迁移：旧版默认 4 线程 → 原生满 8 线程，上下文保持 1024 快启动
     if (!s.threads || Number(s.threads) === 4) s.threads = 8;
     s.contextSize = 1024;
     s.schemaVersion = 3;
@@ -1818,6 +1819,13 @@ function loadSettings() {
   s.showForgetLine = !(s.showForgetLine === false || String(s.showForgetLine) === 'false');
   s.fullyForget = s.fullyForget === true || String(s.fullyForget) === 'true';
   s.fastLocal = !(s.fastLocal === false || String(s.fastLocal) === 'false');
+  s.resumeLastPage = !(s.resumeLastPage === false || String(s.resumeLastPage) === 'false');
+  try {
+    if (window.Android && typeof window.Android.getResumeLastPage === 'function') {
+      const nativeResume = window.Android.getResumeLastPage();
+      if (typeof nativeResume === 'boolean') s.resumeLastPage = nativeResume;
+    }
+  } catch (e) {}
   s.plugins = (s.plugins && typeof s.plugins === 'object' && !Array.isArray(s.plugins)) ? { ...s.plugins } : {};
   s.customPlugins = Array.isArray(s.customPlugins)
     ? s.customPlugins.filter(x => x && x.id && x.name && x.prompt).map(x => ({
@@ -2794,7 +2802,7 @@ async function compressImageFile(file, maxDim = 1024, quality = 0.86, forcePng =
  * ============================================================ */
 
 function applyTheme(theme) {
-  // 10.8.1：酒馆固定 Tarkh 暗色同款界面，不再被旧缓存切回浅色
+  // 10.8.0：酒馆固定 Tarkh 暗色同款界面，不再被旧缓存切回浅色
   const value = 'dark';
   state.theme = value;
   document.documentElement.setAttribute('data-theme', value);
@@ -6350,17 +6358,54 @@ async function prepareModelMessages() {
       });
     }
   }
-  const budget = contextMessageBudget();
   let prepared = out;
   const useCompress = state.settings.contextCompress !== false && state.settings.fullyForget !== true;
   if (useCompress) {
     prepared = compressHistoryMessages(out);
   }
-  // 超量时不把过长 prompt 直接丢给模型（容易空回复/ABORT），统一走自动压缩 + 彻底遗忘 + 提示
-  if (totalMessageTokens(prepared) > budget) {
-    throw new ContextOverflowError('上下文已超过当前长度，压缩后仍放不下');
+  // 不再因预算估算而拦截发送：超出时自动精简系统设定与最后一条用户消息后交给模型/原生服务端，
+  // 由服务端按真实上下文窗口安全截断，彻底去掉“上下文占满”弹窗与反复重试的死循环。
+  if (totalMessageTokens(prepared) > contextMessageBudget()) {
+    prepared = fitCoreMessages(prepared);
   }
   return prepared;
+}
+
+function fitCoreMessages(messages) {
+  const list = Array.isArray(messages) ? messages.filter(Boolean) : [];
+  if (!list.length) return [];
+  const budget = Math.max(80, contextMessageBudget());
+  if (totalMessageTokens(list) <= budget) return list;
+  const sys = list.find(m => m.role === 'system');
+  const lastUser = [...list].reverse().find(m => m.role === 'user') || list[list.length - 1];
+  const sysText = sys ? contentToText(sys.content) : '';
+  const userRaw = lastUser ? contentToText(lastUser.content) : '';
+  const cutText = (text, maxTok) => {
+    const raw = String(text || '');
+    if (!raw || estimateTextTokens(raw) <= maxTok) return raw;
+    let lo = 0, hi = raw.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (estimateTextTokens(raw.slice(0, mid)) <= maxTok) lo = mid; else hi = mid - 1;
+    }
+    return lo > 0 ? raw.slice(0, lo).replace(/\s+$/, '') + '…' : '';
+  };
+  const sysShare = Math.max(32, Math.floor(budget * 0.42));
+  let sysShort = cutText(sysText, sysShare);
+  let userShort = cutText(userRaw || '请直接回复。', Math.max(24, budget - estimateTextTokens(sysShort) - 8));
+  // 一侧用不完时把余量让给另一侧
+  const left = budget - estimateTextTokens(sysShort) - estimateTextTokens(userShort) - 8;
+  if (left > 0) {
+    if (estimateTextTokens(sysShort) < estimateTextTokens(sysText)) {
+      sysShort = cutText(sysText, estimateTextTokens(sysShort) + left);
+    } else if (estimateTextTokens(userShort) < estimateTextTokens(userRaw)) {
+      userShort = cutText(userRaw, estimateTextTokens(userShort) + left);
+    }
+  }
+  const out = [];
+  if (sysShort) out.push({ role: 'system', content: sysShort });
+  if (lastUser) out.push({ role: 'user', content: userShort || '请直接回复。' });
+  return out;
 }
 
 async function enforceFullForgetIfNeeded(dropOneOnSend = false) {
@@ -6662,6 +6707,7 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
 
   if (!useStream || !res.body) {
     const data = await res.json();
+    if (data && data.error) throw new Error(String((data.error && data.error.message) || data.error));
     const choice = data.choices && data.choices[0];
     const txt = (choice && choice.message && contentToText(choice.message.content))
       || (choice && typeof choice.text === 'string' ? choice.text : '');
@@ -6676,6 +6722,7 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let streamError = '';
   const handleLine = (line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) return;
@@ -6683,6 +6730,11 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
     if (!payload || payload === '[DONE]') return;
     let data;
     try { data = JSON.parse(payload); } catch (e) { return; }
+    if (data && (data.error || data.message) && !(data.choices && data.choices.length)) {
+      const er = data.error;
+      streamError = String((er && (er.message || er)) || data.message || '模型生成失败');
+      return;
+    }
     const choice = data.choices && data.choices[0];
     let delta = '';
     if (choice) {
@@ -6719,6 +6771,7 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
   } finally {
     try { reader.releaseLock(); } catch (e) {}
   }
+  if (streamError && !content.trim()) throw new Error(streamError);
   return { content, meta };
 }
 
@@ -6876,13 +6929,11 @@ async function runSingleGenerationAt(index, previousAssistantText, opts = {}) {
       previousAssistantText: previousAssistantText || '',
       allowSearchTool: opts.allowSearchTool !== false,
     });
-    // 模型空回复时先自动极致压缩上下文重试，而不是直接把空结果丢给用户
+    // 模型空回复时用精简后的核心消息快速重试一次，不拦截、不报上下文错误
     if (!String(msg.content || '').trim() && !(state.abortController && state.abortController.signal.aborted)) {
-      showToast('模型未返回内容，正在自动压缩上下文后重试…', 2600);
-      const compact = buildEmergencyMessages(messages);
-      if (totalMessageTokens(compact) > contextMessageBudget()) {
-        throw new ContextOverflowError('上下文过长，压缩重试仍放不下');
-      }
+      showToast('模型未返回正文，正在自动重试…', 1800);
+      let compact = buildEmergencyMessages(messages);
+      if (totalMessageTokens(compact) > contextMessageBudget()) compact = fitCoreMessages(compact);
       msg.content = '';
       msg.error = '';
       msg.stats = '';
@@ -6901,7 +6952,7 @@ async function runSingleGenerationAt(index, previousAssistantText, opts = {}) {
       else if (result.meta.completionTokens) msg.stats = `${result.meta.completionTokens} tokens`;
     }
     if (!String(msg.content || '').trim()) {
-      msg.error = '模型仍未返回内容：可能是上下文过长、停止词触发或模型异常。已自动压缩重试；可以新建会话，或在设置里把上下文长度调小 / 换更小的模型。';
+      msg.error = '模型本轮没有返回正文，请点击「重新生成」或再发送一次。';
     }
   } catch (err) {
     const aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
@@ -7535,6 +7586,8 @@ function populateSettingsForm() {
   if (setFullyForget) setFullyForget.checked = s.fullyForget === true;
   const setFastLocal = $('setFastLocal');
   if (setFastLocal) setFastLocal.checked = s.fastLocal !== false;
+  const setResumeLastPage = $('setResumeLastPage');
+  if (setResumeLastPage) setResumeLastPage.checked = s.resumeLastPage !== false;
   const setInjectPrompt = $('setInjectPrompt');
   if (setInjectPrompt) setInjectPrompt.value = s.injectPrompt || '';
   const setInjectLocal = $('setInjectLocal');
@@ -7597,6 +7650,7 @@ function saveSettingsForm() {
     showForgetLine: $('setShowForgetLine') ? $('setShowForgetLine').checked : true,
     fullyForget: $('setFullyForget') ? $('setFullyForget').checked : false,
     fastLocal: $('setFastLocal') ? $('setFastLocal').checked : true,
+    resumeLastPage: $('setResumeLastPage') ? $('setResumeLastPage').checked : true,
     systemPrompt: els.setSystem.value.trim() || DEFAULT_SYSTEM_PROMPT,
     temperature: clampNumber(els.setTemp.value, 0, 2, 0.7),
     topP: clampNumber(els.setTopP.value, 0.05, 1, 0.9),
@@ -7649,6 +7703,9 @@ function saveSettingsForm() {
   try {
     if (window.SilongNative && typeof window.SilongNative.setLlmConfig === 'function') {
       window.SilongNative.setLlmConfig(JSON.stringify({ ctx: s.contextSize, threads: s.threads }));
+    }
+    if (window.Android && typeof window.Android.setResumeLastPage === 'function') {
+      window.Android.setResumeLastPage(s.resumeLastPage !== false);
     }
     if (isNativeAppHost()) {
       fetch(`${location.origin}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ctx: s.contextSize, threads: s.threads }) }).catch(() => {});
@@ -9602,11 +9659,7 @@ function prepareGroupModelMessages(speaker, historyBefore) {
     { role: 'user', content: `【群聊记录】\n${transcript}\n\n现在请以「${speaker.name}」的身份回应（只输出 ${speaker.name} 的发言，不要加姓名前缀）：` },
   ];
   const budget = contextMessageBudget();
-  if (totalMessageTokens(messages) > budget) {
-    const compact = buildEmergencyMessages(messages);
-    if (totalMessageTokens(compact) <= budget) return compact;
-    throw new ContextOverflowError('群聊上下文已超过当前长度，压缩后仍放不下');
-  }
+  if (totalMessageTokens(messages) > budget) return fitCoreMessages(messages);
   return messages;
 }
 
@@ -9743,9 +9796,9 @@ async function generateGroupTurnAfterUserMessage() {
         allowSearchTool: false,
       });
       if (!String(msg.content || '').trim() && !(state.abortController && state.abortController.signal.aborted)) {
-        showToast('模型未返回内容，正在自动压缩上下文后重试…', 2600);
-        const compact = buildEmergencyMessages(messages);
-        if (totalMessageTokens(compact) > contextMessageBudget()) throw new ContextOverflowError('群聊上下文过长，压缩重试仍放不下');
+        showToast('模型未返回正文，正在自动重试…', 1800);
+        let compact = buildEmergencyMessages(messages);
+        if (totalMessageTokens(compact) > contextMessageBudget()) compact = fitCoreMessages(compact);
         msg.content = '';
         msg.error = '';
         msg.stats = '';
@@ -9763,7 +9816,7 @@ async function generateGroupTurnAfterUserMessage() {
         if (result.meta.timings) updateGenerateStats(msg, result.meta.timings, elapsed);
         else if (result.meta.completionTokens) msg.stats = `${result.meta.completionTokens} tokens`;
       }
-      if (!msg.content.trim()) msg.error = '模型仍未返回内容：可能是上下文过长、停止词触发或模型异常。';
+      if (!msg.content.trim()) msg.error = '模型本轮没有返回正文，请点击「重新生成」或再发送一次。';
     } catch (err) {
       if (err && err.isContextOverflow) {
         if (!String(msg.content || '').trim() && state.messages[state.messages.length - 1] === msg) state.messages.pop();
@@ -10169,6 +10222,15 @@ function bindEvents() {
   els.settingsTabs.addEventListener('click', (e) => {
     const tab = e.target.closest('.seg-tab');
     if (tab) switchSettingsTab(tab.dataset.stab);
+  });
+  const resumeLastPageToggle = $('setResumeLastPage');
+  if (resumeLastPageToggle) resumeLastPageToggle.addEventListener('change', () => {
+    state.settings.resumeLastPage = resumeLastPageToggle.checked;
+    writeSettings();
+    try {
+      if (window.Android && typeof window.Android.setResumeLastPage === 'function') window.Android.setResumeLastPage(resumeLastPageToggle.checked);
+    } catch (e) {}
+    showToast(resumeLastPageToggle.checked ? '返回应用时将回到上次访问的界面' : '返回应用时将回到主页面');
   });
   const legacyImportBtn = $('legacyImportBtn');
   if (legacyImportBtn) legacyImportBtn.addEventListener('click', importLegacyTavernData);

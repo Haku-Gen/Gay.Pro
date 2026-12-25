@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <update>
-    <version>10.8.1</version>
-    <log>10.8.1 紧急修复：① 彻底修复软件内所有网页无限闪烁、反复渲染加载——精简模式改为只处理新增节点，不再反复拆掉并重建整页样式与精简浮条；② 首页缓存静默更新，不再自动 reload 当前页面，并拒绝缓存错误/残缺页面，所有网页正常访问；③ 保留酒馆 Tarkh 同款暗色界面与本地模型极速回复优化（KV 缓存复用、思考开关、线程/上下文优化）；④ 覆盖安装保留原有数据。</log>
-    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.8.1/SilongResource-10.8.1.apk</url>
+    <version>10.8.2</version>
+    <log>10.8.2 修复：① 软件内酒馆与网页版界面完全统一（补齐 tarkh.css/tarkh-logo 静态资源，图标/布局不再退回旧版丑陋样式）；② 修复思考模型只思考不回复/红色“模型仍未返回内容”——原生层强制预填空思考块直接输出正文，并移除上下文超限拦截与强制遗忘枷锁；③ 修复切后台再回前台黑屏，快速恢复上次界面，渲染进程回收自动重建；④ 设置新增“返回上次访问界面/回到主页面”开关，默认回到上次界面；⑤ 保留 Hugging Face 模型搜索与下载、角色卡、群聊、世界书、插件和覆盖安装保留数据。</log>
+    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.8.2/SilongResource-10.8.2.apk</url>
 </update>

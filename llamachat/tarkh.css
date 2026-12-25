@@ -667,7 +667,7 @@ html[data-theme="dark"] .composer { box-shadow: 0 8px 30px rgba(0, 0, 0, .28); }
 .composer-actions #sendBtn.tk-send-btn:disabled { opacity: .28; }
 
 /* ============================================================
- * 10.8.1 · Tarkh 暗色同款界面（黑底极简 · 原生 App 布局）
+ * 10.8.0 · Tarkh 暗色同款界面（黑底极简 · 原生 App 布局）
  * 参照 Tarkh Android 2.4.1 截图：顶栏 / 模型胶囊 / 无气泡助手 / 圆角悬浮输入框
  * ============================================================ */
 html[data-theme="dark"] {
@@ -993,7 +993,7 @@ html, body { background: #09090b !important; color: #fafafa; }
   .tk-chip { padding: 0 8px; font-size: 12px; }
 }
 
-/* 10.8.1 精修：去掉遗忘曲线与多余操作，只保留 Tarkh 式重新生成 */
+/* 10.8.0 精修：去掉遗忘曲线与多余操作，只保留 Tarkh 式重新生成 */
 .forget-meter { display: none !important; }
 .msg--user .msg-footer { display: none !important; }
 .msg--assistant .msg-footer { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 13px; margin-top: 10px; }

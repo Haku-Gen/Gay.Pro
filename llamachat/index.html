@@ -8,8 +8,8 @@
 <title>Tarkh — 本地 AI 对话</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=10.8.1">
-<link rel="stylesheet" href="./tarkh.css?v=10.8.1">
+<link rel="stylesheet" href="./styles.css?v=10.8.2">
+<link rel="stylesheet" href="./tarkh.css?v=10.8.2">
 </head>
 <body>
 <div class="app" id="app">
@@ -205,7 +205,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">Tarkh 内核加速 · KV 缓存 · v10.8.1</div>
+  <div class="tk-drawer-foot">Tarkh 内核加速 · KV 缓存 · v10.8.0</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -361,6 +361,11 @@
       </button>
     </header>
     <div class="modal-body">
+      <div class="sub-panel resume-setting-panel" id="resumeSettingPanel">
+        <div class="section-title"><span>返回应用时的界面</span><span class="muted">默认开启</span></div>
+        <label class="check-line" for="setResumeLastPage"><input id="setResumeLastPage" type="checkbox" checked> <span>回到上次访问的界面（关闭后返回主页面）</span></label>
+        <span class="field-hint">软件切到后台再回来时：开启会立即恢复上一次查看的页面；关闭后每次回来都回到主页面。网页版同步保存该偏好。</span>
+      </div>
       <div class="seg-tabs" id="settingsTabs" role="tablist">
         <button class="seg-tab is-active" data-stab="connection" type="button" role="tab">连接</button>
         <button class="seg-tab" data-stab="params" type="button" role="tab">生成参数</button>
@@ -581,9 +586,7 @@
         </div>
         <div class="sub-panel">
           <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启）</span></label>
-          <label class="check-line" for="setShowForgetLine"><input id="setShowForgetLine" type="checkbox" checked> <span>显示动态遗忘曲线与遗忘线（默认开启）</span></label>
-          <label class="check-line" for="setFullyForget"><input id="setFullyForget" type="checkbox"> <span>彻底遗忘模式（每发一条新消息丢弃最早一条，空间不足时继续丢弃，默认关闭）</span></label>
-          <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话；遗忘线会动态显示哪些历史对话已经进入摘要或移出上下文，方便你及时调整。关闭遗忘线只隐藏提示，不影响压缩功能。彻底遗忘开启后，压缩也放不下时会从最早的消息开始一条条永久删除，发一条新的就忘掉最早一条。</span>
+          <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话，不让回复变慢；超出窗口时自动精简并正常回复，不再弹「上下文占满」拦截，也不会把你的历史消息永久删掉。</span>
         </div>
         <div class="param-grid">
           <div class="field">
@@ -1264,7 +1267,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=10.8.1"></script>
-<script type="module" src="./app.js?v=10.8.1"></script>
+<script src="./resource_data.js?v=10.8.2"></script>
+<script type="module" src="./app.js?v=10.8.2"></script>
 </body>
 </html>
