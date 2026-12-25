@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <update>
-    <version>10.8.0</version>
-    <log>10.8.0：酒馆按 Tarkh 安卓 APP 完全重构界面，并彻底优化本地模型回复速度——原生推理库启用跨轮 KV 缓存复用与极速解码，聊天链路精简规则、输出上限与思考开关生效，不再每轮重预填整套历史；模型默认未连接，手动加载并持久恢复；网页版与 APP 同步，覆盖安装保留全部数据。</log>
-    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.8.0/SilongResource-10.8.0.apk</url>
+    <version>10.8.1</version>
+    <log>10.8.1 紧急修复：① 彻底修复软件内所有网页无限闪烁、反复渲染加载——精简模式改为只处理新增节点，不再反复拆掉并重建整页样式与精简浮条；② 首页缓存静默更新，不再自动 reload 当前页面，并拒绝缓存错误/残缺页面，所有网页正常访问；③ 保留酒馆 Tarkh 同款暗色界面与本地模型极速回复优化（KV 缓存复用、思考开关、线程/上下文优化）；④ 覆盖安装保留原有数据。</log>
+    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.8.1/SilongResource-10.8.1.apk</url>
 </update>

@@ -518,7 +518,7 @@ const els = {
 };
 
 /* ============================================================
- * Tarkh 风格外壳 + 原生模型管理（10.8.0）
+ * Tarkh 风格外壳 + 原生模型管理（10.7.3）
  * 默认未连接；用户主动下载/导入/加载；加载记录由原生端持久化。
  * ============================================================ */
 
@@ -1805,7 +1805,7 @@ function loadSettings() {
     if (saved.injectApi == null) s.injectApi = true;
   }
   if (savedVersion < 3) {
-    // 10.8.0 提速迁移：旧版默认 4 线程 → 原生满 8 线程，上下文保持 1024 快启动
+    // 10.8.1 提速迁移：旧版默认 4 线程 → 原生满 8 线程，上下文保持 1024 快启动
     if (!s.threads || Number(s.threads) === 4) s.threads = 8;
     s.contextSize = 1024;
     s.schemaVersion = 3;
@@ -2794,7 +2794,7 @@ async function compressImageFile(file, maxDim = 1024, quality = 0.86, forcePng =
  * ============================================================ */
 
 function applyTheme(theme) {
-  // 10.8.0：酒馆固定 Tarkh 暗色同款界面，不再被旧缓存切回浅色
+  // 10.8.1：酒馆固定 Tarkh 暗色同款界面，不再被旧缓存切回浅色
   const value = 'dark';
   state.theme = value;
   document.documentElement.setAttribute('data-theme', value);
@@ -10831,7 +10831,7 @@ window.__silongCurrentView = function () {
 
 
 /* ============================================================
- * 10.8.0 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
+ * 10.7.3 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
  * ============================================================ */
 const SILONG_FEATURES = [
   { id: 'home', name: '资源库主页', ico: '库', cat: '系统', desc: '回到巳泷资源库首页，查看全部资源分类。', url: 'index.html', special: 'home' },
