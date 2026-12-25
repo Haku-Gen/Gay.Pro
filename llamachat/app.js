@@ -40,8 +40,8 @@ const DEFAULT_IMAGE_PROMPT = '请查看这张图片。';
 
 function clampThreads(n) {
   const allowed = [1, 2, 3, 4, 6, 8];
-  const v = Math.max(1, Math.min(8, Math.round(Number(n) || 4)));
-  return allowed.reduce((best, x) => Math.abs(x - v) < Math.abs(best - v) ? x : best, 4);
+  const v = Math.max(1, Math.min(8, Math.round(Number(n) || 8)));
+  return allowed.reduce((best, x) => Math.abs(x - v) < Math.abs(best - v) ? x : best, 8);
 }
 
 function clampNumber(v, min, max, fallback) {
@@ -71,7 +71,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -106,7 +106,7 @@ const DEFAULT_SETTINGS = {
   bgmUseFile: false,
   bgmVolume: 35,
   bgmName: '',
-  threads: 4,
+  threads: 8,
   gpuLayers: 'auto',
   nBatch: 256,
   flashAttn: 'false',
@@ -518,7 +518,7 @@ const els = {
 };
 
 /* ============================================================
- * Tarkh 风格外壳 + 原生模型管理（10.7.3）
+ * Tarkh 风格外壳 + 原生模型管理（10.8.0）
  * 默认未连接；用户主动下载/导入/加载；加载记录由原生端持久化。
  * ============================================================ */
 
@@ -531,6 +531,9 @@ const tk = {
   drawerDot: $('tkDrawerDot'),
   modelPill: $('modelPill'),
   modelTag: $('tkModelTag'),
+  branchBtn: $('tkBranchBtn'),
+  camBtn: $('tkCamBtn'),
+  visionBtn: $('tkVisionBtn'),
   offlineBanner: $('tkOfflineBanner'),
   offlineChooseBtn: $('tkOfflineChooseBtn'),
   welcome: $('tkWelcome'),
@@ -644,8 +647,10 @@ function updateTarkhUI() {
   let tag = '选择模型';
   if (loading) { name = nativeState.loadingId ? `正在加载 ${nativeState.loadingId}` : '正在加载模型…'; tag = '加载中'; }
   else if (connected) {
-    name = apiMode ? state.settings.apiModel : (state.loaded && state.loaded.name) || '已连接';
-    tag = nativeLoaded ? '本地' : (apiMode ? 'API' : '本地');
+    name = apiMode ? (state.settings.apiModel || '本地模型') : (state.loaded && state.loaded.name) || '已连接';
+    tag = nativeLoaded ? '⚡ .TARKH' : (apiMode ? 'API' : '⚡ .TARKH');
+    const localName = (native && state.loaded && state.loaded.name) || (nativeState && nativeState.loadedId) || name;
+    if (localName && localName !== '已连接') name = String(localName).replace(/\.gguf$/i, '');
   }
   if (els.modelName) els.modelName.textContent = name;
   if (tk.modelTag) tk.modelTag.textContent = tag;
@@ -666,15 +671,20 @@ function updateTarkhUI() {
   if (tk.welcomeState) tk.welcomeState.textContent = loading ? '加载中' : (connected ? (nativeLoaded ? '本地已连接' : (apiMode ? 'API 已连接' : '已连接')) : '未连接');
   const char = (() => { try { return state.groupMode && isGroupMode() ? groupPseudoCharacter() : activeCharacter(); } catch (e) { return null; } })();
   if (tk.welcomeTitle) {
-    tk.welcomeTitle.textContent = loading ? '正在准备模型…' : (connected ? '有什么可以帮你？' : '你好，想聊点什么？');
+    tk.welcomeTitle.textContent = loading ? '正在准备模型…' : (connected ? '有什么可以帮你？' : '给 Tarkh 发消息');
   }
   if (tk.welcomeSub) {
-    if (loading) tk.welcomeSub.textContent = '正在加载本地模型。加载完成后会自动进入对话，下次打开也会自动恢复上次的模型。';
-    else if (connected) tk.welcomeSub.textContent = apiMode
-      ? `已连接 ${state.settings.apiModel}，直接发消息开始对话。`
-      : `已加载 ${nativeLoaded ? state.settings.apiModel : (state.loaded && state.loaded.name) || ''}，直接发消息开始对话。`;
-    else tk.welcomeSub.textContent = '当前未连接模型。下载或导入一个 GGUF 模型，加载后即可开始。模型只在本机运行，不会上传。';
+    if (loading) tk.welcomeSub.textContent = '正在加载本地模型，请稍候…';
+    else if (connected) tk.welcomeSub.textContent = '本地模型离线运行 · 数据不离开这台设备';
+    else tk.welcomeSub.textContent = '选择或下载一个 GGUF 模型，加载后开始对话';
   }
+  const pill = tk.modelPill;
+  if (pill) {
+    pill.classList.toggle('is-loaded', connected && !loading);
+    pill.classList.toggle('is-loading', !!loading);
+  }
+  const dot = document.getElementById('statusDot');
+  if (dot) dot.className = 'status-dot' + (loading ? ' is-loading' : (connected ? ' is-loaded' : ''));
   if (tk.welcomeChar) {
     if (char && (!state.groupMode || !isGroupMode())) {
       const desc = char.desc || (char.description ? String(char.description).slice(0, 34) : '');
@@ -861,7 +871,7 @@ async function loadNativeModel(id, path, displayName) {
       id: id || label,
       path: path || '',
       ctx: Number(state.settings.contextSize) || 1024,
-      threads: Number(state.settings.threads) || 4,
+      threads: clampThreads(Number(state.settings.threads) || 8),
     };
     const res = await nativeJson('/api/models/load', {
       method: 'POST',
@@ -1142,6 +1152,13 @@ function initTarkhUI() {
     });
   }
   if (tk.chooseModelBtn) tk.chooseModelBtn.addEventListener('click', () => openModelModal());
+  if (tk.branchBtn) tk.branchBtn.addEventListener('click', () => openModelModal());
+  const openVisionPicker = () => {
+    if (!hasConnection()) { showToast('请先加载模型或连接 API'); return; }
+    els.chatImageInput.click();
+  };
+  if (tk.camBtn) tk.camBtn.addEventListener('click', openVisionPicker);
+  if (tk.visionBtn) tk.visionBtn.addEventListener('click', openVisionPicker);
   if (tk.offlineChooseBtn) tk.offlineChooseBtn.addEventListener('click', () => openModelModal());
   if (tk.downloadModelBtn) tk.downloadModelBtn.addEventListener('click', () => {
     openModelModal();
@@ -1155,7 +1172,7 @@ function initTarkhUI() {
     state.settings.thinkMode = !state.settings.thinkMode;
     writeSettings();
     updateTarkhChips();
-    showToast(state.settings.thinkMode ? '深度思考已开启：API 请求会附带推理强度' : '深度思考已关闭');
+    showToast(state.settings.thinkMode ? '思考模式已开启：会先推理再回答，速度较慢' : '思考模式已关闭：直接快速回答');
   });
   if (tk.webBtn) tk.webBtn.addEventListener('click', () => {
     try { togglePluginById('web_search'); } catch (e) { showToast('无法切换 Web 插件'); }
@@ -1776,7 +1793,7 @@ function loadSettings() {
   const s = { ...DEFAULT_SETTINGS, ...saved };
   if (savedVersion < 2) {
     s.contextSize = 1024;
-    s.threads = 4;
+    s.threads = 8;
     s.gpuLayers = 'auto';
     s.nBatch = 256;
     s.cacheK = 'f16';
@@ -1787,7 +1804,13 @@ function loadSettings() {
     if (saved.injectLocal == null) s.injectLocal = true;
     if (saved.injectApi == null) s.injectApi = true;
   }
-  s.schemaVersion = 2;
+  if (savedVersion < 3) {
+    // 10.8.0 提速迁移：旧版默认 4 线程 → 原生满 8 线程，上下文保持 1024 快启动
+    if (!s.threads || Number(s.threads) === 4) s.threads = 8;
+    s.contextSize = 1024;
+    s.schemaVersion = 3;
+  }
+  s.schemaVersion = 3;
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
   s.injectLocal = !(s.injectLocal === false || String(s.injectLocal) === 'false');
@@ -1831,7 +1854,7 @@ function loadSettings() {
   s.bgmUseFile = s.bgmUseFile === true || String(s.bgmUseFile) === 'true';
   s.bgmVolume = Math.round(clampNumber(s.bgmVolume, 0, 100, 35));
   s.bgmName = String(s.bgmName || '');
-  s.threads = clampThreads(s.threads || 4);
+  s.threads = clampThreads(s.threads || 8);
   if (!['auto', '0', '8', '16', '24', '32'].includes(String(s.gpuLayers))) s.gpuLayers = 'auto';
   s.nBatch = [128, 256, 512, 1024].includes(Number(s.nBatch)) ? Number(s.nBatch) : DEFAULT_SETTINGS.nBatch;
   s.flashAttn = String(s.flashAttn) === 'true' ? 'true' : 'false';
@@ -2771,10 +2794,11 @@ async function compressImageFile(file, maxDim = 1024, quality = 0.86, forcePng =
  * ============================================================ */
 
 function applyTheme(theme) {
-  const value = theme === 'dark' ? 'dark' : 'light';
+  // 10.8.0：酒馆固定 Tarkh 暗色同款界面，不再被旧缓存切回浅色
+  const value = 'dark';
   state.theme = value;
   document.documentElement.setAttribute('data-theme', value);
-  els.themeIcon.innerHTML = value === 'dark' ? SUN_ICON : MOON_ICON;
+  if (els.themeIcon) els.themeIcon.innerHTML = SUN_ICON;
   lsSet(KEYS.theme, value);
 }
 
@@ -3109,7 +3133,6 @@ function scheduleStreamUpdate(index) {
     state.streamRaf = null;
     updateStreamingNode(state.streamIndex);
     scrollToBottom(true);
-    updateQuickNavCount();
   }, 48);
 }
 
@@ -6050,10 +6073,22 @@ function effectiveLocalContextSize() {
   return Math.max(64, Number(state.settings.contextSize) || 1024);
 }
 
+function isLocalNativeApi() {
+  const base = String(state.settings.apiBase || '');
+  return !!(state.nativeConnected || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/v1/i.test(base));
+}
+
 function effectiveMaxTokens() {
   const raw = Number(state.settings.maxTokens);
   if (state.settings.connectionMode === 'api') {
-    if (!Number.isFinite(raw) || raw <= 0) return 0; // 0 = 不传 max_tokens，由模型自行决定何时停止
+    if (isLocalNativeApi()) {
+      // 原生手机推理：默认最多输出 512 tokens，避免无上限生成/思考拖慢回复
+      const ctx = Math.max(512, Number(state.settings.contextSize) || 1024);
+      const cap = Math.max(64, ctx - 128);
+      const wanted = (!Number.isFinite(raw) || raw <= 0) ? 512 : raw;
+      return Math.min(Math.max(16, Math.round(wanted)), cap);
+    }
+    if (!Number.isFinite(raw) || raw <= 0) return 0; // 远端 API：0 = 不传 max_tokens，由模型自行决定何时停止
     return Math.max(16, raw);
   }
   const ctx = effectiveLocalContextSize();
@@ -6580,8 +6615,18 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
     temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : Number(s.temperature),
     top_p: Number(s.topP),
   };
+  const localNative = isLocalNativeApi();
   const apiMax = Number.isFinite(Number(maxTokens)) ? Number(maxTokens) : Number(s.maxTokens);
-  if (apiMax > 0) body.max_tokens = apiMax; // 无上限时完全不传 max_tokens，由模型自行判断停止点
+  if (localNative) {
+    const fallback = 512;
+    const rawMax = Number.isFinite(Number(apiMax)) && Number(apiMax) > 0 ? Number(apiMax) : fallback;
+    const ctxCap = Math.max(64, (Number(state.settings.contextSize) || 1024) - 128);
+    body.max_tokens = Math.min(Math.max(16, Math.round(rawMax)), ctxCap);
+    body.think = !!s.thinkMode;
+    body.threads = clampThreads(Number(s.threads) || 8);
+  } else if (apiMax > 0) {
+    body.max_tokens = apiMax; // 远端无上限时完全不传 max_tokens，由模型自行判断停止点
+  }
   if (Number(s.freqPenalty) || boostRepeat) body.frequency_penalty = Math.min(1.5, Number(s.freqPenalty || 0) + (boostRepeat ? 0.25 : 0));
   if (Number(s.presencePenalty) || boostRepeat) body.presence_penalty = Math.min(1.5, Number(s.presencePenalty || 0) + (boostRepeat ? 0.2 : 0));
   if (boostRepeat) body.temperature = Math.min(1.5, Number(body.temperature || 0.8) + 0.15);
@@ -7232,14 +7277,13 @@ function updateComposerState() {
   if (state.loading) {
     els.input.placeholder = '模型加载中…';
   } else if (!connected) {
-    els.input.placeholder = apiMode ? '请先在参数里填写 API 连接…' : '未连接模型 · 点击上方选择或下载模型…';
+    els.input.placeholder = apiMode ? '请先在设置里填写 API 连接…' : '选择模型后开始对话…';
   } else if (state.generating) {
-    els.input.placeholder = '正在生成回答…';
+    els.input.placeholder = '正在回复…';
   } else if (state.groupMode && isGroupMode()) {
-    els.input.placeholder = `以 ${activePersona().name} 身份给群聊里的 ${groupCharacters().map(c => c.name).join('、')} 发消息…`;
+    els.input.placeholder = '给群聊发消息…';
   } else {
-    const char = activeCharacter();
-    els.input.placeholder = `以 ${activePersona().name} 身份给 ${char.name} 发消息…`;
+    els.input.placeholder = '给 Tarkh 发消息…';
   }
 
   if (state.loading) {
@@ -10672,9 +10716,7 @@ function flushPersistentState() {
 }
 
 async function init() {
-  let theme = 'light';
-  try { theme = lsGet(KEYS.theme, 'light') || 'light'; } catch (e) {}
-  applyTheme(theme);
+  applyTheme('dark');
   // 原生端默认未连接：清掉旧版本自动桥接留下的 local-gguf 假连接，等原生状态/用户选择
   if (isNativeAppHost()) {
     try {
@@ -10789,7 +10831,7 @@ window.__silongCurrentView = function () {
 
 
 /* ============================================================
- * 10.7.3 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
+ * 10.8.0 应用大厅：把软件里的功能搬到酒馆里，网页版与 APP 同步
  * ============================================================ */
 const SILONG_FEATURES = [
   { id: 'home', name: '资源库主页', ico: '库', cat: '系统', desc: '回到巳泷资源库首页，查看全部资源分类。', url: 'index.html', special: 'home' },

@@ -1,5 +1,5 @@
 /* ============================================================
- * Tarkh-style shell for 巳泷酒馆 (10.7.3)
+ * Tarkh-style shell for 巳泷酒馆 (10.8.0)
  * 极简黑白、无多余容器、顶栏 + 模型胶囊 + 大输入框 + 底部弹层
  * ============================================================ */
 
@@ -656,7 +656,7 @@ html[data-theme="dark"] .composer { box-shadow: 0 8px 30px rgba(0, 0, 0, .28); }
   .composer-hint { display: none; }
 }
 
-/* 10.7.3: override legacy wide send button so Tarkh composer keeps a circular arrow */
+/* 10.8.0: override legacy wide send button so Tarkh composer keeps a circular arrow */
 .composer-actions #sendBtn.tk-send-btn,
 .composer-actions #stopBtn.tk-send-btn {
   width: 38px; height: 38px; min-width: 38px; min-height: 38px;
@@ -665,3 +665,339 @@ html[data-theme="dark"] .composer { box-shadow: 0 8px 30px rgba(0, 0, 0, .28); }
   font-size: 21px; font-weight: 500; line-height: 1;
 }
 .composer-actions #sendBtn.tk-send-btn:disabled { opacity: .28; }
+
+/* ============================================================
+ * 10.8.0 · Tarkh 暗色同款界面（黑底极简 · 原生 App 布局）
+ * 参照 Tarkh Android 2.4.1 截图：顶栏 / 模型胶囊 / 无气泡助手 / 圆角悬浮输入框
+ * ============================================================ */
+html[data-theme="dark"] {
+  --bg: #09090b;
+  --bg-grad: #09090b;
+  --panel: #111113;
+  --panel-2: #18181b;
+  --panel-3: #222226;
+  --ink: #fafafa;
+  --ink-soft: #e4e4e7;
+  --muted: #a1a1aa;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --accent: #fafafa;
+  --accent-ink: #09090b;
+  --tk-bg: #09090b;
+  --tk-panel: #111113;
+  --tk-soft: #18181b;
+  --tk-ink: #fafafa;
+  --tk-muted: #a1a1aa;
+  --tk-line: #27272a;
+  --tk-line-strong: #3f3f46;
+}
+html, body { background: #09090b !important; color: #fafafa; }
+.app { background: #09090b; color: #fafafa; }
+.topbar.tk-topbar {
+  min-height: 58px;
+  padding: 10px 12px 6px;
+  background: #09090b;
+  border-bottom: 0;
+  gap: 8px;
+}
+.tk-top-left { gap: 9px; min-width: 0; }
+#tkMenuBtn, .top-actions .tk-icon-btn {
+  width: 38px; height: 38px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #fafafa;
+  box-shadow: none;
+}
+#tkMenuBtn svg, .top-actions .tk-icon-btn svg { width: 21px; height: 21px; }
+#tkMenuBtn:active, .top-actions .tk-icon-btn:active { background: #18181b; }
+.tk-brand { gap: 9px; min-width: 0; }
+.tk-brand-mark {
+  width: 38px; height: 38px;
+  padding: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #111113;
+  border: 1px solid #27272a;
+  box-shadow: none;
+}
+.tk-brand-mark img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.tk-brand-text h1, .tk-brand h1 {
+  margin: 0;
+  color: #fafafa;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+#engineNote, .tk-brand-text p { display: none !important; }
+.top-actions.tk-top-actions { gap: 2px; margin-left: auto; }
+.top-actions #tkBranchBtn.tk-branch-btn {
+  width: 48px;
+  border: 1px solid #27272a;
+  border-radius: 14px;
+  background: #111113;
+  margin-right: 4px;
+}
+.top-actions #tkBranchBtn.tk-branch-btn svg { width: 19px; height: 19px; }
+
+.tk-model-row { padding: 4px 12px 8px; margin: 0; }
+.tk-model-pill.model-pill {
+  width: 100%;
+  min-height: 50px;
+  margin: 0;
+  padding: 0 13px;
+  gap: 9px;
+  border: 1px solid #27272a;
+  border-radius: 16px;
+  background: #111113;
+  color: #fafafa;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+}
+.tk-model-pill.model-pill:hover { border-color: #3f3f46; background: #131316; }
+.tk-model-pill .status-dot { width: 9px; height: 9px; flex: 0 0 9px; background: #52525b; box-shadow: none; }
+.tk-model-pill .status-dot.is-loaded, .tk-model-pill.is-loaded .status-dot { background: #34d399; box-shadow: 0 0 10px rgba(52, 211, 153, .45); }
+.tk-model-pill .status-dot.is-loading, .tk-model-pill.is-loading .status-dot { background: #fbbf24; animation: tkPulse 1s infinite; }
+.tk-model-pill .model-pill-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #fafafa;
+  font-size: 15.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-model-tag {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+.tk-model-pill.is-loaded .tk-model-tag {
+  background: #fafafa;
+  color: #09090b;
+  font-size: 13px;
+  font-weight: 780;
+  padding: 3px 8px;
+  letter-spacing: .02em;
+}
+.tk-model-eye { color: #fafafa; display: inline-flex; align-items: center; flex: 0 0 auto; opacity: .9; }
+.tk-model-eye svg { width: 20px; height: 20px; display: block; }
+.tk-offline-banner { display: none !important; }
+
+/* 欢迎页：Tarkh 极简居中 */
+.empty-state > :not(#tkWelcome) { display: none !important; }
+.empty-state { display: flex; align-items: center; justify-content: center; min-height: calc(100dvh - 240px); padding: 6vh 18px 10vh; }
+.tk-welcome {
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  box-shadow: none;
+}
+.tk-welcome-logo {
+  width: 76px; height: 76px;
+  margin: 0 auto 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #111113;
+  border: 1px solid #27272a;
+  box-shadow: 0 0 0 8px rgba(255, 255, 255, .025);
+}
+.tk-welcome-logo img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.tk-welcome-title {
+  margin: 0 0 9px;
+  color: #fafafa;
+  font-size: 25px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.tk-welcome-sub { margin: 0; color: #8f8f98; font-size: 13.5px; line-height: 1.65; }
+.tk-welcome-actions { margin-top: 22px; justify-content: center; gap: 8px; }
+.tk-welcome-actions .tk-ghost-pill { display: none; }
+.tk-primary-pill { background: #fafafa; color: #09090b; border-color: #fafafa; }
+
+/* 对话区：助手无气泡、无头像名，用户右侧深灰圆角气泡 */
+.chat-shell, .chat-panel, .chat-scroll { background: transparent !important; }
+.chat-scroll { padding: 8px 14px 10px; }
+.messages { gap: 22px; max-width: 780px; padding: 12px 0 8px; }
+.msg--assistant { gap: 10px; }
+.msg--assistant .msg-avatar {
+  width: 30px; height: 30px;
+  margin-top: 1px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #111113 url('./tarkh-logo.png') center / cover no-repeat;
+  border: 1px solid #27272a;
+  box-shadow: none;
+  color: transparent;
+}
+.msg--assistant .msg-avatar svg { display: none; }
+.msg--assistant .msg-bubble {
+  padding: 2px 0 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.msg--assistant .msg-meta { display: none; }
+.msg--assistant .msg-content { color: #fafafa; font-size: 15.5px; line-height: 1.78; }
+.msg--user .msg-avatar { display: none !important; }
+.msg--user { align-items: flex-start; }
+.msg--user .msg-bubble {
+  order: 0 !important;
+  max-width: 86%;
+  margin-left: auto;
+  padding: 11px 15px !important;
+  border-radius: 21px 21px 5px 21px !important;
+  background: #1b1b1f !important;
+  color: #fafafa !important;
+  border: 1px solid #2e2e33 !important;
+  box-shadow: none !important;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.msg--user .msg-meta { display: none; }
+.msg-footer { border: 0 !important; opacity: .7; }
+.msg-footer .copy-btn, .msg-footer button { color: #a1a1aa !important; background: transparent !important; border-color: transparent !important; }
+.msg--forgotten { opacity: .45; }
+
+/* 输入框：Tarkh 底部大圆角卡片 */
+.composer-wrap {
+  padding: 6px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(9, 9, 11, 0), #09090b 22%);
+  border-top: 0;
+}
+.composer {
+  padding: 11px 10px 8px 15px;
+  border: 1px solid #27272a;
+  border-radius: 25px;
+  background: #111113;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, .42);
+}
+.composer:focus-within { border-color: #3f3f46; box-shadow: 0 14px 38px rgba(0, 0, 0, .5); }
+.composer textarea#input {
+  min-height: 26px;
+  padding: 1px 3px 4px;
+  border: 0;
+  background: transparent;
+  color: #fafafa;
+  font-size: 16px;
+  line-height: 1.55;
+  caret-color: #fafafa;
+}
+.composer textarea#input::placeholder { color: #6b6b74; }
+.composer-actions { display: flex; align-items: center; gap: 6px; margin-top: 5px; min-height: 38px; }
+.tk-round-btn {
+  width: 34px; height: 34px; min-width: 34px; min-height: 34px;
+  padding: 0; flex: 0 0 34px;
+  display: inline-grid; place-items: center;
+  border-radius: 50%;
+  border: 1px solid #2d2d32;
+  background: transparent;
+  color: #fafafa;
+  font-size: 22px;
+  line-height: 1;
+}
+.tk-round-btn svg { width: 18px; height: 18px; display: block; }
+.tk-round-btn:active { background: #1f1f24; }
+.tk-chip {
+  height: 33px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid #27272a;
+  border-radius: 999px;
+  background: #17171a;
+  color: #d4d4d8;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.tk-chip.is-active { background: #fafafa; border-color: #fafafa; color: #09090b; }
+.tk-chip--icon { width: 33px; padding: 0; background: transparent; border-color: transparent; color: #fafafa; }
+.tk-chip--icon svg { width: 19px; height: 19px; display: block; }
+.composer-actions #sendBtn.tk-send-btn,
+.composer-actions #stopBtn.tk-send-btn {
+  margin-left: auto;
+  width: 38px; height: 38px; min-width: 38px; min-height: 38px;
+  padding: 0; border-radius: 50%; flex: 0 0 38px;
+  display: inline-grid; place-items: center;
+  background: #fafafa; color: #09090b;
+  border: 0;
+  font-size: 21px; line-height: 1;
+}
+.composer-actions #sendBtn.tk-send-btn svg { width: 19px; height: 19px; display: block; }
+.composer-actions #sendBtn.tk-send-btn:disabled { background: #2a2a2f; color: #71717a; opacity: 1; }
+.composer-actions #stopBtn.tk-send-btn { background: #fafafa; color: #09090b; }
+.tk-context { padding: 8px 6px 0; color: #71717a; font-size: 11.5px; }
+.tk-context > i { background: #27272a; height: 3px; }
+.tk-context > i > b { background: #a1a1aa; }
+.plugin-bar, .attachment-bar { border-radius: 16px; margin-bottom: 7px; }
+.attachment-bar { background: #111113; border: 1px solid #27272a; color: #fafafa; }
+
+/* 模型与引擎底部弹层：Tarkh 暗色 */
+#modelModal { background: rgba(0, 0, 0, .68); }
+#modelModal .modal-backdrop { background: rgba(0, 0, 0, .62); backdrop-filter: blur(3px); }
+#modelModal .modal-card.model-card {
+  background: #111113;
+  color: #fafafa;
+  border: 1px solid #27272a;
+  border-bottom: 0;
+  border-radius: 26px 26px 0 0;
+  box-shadow: 0 -24px 80px rgba(0, 0, 0, .6);
+}
+#modelModal .modal-head { padding: 14px 18px 8px; border-bottom: 0; }
+#modelModal .modal-head .eyebrow { color: #71717a; font-size: 10px; letter-spacing: .12em; }
+#modelModal .modal-head h2 { color: #fafafa; font-size: 20px; font-weight: 620; margin-top: 2px; }
+#modelModal .modal-head .icon-btn { color: #fafafa; background: #18181b; border-color: #27272a; }
+#modelModal .modal-body { padding: 0 16px 20px; }
+.tk-sheet-handle { background: #3f3f46; }
+.tk-sheet-tabs { background: #18181b; border: 1px solid #27272a; }
+.tk-sheet-tabs button { color: #a1a1aa; }
+.tk-sheet-tabs button.is-active { background: #27272a; color: #fafafa; box-shadow: none; }
+.tk-current-card, .tk-model-item, .tk-server-card { background: #161619; border-color: #27272a; }
+.tk-model-item.is-active { border-color: #fafafa; box-shadow: inset 0 0 0 1px #fafafa; }
+.tk-model-ico { background: #222226; color: #fafafa; }
+.tk-mini-btn { border-color: #33333a; color: #fafafa; }
+.tk-primary-pill { background: #fafafa; color: #09090b; border-color: #fafafa; }
+.tk-ghost-pill { background: transparent; color: #fafafa; border-color: #33333a; }
+.tk-native-note, .tk-section-head span:last-child { color: #71717a; }
+
+/* 抽屉 */
+.tk-drawer { background: #0c0c0e; color: #fafafa; border-right: 1px solid #27272a; }
+.tk-drawer-head { border-bottom-color: #27272a; }
+.tk-drawer-model { background: #111113; border-color: #27272a; }
+.tk-drawer-nav button { background: transparent; border-color: #27272a; color: #fafafa; }
+.tk-drawer-nav button:active { background: #18181b; }
+
+/* 快速导航 */
+.chat-quick-nav, .quick-nav-btn { background: #18181b; color: #fafafa; border-color: #2d2d32; }
+
+@media (max-width: 380px) {
+  .top-actions #tkBranchBtn.tk-branch-btn { width: 42px; margin-right: 0; }
+  .top-actions .tk-icon-btn { width: 34px; height: 34px; }
+  .tk-brand h1 { font-size: 19px; }
+  .tk-chip { padding: 0 8px; font-size: 12px; }
+}
+
+/* 10.8.0 精修：去掉遗忘曲线与多余操作，只保留 Tarkh 式重新生成 */
+.forget-meter { display: none !important; }
+.msg--user .msg-footer { display: none !important; }
+.msg--assistant .msg-footer { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 13px; margin-top: 10px; }
+.msg--assistant .msg-footer .copy-btn:not([data-regenerate-index]) { display: none !important; }
+.msg--assistant .msg-footer .copy-btn { padding: 0; font-size: 11.5px; color: #71717a; }
+.msg--assistant .msg-footer .copy-btn[data-regenerate-index] { color: #a1a1aa; }
+.msg--assistant .msg-footer .copy-btn[data-regenerate-index]::before { content: "↻ "; }
