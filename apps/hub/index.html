@@ -8,7 +8,7 @@
 <style>body{padding-bottom:76px}.mod{display:flex;gap:11px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(160deg,rgba(167,139,250,.1),rgba(16,10,38,.55));color:var(--txt);transition:.16s}.mod:hover{border-color:var(--line2);transform:translateY(-1px)}.mod .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:rgba(167,139,250,.16);flex:none}.mod b{font-size:14px}.mod p{margin:3px 0 0;font-size:11.5px;color:var(--txt3);line-height:1.5}.mod .arrow{margin-left:auto;color:var(--txt3);flex:none;align-self:center}</style>
 </head>
 <body>
-<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>功能板块</h1><span class="tag">巳泷 10.8.4</span></div>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>功能板块</h1><span class="tag">巳泷 10.8.5</span></div>
 <div class="wrap">
   <div class="hero"><h2>统一功能板块</h2><p>所有新增能力统一收纳在这里，不改底部导航；收藏、记录、设置、进度、历史全部纳入软件整包备份，覆盖安装/升级不清理数据。点击进入对应模块。</p></div>
   <div class="card" style="margin-bottom:10px"><div class="row between"><div><b>无账号数据搬家</b><div class="small muted">主界面 → 设置 → 局域网互联 → 导出/导入数据包（含扩展模块）,或覆盖安装新版本自动保留。</div></div><a class="btn sm pri" href="../../index.html">去主界面</a></div></div>
@@ -28,11 +28,11 @@ const MODS=[
  ['../cloud/index.html','☁️','网盘聚合','WebDAV / Alist / 直链 / 局域网挂载、在线播放、字幕倍速续播、下载收藏；已合并 Gopeed 磁力/BT/HTTP 极速下载'],
  ['../remote/index.html','📡','远控与设备管理','PiuLink 两台手机互控、Windows 电脑助手、Docker/容器/虚拟机、AI 编码远程'],
  ['../lan/index.html','📤','文件互传 Nekodrop','局域网发现、收发现一体、Download/SilongShare、WebDAV 中转、传输记录'],
- ['../llm/index.html','🧠','本地大模型调优','量化/上下文/线程/GPU-NPU/KV缓存/批量/分片/内存估算/速度测试，直连 AI 资源管家'],
+ ['../llm/index.html','🧠','本地大模型调优','量化/上下文/线程/GPU-NPU/KV缓存/批量/分片/内存估算/速度测试，直连巳泷酒馆'],
  ['../security/index.html','🛡️','安全检测中心','访问网站/下载文件独立开关提示、本地规则 + 多引擎、报告与历史'],
  ['../tools/index.html','🧰','自媒体免费工具合集','24 个工具分类、搜索、收藏、外链跳转与使用记录'],
  ['../news/index.html','📰','3D 与 AI 资讯','官方模型库/3D大模型/发布跟踪外链入口，不搬运内容'],
- ['../llamachat/','🤖','AI 资源管家（原有）','模型下载、本地持久化、切换、聊天、酒馆与备份，已补调优面板入口']
+ ['../llamachat/','🍶','巳泷酒馆','本地 GGUF 模型下载、本地持久化、切换、聊天、酒馆与备份全在这里；应用内直接访问在线酒馆并可用终端桥接']
 ];
 const box=document.getElementById('mods');
 box.innerHTML=MODS.map(m=>'<a class="mod" href="'+m[0]+'"><span class="ic">'+m[1]+'</span><div><b>'+SLX.esc(m[2])+'</b><p>'+SLX.esc(m[3])+'</p></div><span class="arrow">›</span></a>').join('');

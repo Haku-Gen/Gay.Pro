@@ -68,7 +68,7 @@ h1{margin:18px 0 12px;font-size:clamp(30px,5vw,58px);line-height:1.12;letter-spa
 .file b{margin-left:auto;color:#8f87a8;font-weight:600;white-space:nowrap;font-size:11px}
 .card-foot{display:flex;gap:8px;align-items:center}
 .card-foot .btn{flex:1}
-.alt-link{font-size:12px;color:#b8a9e8;padding:8px 4px;white-space:nowrap}
+.alt-link{font-size:12px;color:#b8a9e8;padding:8px 4px;white-space:nowrap;cursor:pointer}
 .alt-link:hover{color:#fff;text-decoration:underline}
 .notice{margin-top:22px;padding:16px 18px;border-radius:14px;border:1px solid var(--line);background:rgba(124,58,237,.07);color:#c3bcd8;font-size:13px}
 .notice b{color:#e9e3ff}
@@ -148,8 +148,8 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
   <section class="notice">
     <b>安装前请留意</b>
     <ul>
-      <li>Android / Android TV：同一份 10.8.4 内容，直接安装即可；覆盖安装会保留聊天、收藏与全部设置。</li>
-      <li>Windows / macOS / Linux：桌面端实时加载线上最新版资源库与 AI 资源管家，保持与安卓端内容一致。</li>
+      <li>Android / Android TV：同一份 10.8.5 内容，直接安装即可；覆盖安装会保留聊天、收藏与全部设置。</li>
+      <li>Windows / macOS / Linux：桌面端实时加载线上最新版资源库与 巳泷酒馆，保持与安卓端内容一致。</li>
       <li>iOS：提供免越狱的 WebClip 描述文件（添加到主屏幕）与 Xcode 源码包；IPA 需在 macOS 上用 Xcode 自签。</li>
       <li>安装包均托管在 GitHub Releases，下载慢时可复制链接到浏览器或下载工具。</li>
     </ul>
@@ -186,8 +186,8 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
   };
   var PLATFORMS=[
     {id:"android",name:"Android / HarmonyOS",sub:"通用安装包 · arm64-v8a · Android 7.0+",icon:"android",desc:"与网页版、桌面端同源的最新版内容，支持覆盖安装并保留全部本地数据。",match:function(n){return /\.apk$/i.test(n)&&!/tv/i.test(n)}},
-    {id:"tv",name:"Android TV",sub:"电视 / 投影 / 盒子 · 遥控器可用",icon:"tv",desc:"适用于 Android TV 与安卓投影设备，同一份 10.8.4 内容与大屏布局。",match:function(n){return /(android[-_ ]?)?tv/i.test(n)&&/\.apk$/i.test(n)}},
-    {id:"windows",name:"Windows 电脑版",sub:"Windows 10 / 11 · x64 便携版",icon:"windows",desc:"解压即用，实时加载线上最新版资源库、AI 资源管家与酒馆。",match:function(n){return /(windows|win32|win64|win[-_ ]?x64)/i.test(n)&&/\.(zip|exe|msi)$/i.test(n)}},
+    {id:"tv",name:"Android TV",sub:"电视 / 投影 / 盒子 · 遥控器可用",icon:"tv",desc:"适用于 Android TV 与安卓投影设备，同一份 10.8.5 内容与大屏布局。",match:function(n){return /(android[-_ ]?)?tv/i.test(n)&&/\.apk$/i.test(n)}},
+    {id:"windows",name:"Windows 电脑版",sub:"Windows 10 / 11 · x64 便携版",icon:"windows",desc:"解压即用，实时加载线上最新版资源库、巳泷酒馆与酒馆。",match:function(n){return /(windows|win32|win64|win[-_ ]?x64)/i.test(n)&&/\.(zip|exe|msi)$/i.test(n)}},
     {id:"mac-arm",name:"macOS · Apple Silicon",sub:"M1 / M2 / M3 / M4 芯片",icon:"mac",desc:"适用于 Apple 芯片 Mac，首次打开需在「隐私与安全性」中允许。",match:function(n){return /(mac|darwin|osx)/i.test(n)&&/(arm64|aarch64|apple)/i.test(n)&&/\.(zip|dmg|pkg)$/i.test(n)}},
     {id:"mac-x64",name:"macOS · Intel",sub:"Intel 芯片 Mac",icon:"mac",desc:"适用于 Intel 芯片 Mac，首次打开需在「隐私与安全性」中允许。",match:function(n){return /(mac|darwin|osx)/i.test(n)&&/(x64|x86_64|intel)/i.test(n)&&/\.(zip|dmg|pkg)$/i.test(n)}},
     {id:"ios",name:"iOS / iPadOS",sub:"WebClip 描述文件 + Xcode 源码包",icon:"ios",desc:"安装 WebClip 即可把完整版资源库添加到主屏幕；需要原生 IPA 可用源码包在 macOS 自签。",match:function(n){return /(ios|iphone|ipad)/i.test(n)&&/\.(ipa|mobileconfig|zip)$/i.test(n)}},
@@ -253,10 +253,10 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
         var fn=document.createElement("span");fn.textContent=main.name;
         var fs=document.createElement("b");fs.textContent=fmtSize(main.size);
         file.appendChild(fn);file.appendChild(fs);
-        var a=document.createElement("a");a.className="btn primary sm";a.href=main.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="下载";
+        var a=document.createElement("a");a.className="btn primary sm";a.href=main.url;a.download=main.name;a.rel="noopener noreferrer";a.setAttribute("data-dl-url",main.url);a.setAttribute("data-dl-name",main.name);a.textContent="下载";
         foot.appendChild(a);
         if(list.length>1){
-          var alt=document.createElement("a");alt.className="alt-link";alt.href=list[1].url;alt.target="_blank";alt.rel="noopener noreferrer";alt.textContent=p.id==="ios"?"Xcode 源码":"备用";
+          var alt=document.createElement("a");alt.className="alt-link";alt.href=list[1].url;alt.download=list[1].name;alt.rel="noopener noreferrer";alt.setAttribute("data-dl-url",list[1].url);alt.setAttribute("data-dl-name",list[1].name);alt.textContent=p.id==="ios"?"Xcode 源码":"备用";
           foot.appendChild(alt);
         }
         card.appendChild(top);card.appendChild(body);card.appendChild(file);card.appendChild(foot);
@@ -291,6 +291,24 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
     var text=lines.join("\n");
     try{await navigator.clipboard.writeText(text);toast("全部下载链接已复制")}catch(e){var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");toast("全部下载链接已复制")}catch(_){toast("复制失败，请手动选择链接")}ta.remove()}
   }
+  function startDownload(url,name){
+    if(!url)return;
+    try{
+      if(window.SilongNative&&typeof window.SilongNative.nativeDownloadStart==="function"){
+        var r=window.SilongNative.nativeDownloadStart(url,name||"");
+        var ok=true;try{var j=typeof r==="string"?JSON.parse(r):r;if(j&&j.ok===false)ok=false}catch(_){}
+        if(ok){try{if(window.Android&&window.Android.showToast)window.Android.showToast("已加入下载管理："+(name||"文件"));else toast("已开始下载"+(name?"："+name:""))}catch(_){}return}
+      }
+    }catch(_){}
+    var a=document.createElement("a");a.href=url;a.download=name||"";a.rel="noopener";a.style.display="none";document.body.appendChild(a);a.click();setTimeout(function(){try{a.remove()}catch(_){}},1200);
+    toast("已开始下载"+(name?"："+name:""));
+  }
+  document.addEventListener("click",function(e){
+    var el=e.target&&e.target.closest?e.target.closest("[data-dl-url]"):null;
+    if(!el)return;
+    e.preventDefault();e.stopPropagation();
+    startDownload(el.getAttribute("data-dl-url"),el.getAttribute("data-dl-name")||"");
+  },true);
   $("refreshBtn").addEventListener("click",function(){refresh(true,$("refreshBtn"))});
   $("copyBtn").addEventListener("click",copyAll);
   document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.release)refresh(false,null)});

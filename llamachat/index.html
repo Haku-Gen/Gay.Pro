@@ -8,8 +8,8 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=10.8.4">
-<link rel="stylesheet" href="./tarkh.css?v=10.8.4">
+<link rel="stylesheet" href="./styles.css?v=10.8.5">
+<link rel="stylesheet" href="./tarkh.css?v=10.8.5">
 </head>
 <body>
 <div class="app" id="app">
@@ -155,6 +155,27 @@
       </nav>
 
       <div class="composer-wrap">
+        <div class="mode-tip" id="modeTip" hidden></div>
+        <div class="studio-panel" id="studioPanel" hidden>
+          <div class="studio-head"><strong>创作工坊 · 编程 / 生图 / 生视频</strong><button type="button" id="studioCloseBtn" aria-label="收起">收起</button></div>
+          <div class="studio-kind" id="studioKind">
+            <button type="button" data-studio-kind="image" class="is-active">生图</button>
+            <button type="button" data-studio-kind="video">生视频</button>
+          </div>
+          <textarea id="studioPrompt" rows="2" placeholder="描述画面、镜头、风格，或输入要生成的视频内容…"></textarea>
+          <div class="studio-row">
+            <input id="studioModel" type="text" placeholder="模型名（生图如 gpt-image-1，视频如 sora-2）">
+            <input id="studioEndpoint" type="text" placeholder="自定义 API 地址（留空用当前 API）">
+          </div>
+          <div class="studio-actions">
+            <button type="button" id="studioPolishBtn">✦ 润色文字</button>
+            <button type="button" id="studioGenerateBtn" class="is-primary">生成并发送到聊天</button>
+            <button type="button" id="codeHtmlBtn">上传 HTML 修改</button>
+            <button type="button" id="studioPluginsBtn">插件与 Skill</button>
+          </div>
+          <div class="studio-status" id="studioStatus"></div>
+          <input type="file" id="codeHtmlInput" accept=".html,.htm,.css,.js,.txt,.md,.json,.vue,.jsx,.ts,.tsx" hidden>
+        </div>
         <div class="plugin-bar" id="pluginBar" hidden></div>
         <div class="attachment-bar" id="attachmentBar" hidden>
           <img id="attachmentThumb" alt="待发送图片预览">
@@ -172,6 +193,8 @@
             </button>
             <input type="file" id="chatImageInput" hidden>
             <button class="tk-chip" id="thinkBtn" type="button" title="切换深度思考">✦ 思考：关</button>
+            <button class="tk-chip" id="novelBtn" type="button" title="小说创作：同一气泡续写，时间戳局部调整">✎ 小说：关</button>
+            <button class="tk-chip" id="codeBtn" type="button" title="编程模式：代码区 + 正文区 + 创作工坊">⌘ 编程：关</button>
             <button class="tk-chip" id="webBtn" type="button" title="联网搜索插件">◎ Web</button>
             <button class="tk-chip tk-chip--icon tk-legacy-hide" id="settingsBtn" type="button" tabindex="-1">参数</button>
             <button class="tk-chip tk-chip--icon tk-legacy-hide" id="composerCharBtn" type="button" tabindex="-1">角色</button>
@@ -210,7 +233,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.8.4</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.8.5</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -493,7 +516,7 @@
             <div class="field">
               <label for="setMaxTokens">单次最大输出（max_tokens）</label>
               <select id="setMaxTokens">
-                <option value="0" selected>0 · 无上限（默认）</option>
+                <option value="0" selected>0 · 自适应（默认，按聊天内容随机决定长短）</option>
                 <option value="128">128</option>
                 <option value="256">256</option>
                 <option value="512">512</option>
@@ -502,7 +525,7 @@
                 <option value="4096">4096</option>
                 <option value="8192">8192</option>
               </select>
-              <span class="field-hint">默认 0 = 不人为截断输出，界面按上下文剩余空间自动计算；应用内原生、浏览器本地、终端与网页版同步。应用内原生生效：上下文长度 / 线程 / 最大输出 / 采样温度与 Top P；其余优化项用于浏览器本地、终端直连与桌面端，并同步保存。</span>
+              <span class="field-hint">默认 0 = 自适应输出：每轮按聊天内容、模式与随机浮动决定长短（不会固定只回一小段）；选择 1024/2048 等显式值时严格按该上限生成，上下文不够会自动扩展并重载模型。应用内原生、浏览器本地、终端与网页版同步。应用内原生生效：上下文长度 / 线程 / 最大输出 / 采样温度与 Top P；其余优化项用于浏览器本地、终端直连与桌面端，并同步保存。</span>
             </div>
           </div>
           <div class="field-row">
@@ -574,7 +597,7 @@
             </div>
           </div>
           <label class="check-line" for="setFastLocal"><input id="setFastLocal" type="checkbox" checked> <span>本地极速模式（精简角色示例与重复提示，首字更快）</span></label>
-          <p class="settings-note"><strong>默认配置</strong>：上下文长度 1024 · 单次最大输出 0（无上限，UI 自动判断）· CPU 线程 4 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
+          <p class="settings-note"><strong>默认配置</strong>：上下文长度 1024 · 单次最大输出 0（自适应，按内容随机判断长短）· CPU 线程 4 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
         </div>
         <div class="section-title" style="margin-top:4px"><span>系统提示词与上下文</span><span class="muted">角色 / 注入 / 压缩</span></div>
         <div class="field">
@@ -592,10 +615,15 @@
           </div>
         </div>
         <div class="sub-panel">
-          <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启 · 占满 90% 才触发）</span></label>
-          <span class="field-hint">未到上下文 90% 时原文完整发送，不压缩、不裁剪，上一句话永远不会被提前压掉；达到 90% 后才把较早的对话折叠成摘要，最近多轮完整保留，原始消息仍完整保存在本地历史中，不会删除。</span>
+          <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启 · 达到自定义比例才触发）</span></label>
+          <span class="field-hint">未到设定比例时原文完整发送，不压缩、不裁剪，上一句话永远不会被提前压掉；达到设定比例后才把较早的对话折叠成摘要，最近多轮完整保留，原始消息仍完整保存在本地历史中，不会删除。</span>
+          <div class="field" style="margin-top:10px">
+            <label for="setCompressRatio">压缩触发比例（默认 90% · 可自定义 50%–98%）<output id="compressRatioVal">90%</output></label>
+            <input id="setCompressRatio" type="number" min="50" max="98" step="1" value="90" inputmode="numeric">
+            <span class="field-hint">90 表示上下文用到 90% 才对较早对话做摘要压缩；数值越高越晚压缩，默认 90。</span>
+          </div>
           <label class="check-line" for="setFullyForget" style="margin-top:10px"><input id="setFullyForget" type="checkbox"> <span>主动遗忘（默认关闭 · 必须手动勾选）</span></label>
-          <span class="field-hint">默认永远不遗忘、不删除任何历史消息；只有你手动勾选此项后，上下文达到 90% 时才会把最早的历史消息永久移出（从本地会话中删除），并完整保留最近对话。</span>
+          <span class="field-hint">默认永远不遗忘、不删除任何历史消息；只有你手动勾选此项后，上下文达到上面设定的压缩比例时才会把最早的历史消息永久移出（从本地会话中删除），并完整保留最近对话。</span>
         </div>
         <div class="section-title"><span>采样与惩罚参数</span><span class="muted">生成质量 / 重复控制</span></div>
         <div class="param-grid">
@@ -1286,7 +1314,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=10.8.4"></script>
-<script type="module" src="./app.js?v=10.8.4"></script>
+<script src="./resource_data.js?v=10.8.5"></script>
+<script type="module" src="./app.js?v=10.8.5"></script>
 </body>
 </html>

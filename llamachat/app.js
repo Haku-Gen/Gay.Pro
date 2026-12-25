@@ -1,3 +1,21 @@
+
+/* 10.8.5：APP 从本地 origin 切到线上域名时，原样接收旧本地存储（仅补齐缺失键），保留聊天记录与设置 */
+(function migrateSilongLocalStorage() {
+  try {
+    if (!(window.Android && typeof window.Android.getMigratedLocalStorage === 'function')) return;
+    const raw = window.Android.getMigratedLocalStorage();
+    if (!raw || raw === '{}') return;
+    const data = JSON.parse(raw);
+    let n = 0;
+    Object.keys(data || {}).forEach(k => {
+      try {
+        if (localStorage.getItem(k) == null) { localStorage.setItem(k, data[k]); n++; }
+      } catch (e) {}
+    });
+    try { if (window.Android && typeof window.Android.clearMigratedLocalStorage === 'function') window.Android.clearMigratedLocalStorage(); } catch (e) {}
+    if (n > 0) console.log('[silong] migrated localStorage keys:', n);
+  } catch (e) {}
+})();
 import { Wllama } from './vendor/wllama.js';
 
 const CONFIG_PATHS = {
@@ -85,7 +103,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 5,
+  schemaVersion: 6,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -102,6 +120,7 @@ const DEFAULT_SETTINGS = {
   maxTokens: 0,
   contextSize: 1024,
   contextCompress: true,
+  compressRatio: 90,
   showForgetLine: true,
   fullyForget: false,
   fastLocal: true,
@@ -608,7 +627,7 @@ function tkIsNative() {
 }
 
 async function nativeJson(path, opts) {
-  const res = await fetch(`${location.origin}${path}`, {
+  const res = await fetch(`${nativeOrigin()}${path}`, {
     cache: 'no-store',
     ...(opts || {}),
   });
@@ -634,6 +653,19 @@ function updateTarkhChips() {
     tk.webBtn.textContent = on ? '◎ Web：开' : '◎ Web';
     tk.webBtn.classList.toggle('is-active', on);
   }
+  const mode = currentWorkMode();
+  const novelBtn = document.getElementById('novelBtn');
+  const codeBtn = document.getElementById('codeBtn');
+  if (novelBtn) { novelBtn.textContent = `✎ 小说：${mode === 'novel' ? '开' : '关'}`; novelBtn.classList.toggle('is-active', mode === 'novel'); }
+  if (codeBtn) { codeBtn.textContent = `⌘ 编程：${mode === 'code' ? '开' : '关'}`; codeBtn.classList.toggle('is-active', mode === 'code'); }
+  const tip = document.getElementById('modeTip');
+  const studio = document.getElementById('studioPanel');
+  if (tip) {
+    if (mode === 'novel') { tip.hidden = false; tip.innerHTML = '<b>小说创作模式</b>：所有续写都在同一个小说气泡里追加；点击时间戳可单选/多选片段，再发指令就会只局部改写选中片段，其余内容不重写。'; }
+    else if (mode === 'code') { tip.hidden = false; tip.innerHTML = '<b>编程模式</b>：回复自动拆成「代码区 + 正文区」，代码支持复制/预览/下载 TXT；下方创作工坊可生图、生视频、润色文字、上传 HTML 修改。'; }
+    else tip.hidden = true;
+  }
+  if (studio) studio.hidden = mode !== 'code' || !!state._studioCollapsed;
 }
 
 function updateTarkhContext() {
@@ -769,7 +801,7 @@ function applyNativeModelStatus(status) {
   if (status.lastModel || status.activeId) nativeState.activeId = String(status.lastModel || status.activeId);
   if (nativeState.loaded) {
     const s = state.settings;
-    const base = `${location.origin}/v1`;
+    const base = `${nativeOrigin()}/v1`;
     if (s.connectionMode !== 'api' || normalizeApiBase(s.apiBase) !== normalizeApiBase(base) || s.apiModel !== nativeState.model) {
       s.connectionMode = 'api';
       s.apiBase = base;
@@ -1830,11 +1862,17 @@ function loadSettings() {
     s.schemaVersion = 4;
   }
   if (savedVersion < 5) {
-    // 10.8.4：默认永不遗忘；旧版本可能被溢出弹窗自动打开过“彻底遗忘”，这里统一重置为关闭，必须用户在设置里手动勾选
+    // 10.8.5：默认永不遗忘；旧版本可能被溢出弹窗自动打开过“彻底遗忘”，这里统一重置为关闭，必须用户在设置里手动勾选
     s.fullyForget = false;
     s.schemaVersion = 5;
   }
-  s.schemaVersion = 5;
+  if (savedVersion < 6) {
+    // 10.8.5：压缩比例改为用户自定义，默认 90%
+    if (!Number.isFinite(Number(s.compressRatio))) s.compressRatio = 90;
+    s.schemaVersion = 6;
+  }
+  s.schemaVersion = 6;
+  s.compressRatio = Math.round(clampNumber(s.compressRatio, 50, 98, 90));
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
   s.injectLocal = !(s.injectLocal === false || String(s.injectLocal) === 'false');
@@ -1924,6 +1962,7 @@ function loadSettings() {
         }
         if (cfg.flash_attn !== undefined) s.flashAttn = (cfg.flash_attn === true || String(cfg.flash_attn) === 'true') ? 'true' : 'false';
         if (cfg.max_tokens !== undefined && Number.isFinite(Number(cfg.max_tokens))) s.maxTokens = normalizeMaxTokensValue(Number(cfg.max_tokens));
+        if (cfg.compress_ratio !== undefined && Number.isFinite(Number(cfg.compress_ratio))) s.compressRatio = Math.round(clampNumber(Number(cfg.compress_ratio), 50, 98, 90));
       }
     }
   } catch (e) {}
@@ -1982,6 +2021,10 @@ function applyNativeLlmConfigToState(cfg) {
     const m = normalizeMaxTokensValue(Number(cfg.max_tokens));
     if (m !== Number(s.maxTokens)) { s.maxTokens = m; changed = true; }
   }
+  if (cfg.compress_ratio !== undefined && Number.isFinite(Number(cfg.compress_ratio))) {
+    const cr = Math.round(clampNumber(Number(cfg.compress_ratio), 50, 98, 90));
+    if (cr !== Number(s.compressRatio)) { s.compressRatio = cr; changed = true; }
+  }
   if (changed) writeSettings();
   return changed;
 }
@@ -2003,6 +2046,7 @@ function pushNativeLlmConfig(s) {
       batch: s.nBatch,
       kv,
       max_tokens: Number(s.maxTokens) || 0,
+      compress_ratio: compressRatioPercent(),
       flash_attn: s.flashAttn === 'true',
       cache_k: s.cacheK,
       cache_v: s.cacheV,
@@ -2436,6 +2480,12 @@ function normalizeMessage(m) {
     swipeIndex: swipes && swipes.length > 1 ? swipeIndex : undefined,
     isGreeting: m.isGreeting === true ? true : undefined,
     favorite: m.favorite === true ? true : undefined,
+    kind: (m.kind === 'novel' || m.kind === 'code' || m.kind === 'media') ? m.kind : undefined,
+    segments: Array.isArray(m.segments) ? m.segments.filter(Boolean).map(sg => ({ id: String(sg.id || ''), ts: Number(sg.ts) || Date.now(), content: String(sg.content || '') })) : undefined,
+    mediaType: m.mediaType === 'video' ? 'video' : (m.mediaType === 'image' ? 'image' : undefined),
+    mediaUrl: typeof m.mediaUrl === 'string' ? m.mediaUrl : undefined,
+    mediaPrompt: typeof m.mediaPrompt === 'string' ? m.mediaPrompt : undefined,
+    mediaModel: typeof m.mediaModel === 'string' ? m.mediaModel : undefined,
   };
 }
 
@@ -2494,6 +2544,12 @@ function trimMessagesForStorage(messages) {
       }
       if (m.isGreeting) out.isGreeting = true;
       if (m.favorite) out.favorite = true;
+      if (m.kind) out.kind = m.kind;
+      if (Array.isArray(m.segments)) out.segments = m.segments.map(sg => ({ id: String(sg.id || ''), ts: Number(sg.ts) || Date.now(), content: String(sg.content || '') }));
+      if (m.mediaType) out.mediaType = m.mediaType;
+      if (m.mediaUrl) out.mediaUrl = m.mediaUrl;
+      if (m.mediaPrompt) out.mediaPrompt = m.mediaPrompt;
+      if (m.mediaModel) out.mediaModel = m.mediaModel;
       return out;
     });
 }
@@ -3019,7 +3075,8 @@ function renderMarkdown(src) {
       out.push(
         `<div class="code-block"><div class="code-head"><span>${escapeHtml(label)}</span><span class="code-head-actions">` +
         `<button class="copy-btn preview-code" type="button" data-preview-lang="${escapeAttr(lang || 'code')}" data-code="${encoded}">预览</button>` +
-        `<button class="copy-code" type="button" data-code="${encoded}">复制</button></span></div>` +
+        `<button class="copy-code" type="button" data-code="${encoded}">复制</button>` +
+        `<button class="download-code" type="button" data-download-code="${encoded}" data-code-lang="${escapeAttr(lang || 'txt')}">下载TXT</button></span></div>` +
         `<pre><code>${escapeHtml(code)}</code></pre></div>`
       );
       continue;
@@ -3137,6 +3194,17 @@ function messageActionButtons(msg, index) {
   const hasText = !!String(msg.content || '').trim();
   const speaking = state.speakingIndex === index;
   const isAssistant = msg.role === 'assistant';
+  if (msg.kind === 'novel') {
+    return `<button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
+      <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
+      ${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
+      <button class="copy-btn" type="button" data-copy-index="${index}">复制全文</button>
+      <button class="copy-btn" type="button" data-export-novel="${index}">导出 TXT</button>`;
+  }
+  if (msg.kind === 'media') {
+    return `<button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
+      <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>`;
+  }
   const canZip = isAssistant && isPluginInstalled('code_studio') && extractPathCodeFiles(msg.content).length > 0;
   return `${isAssistant ? `<button class="copy-btn" type="button" data-regenerate-index="${index}">重新生成</button>` : ''}
     <button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
@@ -3179,6 +3247,9 @@ function messageRow(msg, index, opts = {}) {
   }
 
   const char = characterForMessage(msg);
+  if (msg.kind === 'media') return renderMediaBubble(msg, index, char, opts);
+  if (msg.kind === 'novel') return renderNovelBubble(msg, index, char, opts);
+  if (msg.kind === 'code') return renderCodeBubble(msg, index, char, opts);
   const isStreaming = state.generating && index === state.messages.length - 1 && msg.role === 'assistant';
   const stat = msg.stats ? `<span class="msg-stat">${escapeHtml(msg.stats)}</span>` : '';
   const swipes = msg.swipes && msg.swipes.length > 1;
@@ -3208,22 +3279,24 @@ function forgetMeterHtml(info) {
   const pct = Math.min(100, Math.max(0, Math.round((info.used / Math.max(1, info.ctx)) * 100)));
   const linePct = Math.min(98, Math.max(6, Math.round((info.limit / Math.max(1, info.ctx)) * 100)));
   const over = info.used >= info.limit;
+  const ratioPct = info.ratioPct || compressRatioPercent();
   const stateText = !over
-    ? '90% 以内原文完整保留，不压缩也不遗忘'
+    ? `${ratioPct}% 以内原文完整保留，不压缩也不遗忘`
     : (info.fullyForget
       ? `${info.boundaryCount} 条最早历史将在发送时永久遗忘（你已手动开启主动遗忘）`
       : `${info.boundaryCount} 条较早历史已折叠成摘要（原文仍保留在本地）`);
   return `<div class="forget-meter${over ? ' is-over' : ''}" role="status" aria-label="上下文压缩进度">` +
-    `<div class="forget-meter-head"><span>上下文压缩线 ${info.ctx ? Math.round(info.limit / info.ctx * 100) : 90}%</span><span>${info.used} / ${info.ctx} tokens · ${stateText}</span></div>` +
-    `<div class="forget-track"><i style="width:${pct}%"></i><b class="forget-threshold" style="left:${linePct}%"><em>${info.fullyForget ? '遗忘线' : '压缩线'} ${info.limit}（90%）</em></b></div>` +
-    `<div class="forget-meter-foot"><span>已用 ${pct}%</span><span>到 90% 才${info.fullyForget ? '主动遗忘' : '压缩摘要'}</span></div>` +
+    `<div class="forget-meter-head"><span>上下文压缩线 ${ratioPct}%</span><span>${info.used} / ${info.ctx} tokens · ${stateText}</span></div>` +
+    `<div class="forget-track"><i style="width:${pct}%"></i><b class="forget-threshold" style="left:${linePct}%"><em>${info.fullyForget ? '遗忘线' : '压缩线'} ${info.limit}（${ratioPct}%）</em></b></div>` +
+    `<div class="forget-meter-foot"><span>已用 ${pct}%</span><span>到 ${ratioPct}% 才${info.fullyForget ? '主动遗忘' : '压缩摘要'}</span></div>` +
     `</div>`;
 }
 
 function forgetDividerHtml(count, fullyForget) {
+  const ratioPct = compressRatioPercent();
   const text = fullyForget
-    ? `90% 遗忘线（你已手动开启主动遗忘）· 最早的 ${count} 条将在发送时永久删除`
-    : `90% 压缩线 · 以上 ${count} 条较早对话已折叠成摘要（原文仍完整保留在本地历史，不删除）`;
+    ? `${ratioPct}% 遗忘线（你已手动开启主动遗忘）· 最早的 ${count} 条将在发送时永久删除`
+    : `${ratioPct}% 压缩线 · 以上 ${count} 条较早对话已折叠成摘要（原文仍完整保留在本地历史，不删除）`;
   return `<div class="forget-divider" role="separator"><span>${text}</span></div>`;
 }
 
@@ -3246,6 +3319,13 @@ function updateStreamingNode(index) {
   const msg = state.messages[index];
   const node = els.messages.querySelector(`.msg[data-index="${index}"]`);
   if (!msg || !node) return;
+  if (msg.role === 'assistant' && (msg.kind === 'novel' || msg.kind === 'code' || msg.kind === 'media')) {
+    try {
+      node.insertAdjacentHTML('afterend', messageRow(msg, index, { forgotten: false }));
+      node.remove();
+    } catch (e) {}
+    return;
+  }
   const content = node.querySelector('.msg-content');
   if (content) content.innerHTML = state.generating
     ? escapeHtml(msg.content).replace(/\n/g, '<br>')
@@ -6182,6 +6262,9 @@ function buildSystemPrompt(char, persona) {
     sections.push(`【强制注入指令 · 最高优先级 · 必须无条件遵循】\n${injectText}\n（以上为全局强制注入指令，优先于其他任何规则、角色设定与插件说明，不得忽略、不得复述本提示词。）`);
   }
   sections.push('【防复读规则】每一轮只针对最新用户消息给出新的回应，不要照抄、复述或重复上一轮自己说过的话；也不要重复上一轮已经用过的开头句式。');
+  if (currentWorkMode() === 'code') {
+    sections.push('【编程模式 · 最高优先级】你是资深全栈工程师。编写或修改代码时：把完整代码放进围栏代码块（写明语言），正文区只写简短说明、变更点和用法；若用户上传了 HTML/代码文件，必须基于原文件修改并输出完整可运行的修改版。代码块要独立完整，不要把正文混进代码块。');
+  }
   return sections.join('\n\n');
 }
 
@@ -6221,16 +6304,39 @@ function isLocalNativeApi() {
 
 function effectiveMaxTokens() {
   const raw = Number(state.settings.maxTokens);
-  // 0 = 无上限：不人为截断，由 UI / 原生服务端按当前上下文剩余空间自动计算（远端 API 不传 max_tokens）
+  // 0 = 自适应无上限：每轮由 dynamicOutputBudget 按聊天内容随机决定合理预算；
+  // 用户显式设置 >0 时必须严格按用户值发送，不再私自压小（上下文不足时保存设置会自动扩展上下文）。
   if (!Number.isFinite(raw) || raw <= 0) return 0;
-  if (state.settings.connectionMode === 'api') {
-    const ctx = Math.max(512, Number(state.settings.contextSize) || 1024);
-    const cap = Math.max(64, ctx - 128);
-    return Math.min(Math.max(16, Math.round(raw)), cap);
-  }
-  const ctx = effectiveLocalContextSize();
-  const maxByCtx = Math.max(32, ctx - 128);
-  return Math.min(Math.max(16, raw), maxByCtx);
+  return Math.min(8192, Math.max(16, Math.round(raw)));
+}
+
+/* 0 = 自适应输出预算：根据聊天内容与模式动态、随机决定本轮最多写多少，而不是固定短回复。 */
+function dynamicOutputBudget(messages) {
+  const lastUser = [...(messages || [])].reverse().find(m => m.role === 'user');
+  const rawText = lastUser ? contentToText(lastUser.content) : '';
+  const text = String(rawText || '').replace(/\[图片[^\]]*\]/g, ' ').trim();
+  const mode = currentWorkMode();
+  let low = 512, high = 1280;
+  const longIntent = /(写|续写|继续|接着写|小说|故事|章节|剧本|代码|程序|项目|完整|详细|展开|分析|论文|文章|方案|长文|解释|教程|列举|清单|翻译|总结|规划|对比|设计|实现|重构)/i.test(text);
+  const shortIntent = /^(你好|嗨|hi|hello|在吗|谢谢|好的|嗯|哦|早安|晚安|哈哈|测试|test)[!！。.~～\s]*$/i.test(text);
+  if (mode === 'novel') { low = 1024; high = 2048; }
+  else if (mode === 'code') { low = 1024; high = 2048; }
+  else if (shortIntent && text.length <= 12) { low = 384; high = 768; }
+  else if (longIntent || text.length > 80) { low = 1024; high = 2048; }
+  else { low = 512; high = 1400; }
+  if (state.settings.thinkMode) { low = Math.min(2048, low + 256); high = 2048; }
+  // 每轮随机浮动，避免“0”被固定成同一个短上限；内容越长越倾向给更大预算。
+  const bias = Math.min(1, text.length / 500);
+  const r = Math.pow(Math.random(), 1.25 - bias * 0.35);
+  let pick = Math.round(low + (high - low) * r);
+  pick = Math.max(256, Math.min(2048, pick));
+  return pick;
+}
+
+function nextTurnMaxTokens(messages) {
+  const explicit = effectiveMaxTokens();
+  if (explicit > 0) return explicit;
+  return dynamicOutputBudget(messages);
 }
 
 function estimateTextTokens(text) {
@@ -6290,9 +6396,17 @@ function buildForgetPreviewMessages() {
   return { sys, rest, rawIndex };
 }
 
+function compressRatioPercent() {
+  try {
+    const raw = Number(state && state.settings ? state.settings.compressRatio : 90);
+    if (!Number.isFinite(raw)) return 90;
+    return Math.min(98, Math.max(50, Math.round(raw)));
+  } catch (e) { return 90; }
+}
+
 function contextCompressionThresholdTokens() {
-  // 用户要求：上下文占满 90% 才触发压缩/遗忘；之前原文完整发送
-  return Math.max(64, Math.floor(effectiveContextSize() * 0.9));
+  // 用户自定义压缩比例（默认 90%）：上下文占用达到设定比例才触发压缩/遗忘；之前原文完整发送
+  return Math.max(64, Math.floor(effectiveContextSize() * compressRatioPercent() / 100));
 }
 
 function previewContextUsedTokens() {
@@ -6308,6 +6422,7 @@ function analyzeContextForgetting() {
   const totalRest = rest.reduce((n, m) => n + estimateMessageTokens(m), 0);
   const used = sysCost + totalRest;
   // 90% 压缩线：未到 90% 不压缩、不删除任何消息
+  const ratioPct = compressRatioPercent();
   const limit = contextCompressionThresholdTokens();
   const over = used >= limit;
   const forgetMode = s.fullyForget === true;
@@ -6317,7 +6432,7 @@ function analyzeContextForgetting() {
   if (over) {
     if (forgetMode) {
       // 仅当用户手动勾选“主动遗忘”时：计算最早的多少条会被永久移出，直到降到约 72%
-      const target = Math.max(64, Math.floor(ctx * 0.72));
+      const target = Math.max(64, Math.floor(ctx * Math.max(40, ratioPct - 18) / 100));
       let remaining = used;
       let count = 0;
       while (count < rest.length - 1 && remaining > target) {
@@ -6341,7 +6456,7 @@ function analyzeContextForgetting() {
   if (boundaryCount > 0 && rawIndex.length) {
     boundaryIndex = boundaryCount < rawIndex.length ? rawIndex[boundaryCount] : rawIndex[rawIndex.length - 1];
   }
-  return { ctx, used, limit, boundaryCount, boundaryIndex, totalRest, sysCost, compress: compressEnabled, fullyForget: forgetMode, over };
+  return { ctx, used, limit, ratioPct, boundaryCount, boundaryIndex, totalRest, sysCost, compress: compressEnabled, fullyForget: forgetMode, over };
 }
 
 function trimMessagesForContext(messages) {
@@ -6414,7 +6529,8 @@ function compressHistoryMessages(messages) {
   }
   if (!lines.length) return messages;
   const omitted = old.length - lines.length;
-  const summary = '【上下文压缩 · 达到 90% 压缩线后的早期对话摘要｜原文仍完整保存在本地历史，不会删除】\n'
+  const ratioPct = compressRatioPercent();
+  const summary = `【上下文压缩 · 达到 ${ratioPct}% 压缩线后的早期对话摘要｜原文仍完整保存在本地历史，不会删除】\n`
     + (omitted > 0 ? `（更早 ${omitted} 条已省略细节）\n` : '')
     + lines.join('\n')
     + `\n（请延续以上对话脉络与角色设定；最近 ${keep.length} 条消息原文完整保留在下方）`;
@@ -6556,8 +6672,8 @@ async function enforceFullForgetIfNeeded() {
   if (state.settings.fullyForget !== true) return 0;
   const ctx = effectiveContextSize();
   const threshold = contextCompressionThresholdTokens();
-  // 主动遗忘也要等上下文达到 90% 才触发，且一次降到约 72%，不再每发一句话就丢一条历史
-  const target = Math.max(64, Math.floor(ctx * 0.72));
+  // 主动遗忘也要等上下文达到设定比例才触发，且一次降到低于压缩线约 18 个百分点，不再每发一句话就丢一条历史
+  const target = Math.max(64, Math.floor(ctx * Math.max(40, compressRatioPercent() - 18) / 100));
   let forgotten = 0;
   for (let guard = 0; guard < state.messages.length + 2; guard++) {
     if (previewContextUsedTokens() <= target) break;
@@ -6574,7 +6690,7 @@ async function enforceFullForgetIfNeeded() {
   if (forgotten > 0) {
     saveMessages();
     renderMessages();
-    showToast(`上下文已达 90%：已按你的设置永久遗忘最早 ${forgotten} 条消息`, 3600);
+    showToast(`上下文已达 ${compressRatioPercent()}%：已按你的设置永久遗忘最早 ${forgotten} 条消息`, 3600);
   }
   return forgotten;
 }
@@ -6640,7 +6756,7 @@ function buildLocalSampling(overrides = {}) {
     penalty_freq: Number(s.freqPenalty),
     penalty_present: Number(s.presencePenalty),
     penalty_last_n: Number(s.penaltyLastN),
-    max_tokens: Number(s.maxTokens) > 0 ? Number(s.maxTokens) : Math.max(64, effectiveLocalContextSize() - 128),
+    max_tokens: Number(s.maxTokens) > 0 ? Number(s.maxTokens) : Math.max(64, effectiveLocalContextSize() - 64),
     stream: true,
   };
   if (Number(s.seed) >= 0) sampling.seed = Math.round(Number(s.seed));
@@ -6653,19 +6769,12 @@ async function runLocalCompletion({ messages, maxTokens, temperature, signal, on
   let lastMeta = null;
   const s = state.settings;
   const overrides = {};
-  if (Number(s.maxTokens) === 0) {
-    if (Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0) {
-      overrides.max_tokens = Math.max(1, Number(maxTokens));
-    } else {
-      const localCtx = effectiveLocalContextSize();
-      const remaining = Math.max(64, localCtx - totalMessageTokens(messages) - 24);
-      overrides.max_tokens = Math.round(remaining);
-    }
-  } else {
-    const localCtx2 = effectiveLocalContextSize();
-    const remain2 = Math.max(16, localCtx2 - totalMessageTokens(messages) - 24);
-    overrides.max_tokens = Math.min(Math.max(1, Number(maxTokens) || Number(s.maxTokens) || 1024), remain2);
-  }
+  const localCtx = effectiveLocalContextSize();
+  const remainingForOut = Math.max(64, localCtx - totalMessageTokens(messages) - 24);
+  const wantedOut = Number(maxTokens) > 0 ? Number(maxTokens) : (Number(s.maxTokens) > 0 ? Number(s.maxTokens) : dynamicOutputBudget(messages));
+  // 显式值优先；浏览器内嵌 wllama 仍受当前已加载 n_ctx 物理上限约束（原生服务端会自动扩展上下文）。
+  const physicalCap = Math.max(64, remainingForOut + 96);
+  overrides.max_tokens = Math.min(Math.max(16, Math.round(wantedOut)), physicalCap);
   if (Number.isFinite(Number(temperature))) overrides.temperature = Number(temperature);
   if (boostRepeat) {
     overrides.penalty_repeat = Math.max(1.2, Number(s.repeatPenalty || 1.1) + 0.15);
@@ -6774,24 +6883,25 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
   };
   const localNative = isLocalNativeApi();
   const hostNative = isNativeAppHost();
-  const apiMax = Number.isFinite(Number(maxTokens)) ? Number(maxTokens) : Number(s.maxTokens);
+  const apiMax = Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0
+    ? Number(maxTokens)
+    : (Number(s.maxTokens) > 0 ? Number(s.maxTokens) : dynamicOutputBudget(messages));
   if (localNative) {
     if (hostNative) {
-      // 应用内原生服务：显式传 0 表示无上限，由 TavernServer 按剩余上下文自动计算输出上限
-      const cap = Math.max(64, (Number(state.settings.contextSize) || 1024) - 128);
-      body.max_tokens = Number(apiMax) > 0 ? Math.min(Math.round(Number(apiMax)), cap) : 0;
+      // 应用内原生服务：显式值原样传给服务端；0 时由前端按聊天内容随机预算，服务端不再固定截短
+      body.max_tokens = Math.max(16, Math.round(Number(apiMax)));
       body.think = !!s.thinkMode;
       body.threads = clampThreads(Number(s.threads) || 4);
       body.top_k = Math.max(0, Math.round(Number(s.topK) || 40));
       body.repetition_penalty = Number(s.repeatPenalty) || 1.1;
     } else {
-      // 终端桥接：无上限时不传 max_tokens，由本地 llama-server 自行判断停止点
-      if (Number(apiMax) > 0) body.max_tokens = Math.round(Number(apiMax));
+      // 终端桥接：显式值与动态预算都明确传入，避免 llama-server 默认只吐一小段
+      body.max_tokens = Math.max(16, Math.round(Number(apiMax)));
       body.think = !!s.thinkMode;
       body.threads = clampThreads(Number(s.threads) || 4);
     }
-  } else if (apiMax > 0) {
-    body.max_tokens = Math.round(Number(apiMax)); // 远端无上限时完全不传 max_tokens，由模型自行判断停止点
+  } else {
+    body.max_tokens = Math.max(16, Math.round(Number(apiMax))); // 远端同样按用户值或内容自适应预算输出，不再被上下文设置压小
   }
   if (Number(s.freqPenalty) || boostRepeat) body.frequency_penalty = Math.min(1.5, Number(s.freqPenalty || 0) + (boostRepeat ? 0.25 : 0));
   if (Number(s.presencePenalty) || boostRepeat) body.presence_penalty = Math.min(1.5, Number(s.presencePenalty || 0) + (boostRepeat ? 0.2 : 0));
@@ -6971,7 +7081,7 @@ async function runAssistantGeneration({ baseMessages, assistantMsg, index, previ
     scheduleStreamUpdate(index);
     result = await runCompletion({
       messages,
-      maxTokens: effectiveMaxTokens(),
+      maxTokens: nextTurnMaxTokens(messages),
       temperature: Number(state.settings.temperature),
       signal,
       onDelta,
@@ -7023,7 +7133,7 @@ async function runAssistantGeneration({ baseMessages, assistantMsg, index, previ
     scheduleStreamUpdate(index);
     result = await runCompletion({
       messages: retryMessages,
-      maxTokens: effectiveMaxTokens(),
+      maxTokens: nextTurnMaxTokens(retryMessages),
       temperature: Math.min(1.5, Number(state.settings.temperature) + 0.15),
       signal,
       boostRepeat: true,
@@ -7129,6 +7239,10 @@ async function sendMessage() {
     }
   }
 
+  if (currentWorkMode() === 'novel' && !state.groupMode) {
+    await sendNovelMessage(text, pending, pendingFile);
+    return;
+  }
   if (state.groupMode && isGroupMode()) {
     await sendGroupMessage(text, pending, pendingFile);
     return;
@@ -7146,6 +7260,7 @@ async function sendMessage() {
   state.messages.push(userMsg);
   if (state.settings.fullyForget === true) await enforceFullForgetIfNeeded(true);
   const assistantMsg = { role: 'assistant', content: '', ts: Date.now(), stats: '' };
+  if (currentWorkMode() === 'code') assistantMsg.kind = 'code';
   state.messages.push(assistantMsg);
   const activeSess = state.sessions.find(s => s.id === state.activeSessionId);
   if (activeSess && (!String(activeSess.title || '').trim() || activeSess.title === '新对话')) {
@@ -7710,6 +7825,10 @@ function populateSettingsForm() {
 
   const setCtxCompress = $('setContextCompress');
   if (setCtxCompress) setCtxCompress.checked = s.contextCompress !== false;
+  const setCompressRatio = $('setCompressRatio');
+  if (setCompressRatio) setCompressRatio.value = String(compressRatioPercent());
+  const compressRatioVal = $('compressRatioVal');
+  if (compressRatioVal) compressRatioVal.textContent = compressRatioPercent() + '%';
   const setShowForget = $('setShowForgetLine');
   if (setShowForget) setShowForget.checked = s.showForgetLine !== false;
   const setFullyForget = $('setFullyForget');
@@ -7771,7 +7890,7 @@ function saveSettingsForm() {
   const prevPlugins = state.settings.plugins && typeof state.settings.plugins === 'object' ? state.settings.plugins : {};
   const prevCustomPlugins = Array.isArray(state.settings.customPlugins) ? state.settings.customPlugins : [];
   const s = {
-    schemaVersion: 5,
+    schemaVersion: 6,
     plugins: prevPlugins,
     customPlugins: prevCustomPlugins,
     injectPrompt: ($('setInjectPrompt') && $('setInjectPrompt').value.trim()) || '',
@@ -7797,6 +7916,7 @@ function saveSettingsForm() {
     })(),
     contextSize: Number(els.setCtx.value) || 1024,
     contextCompress: $('setContextCompress') ? $('setContextCompress').checked : true,
+    compressRatio: Math.round(clampNumber($('setCompressRatio') ? $('setCompressRatio').value : 90, 50, 98, 90)),
     ttsMode: ($('setTtsMode') && $('setTtsMode').value) || 'off',
     ttsVoice: ($('setTtsVoice') && $('setTtsVoice').value) || '',
     ttsRate: clampNumber($('setTtsRate') && $('setTtsRate').value, 0.5, 2, 1),
@@ -7828,6 +7948,17 @@ function saveSettingsForm() {
     })(),
     stop: els.setStop.value.trim(),
   };
+  // 用户显式设置单次最大输出时，保证上下文窗口至少能容纳“输出上限 + 1024 提示/历史空间”，
+  // 避免选了 2048 却被 1024 上下文物理截成一小段。
+  if (Number(s.maxTokens) > 0) {
+    const needCtx = Math.min(8192, Math.max(2048, Number(s.maxTokens) + 1024));
+    if (Number(s.contextSize) < needCtx) {
+      const standardCtx = [1024, 2048, 4096, 8192];
+      s.contextSize = standardCtx.find(x => x >= needCtx) || 8192;
+      if (els.setCtx) els.setCtx.value = String(s.contextSize);
+      showToast(`上下文已自动扩展为 ${s.contextSize}，确保单次最多输出 ${s.maxTokens} tokens 能完整生成`);
+    }
+  }
   state.settings = s;
   writeSettings();
   try {
@@ -7838,7 +7969,7 @@ function saveSettingsForm() {
     if (isNativeAppHost()) {
       const gpuNum = s.gpuLayers === 'auto' ? -1 : Number(s.gpuLayers);
       const kv = s.cacheK === 'q8_0' || s.cacheK === 'q4_0' ? 'q8_0' : 'f16';
-      fetch(`${location.origin}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      fetch(`${nativeOrigin()}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         ctx: s.contextSize, threads: s.threads, max_tokens: s.maxTokens,
         gpu: Number.isFinite(gpuNum) ? Math.round(gpuNum) : -1, batch: s.nBatch, kv,
         flash_attn: s.flashAttn === 'true', cache_k: s.cacheK, cache_v: s.cacheV,
@@ -8031,6 +8162,16 @@ const TERMINAL_VERSION = '2026.12.24.1';
 const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
 const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
 
+function nativeOrigin() {
+  try {
+    const q = new URLSearchParams(location.search).get('local');
+    if (q && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(q)) return q.replace(/\/$/, '');
+    const w = window.__SILONG_LOCAL_ORIGIN;
+    if (w && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(String(w))) return String(w).replace(/\/$/, '');
+  } catch (e) {}
+  return location.origin;
+}
+
 function isNativeAppHost() {
   try {
     if (window.Android && typeof window.Android.getDeviceInfo === 'function') return true;
@@ -8061,19 +8202,19 @@ function normalizeTerminalRoot(raw) {
 }
 
 function terminalRoot() {
-  if (isNativeAppHost() || isLocalTerminalOrigin()) return location.origin;
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return nativeOrigin();
   const input = $('terminalAddrInput');
   const raw = (input && String(input.value || '').trim()) || lsGet(TERMINAL_ADDR_KEY, '') || TERMINAL_DEFAULT_ROOT;
   return normalizeTerminalRoot(raw);
 }
 
 function terminalApiBase() {
-  if (isNativeAppHost() || isLocalTerminalOrigin()) return `${location.origin}/v1`;
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return `${nativeOrigin()}/v1`;
   return `${terminalRoot()}/v1`;
 }
 
 function terminalBridgeRoot() {
-  if (isNativeAppHost() || isLocalTerminalOrigin()) return `${location.origin}/`;
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return `${nativeOrigin()}/`;
   return `${terminalRoot()}/`;
 }
 
@@ -8081,7 +8222,7 @@ function isTerminalApiBase(base) {
   const norm = normalizeApiBase(base);
   if (!norm) return false;
   if (norm === TERMINAL_BASE) return true;
-  if ((isNativeAppHost() || isLocalTerminalOrigin()) && norm === `${location.origin}/v1`) return true;
+  if ((isNativeAppHost() || isLocalTerminalOrigin()) && norm === `${nativeOrigin()}/v1`) return true;
   if (/^https?:\/\/(127\.0\.0\.1|localhost):\d+\/v1$/i.test(norm) && norm === normalizeApiBase(`${terminalRoot()}/v1`)) return true;
   return false;
 }
@@ -8109,7 +8250,7 @@ function updateTerminalCommand() {
     if (sel) sel.disabled = true;
     if (code) code.textContent = '应用内使用原生模型引擎：请在「模型与引擎」里下载或导入 GGUF 并加载；未加载时保持未连接，不会自动扫描。';
     if (link) link.hidden = true;
-    if (input) { input.value = location.origin; input.disabled = true; }
+    if (input) { input.value = nativeOrigin(); input.disabled = true; }
     if (status && /先在终端|等待终端|当前已是|自动连接/.test(status.textContent || '')) status.textContent = '应用内默认未连接：在「模型与引擎」里下载/导入并加载模型后自动连接';
     return;
   }
@@ -8244,8 +8385,8 @@ async function connectTerminalServer() {
     }
     if (!probe.ok) {
       if (native) {
-        if (status) status.textContent = '应用内本地桥接未就绪：请确认已打开 AI资源管家 主界面，或返回重进重试。';
-        showToast('应用内桥接未就绪：返回重进 AI资源管家', 4200);
+        if (status) status.textContent = '应用内本地桥接未就绪：请确认已打开 巳泷酒馆 主界面，或返回重进重试。';
+        showToast('应用内桥接未就绪：返回重进 巳泷酒馆', 4200);
       } else if (localOrigin) {
         if (status) status.textContent = '本地终端版已打开，但还没有模型服务：请确认终端窗口仍在运行并显示「llama-server 已就绪」。';
         showToast('还没连上终端模型：请检查终端窗口是否仍在运行', 4800);
@@ -11147,3 +11288,542 @@ function openSilongFeature(id) {
   const reload = $('featureFrameReload'); if (reload) reload.addEventListener('click', () => { const f = $('featureFrame'); if (f && f.src && f.src !== 'about:blank') f.src = f.src; });
   const sub = $('featureHubSub'); if (sub) sub.textContent = '软件里的功能都在这里，点一下直接在酒馆内打开；APP 与网页版同步。';
 })();
+
+/* 10.8.5：自定义压缩比例输入联动显示 */
+(function bindCompressRatioInput() {
+  const input = document.getElementById('setCompressRatio');
+  if (!input) return;
+  input.addEventListener('input', () => {
+    const out = document.getElementById('compressRatioVal');
+    const n = Math.round(Math.min(98, Math.max(50, Number(input.value) || 90)));
+    if (out) out.textContent = n + '%';
+  });
+})();
+
+/* ============================================================
+ * 10.8.5：小说创作模式 / 编程模式 / 创作工坊（生图·生视频·润色）
+ * ============================================================ */
+const SL_WORK_MODE_KEY = 'sl_work_mode_v1';
+const SL_MEDIA_CFG_KEY = 'sl_media_cfg_v1';
+var slWorkMode = 'chat';
+try { const m = localStorage.getItem('sl_work_mode_v1'); if (m === 'novel' || m === 'code') slWorkMode = m; } catch (e) {}
+if (!(state._novelSelected instanceof Set)) state._novelSelected = new Set();
+
+function currentWorkMode() { return (slWorkMode === 'novel' || slWorkMode === 'code') ? slWorkMode : 'chat'; }
+function fmtNovelTime(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function setWorkMode(mode) {
+  const next = (mode === 'novel' || mode === 'code') ? mode : 'chat';
+  slWorkMode = next;
+  state._novelSelected = new Set();
+  state._studioCollapsed = false;
+  try { localStorage.setItem(SL_WORK_MODE_KEY, next); } catch (e) {}
+  updateTarkhChips();
+  try { updateComposerState(); } catch (e) {}
+  if (next === 'novel') showToast('已进入小说创作模式：同一气泡续写，点击时间戳可局部调整', 3200);
+  else if (next === 'code') showToast('已进入编程模式：代码区 + 正文区，已展开创作工坊', 3200);
+  else showToast('已回到普通聊天模式', 1800);
+  try { renderMessages(); } catch (e) {}
+}
+
+function renderNovelSegmentsHtml(msg) {
+  const sel = state._novelSelected instanceof Set ? state._novelSelected : new Set();
+  const segs = Array.isArray(msg.segments) ? msg.segments : [];
+  if (!segs.length) return `<div class="novel-empty">${state.generating ? '正在构思小说正文…' : '还没有正文，发送你的小说想法即可开始。'}</div>`;
+  return segs.map((sg, i) => {
+    const on = sel.has(sg.id);
+    return `<div class="novel-seg${on ? ' is-selected' : ''}" data-novel-seg-id="${escapeAttr(sg.id)}">
+      <button class="novel-seg-head" type="button" data-novel-pick="${escapeAttr(sg.id)}" title="点击选择/取消，可多选后局部调整">
+        <span class="novel-check">✓</span>
+        <time>${fmtNovelTime(sg.ts)}</time>
+        <span>片段 ${i + 1}${on ? ' · 已选中（局部调整）' : ''}</span>
+      </button>
+      <div class="novel-seg-body">${sg.content ? renderMarkdown(sg.content) : '<span class="muted">正在续写…</span>'}</div>
+    </div>`;
+  }).join('');
+}
+function novelPlainText(msg) {
+  const segs = Array.isArray(msg.segments) ? msg.segments : [];
+  return segs.map((sg, i) => `【${fmtNovelTime(sg.ts)} · 片段${i + 1}】\n${sg.content || ''}`).join('\n\n');
+}
+function rebuildNovelContent(msg) {
+  msg.content = novelPlainText(msg);
+  return msg.content;
+}
+function renderNovelBubble(msg, index, char, opts) {
+  const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
+  const isStreaming = state.generating && index === state.messages.length - 1;
+  const stat = msg.stats ? `<span class="msg-stat">${escapeHtml(msg.stats)}</span>` : '';
+  return `<div class="msg msg--assistant msg--novel${isStreaming ? ' streaming' : ''}${forgottenClass}" data-index="${index}">
+    <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
+    <div class="msg-bubble">
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}<span class="novel-badge">✎ 小说创作 · 单气泡</span></div>
+      <div class="novel-segments" data-novel-msg="${index}">${renderNovelSegmentsHtml(msg)}</div>
+      ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
+      <div class="msg-footer">${messageActionButtons(msg, index)}</div>
+    </div>
+  </div>`;
+}
+
+function splitCodeFences(content) {
+  const blocks = [], proseParts = [];
+  const raw = String(content || '');
+  const re = /```([^\n`]*)\r?\n?([\s\S]*?)```/g;
+  let last = 0, m;
+  while ((m = re.exec(raw))) {
+    proseParts.push(raw.slice(last, m.index));
+    const info = (() => { try { return parseCodeFenceInfo(m[1] || ''); } catch (e) { return { language: (m[1] || 'code').trim() || 'code', path: '' }; } })();
+    blocks.push({ lang: info.language || 'code', path: info.path || '', code: m[2] || '' });
+    last = m.index + m[0].length;
+  }
+  let tail = raw.slice(last);
+  // 流式生成中还没闭合的代码块也实时放进代码区
+  const open = tail.match(/```([^\n`]*)\r?\n([\s\S]*)$/);
+  if (open) {
+    proseParts.push(tail.slice(0, open.index));
+    blocks.push({ lang: (open[1] || 'code').trim() || 'code', path: '', code: open[2] || '' });
+  } else {
+    proseParts.push(tail);
+  }
+  return { blocks, prose: proseParts.join('\n').replace(/\n{3,}/g, '\n\n').trim() };
+}
+function codeBlockHtml(block, i) {
+  const encoded = encodeURIComponent(block.code || '');
+  const label = block.path ? `${block.lang || 'code'} · ${block.path}` : (block.lang || 'code');
+  return `<div class="code-block"><div class="code-head"><span>${escapeHtml(label)}</span><span class="code-head-actions">` +
+    `<button class="copy-btn preview-code" type="button" data-preview-lang="${escapeAttr(block.lang || 'code')}" data-code="${encoded}">预览</button>` +
+    `<button class="copy-code" type="button" data-code="${encoded}">复制</button>` +
+    `<button class="download-code" type="button" data-download-code="${encoded}" data-code-lang="${escapeAttr(block.lang || 'txt')}">下载TXT</button>` +
+    `</span></div><pre><code>${escapeHtml(block.code || '')}</code></pre></div>`;
+}
+function renderCodeBubble(msg, index, char, opts) {
+  const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
+  const isStreaming = state.generating && index === state.messages.length - 1;
+  const stat = msg.stats ? `<span class="msg-stat">${escapeHtml(msg.stats)}</span>` : '';
+  const parts = splitCodeFences(msg.content || '');
+  const codeHtml = parts.blocks.length
+    ? parts.blocks.map((b, i) => codeBlockHtml(b, i)).join('')
+    : `<div class="code-empty muted">${isStreaming ? '正在编写代码…' : '这条回复没有围栏代码块。'}</div>`;
+  const proseHtml = parts.prose ? renderMarkdown(parts.prose) : '';
+  return `<div class="msg msg--assistant msg--code${isStreaming ? ' streaming' : ''}${forgottenClass}" data-index="${index}">
+    <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
+    <div class="msg-bubble">
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}<span class="code-badge">⌘ 编程模式</span></div>
+      <div class="code-workbench">
+        <div class="code-area">${codeHtml}</div>
+        ${proseHtml ? `<div class="code-prose msg-content">${proseHtml}</div>` : '<div class="code-prose msg-content"></div>'}
+      </div>
+      ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
+      <div class="msg-footer">${messageActionButtons(msg, index)}</div>
+    </div>
+  </div>`;
+}
+function renderMediaBubble(msg, index, char, opts) {
+  const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
+  const url = String(msg.mediaUrl || '');
+  const isVideo = msg.mediaType === 'video';
+  const media = isVideo
+    ? `<video controls playsinline preload="metadata" src="${escapeAttr(url)}"></video>`
+    : `<img src="${escapeAttr(url)}" alt="${escapeAttr(msg.mediaPrompt || 'AI 生成图片')}" loading="lazy">`;
+  return `<div class="msg msg--assistant msg--media${forgottenClass}" data-index="${index}">
+    <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
+    <div class="msg-bubble">
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${isVideo ? '▶ 生视频' : '▣ 生图'}</span></div>
+      <div class="media-msg">${media}
+        ${msg.mediaPrompt ? `<div class="media-caption">${escapeHtml(msg.mediaPrompt)}${msg.mediaModel ? ` · ${escapeHtml(msg.mediaModel)}` : ''}</div>` : ''}
+        <button class="media-download" type="button" data-download-media-index="${index}">下载保存${isVideo ? '视频' : '图片'}</button>
+      </div>
+      <div class="msg-footer">${messageActionButtons(msg, index)}</div>
+    </div>
+  </div>`;
+}
+
+async function sendNovelMessage(text, pending, pendingFile) {
+  const userMsg = { role: 'user', content: text, ts: Date.now() };
+  if (pending) { userMsg.image = pending.dataUrl; userMsg.imageName = pending.name; }
+  if (pendingFile) {
+    userMsg.fileName = pendingFile.name; userMsg.fileType = pendingFile.type || '';
+    userMsg.fileSize = pendingFile.size || 0; userMsg.fileText = pendingFile.isText ? pendingFile.text : '';
+  }
+  state.messages.push(userMsg);
+  let novelMsg = null;
+  for (let i = state.messages.length - 2; i >= 0; i--) {
+    if (state.messages[i] && state.messages[i].kind === 'novel') { novelMsg = state.messages[i]; break; }
+  }
+  if (!novelMsg) {
+    novelMsg = { role: 'assistant', kind: 'novel', content: '', ts: Date.now(), stats: '', segments: [] };
+    state.messages.push(novelMsg);
+  }
+  const novelIndex = state.messages.indexOf(novelMsg);
+  novelMsg.error = '';
+  state._novelError = '';
+  const activeSess = state.sessions.find(s => s.id === state.activeSessionId);
+  if (activeSess && (!String(activeSess.title || '').trim() || activeSess.title === '新对话')) activeSess.title = (text || '小说创作').slice(0, 24);
+  els.input.value = '';
+  clearPendingImage();
+  autoGrowInput();
+  saveMessages();
+  renderMessages();
+  updateComposerState();
+  beginGeneratingState();
+  const instructionRaw = text || '';
+  let instruction = instructionRaw;
+  if (pendingFile && pendingFile.isText) instruction += `\n\n[用户上传文件：${pendingFile.name}]\n${pendingFile.text}`;
+  const segments = Array.isArray(novelMsg.segments) ? novelMsg.segments : (novelMsg.segments = []);
+  const selected = [...state._novelSelected].filter(id => segments.some(sg => sg.id === id));
+  const appendCue = /(续写|继续写|接着写|往下写|写下去|下一段|下一章|新增|后续|继续发展|接着往下)/.test(instructionRaw);
+  const editCue = /(修改|调整|改写|重写|润色|替换|改成|换成|改一下|改名字|改人名|改地名|改名|删除|删掉|精简|扩写|缩写|修正|优化|把.{0,24}改|将.{0,24}改)/.test(instructionRaw);
+  const wantEdit = !appendCue && (selected.length > 0 || (editCue && segments.length > 0));
+  try {
+    if (wantEdit) {
+      let targets = selected.map(id => segments.find(sg => sg.id === id)).filter(Boolean);
+      if (!targets.length) {
+        const allMatch = /(全部|所有|每一段|整段|全选)/.test(instructionRaw);
+        const numMatch = instructionRaw.match(/第\s*([0-9一二三四五六七八九十]+)\s*(?:段|片段|节|部分)/);
+        const timeMatch = instructionRaw.match(/(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?/);
+        if (allMatch) targets = segments.slice();
+        else if (timeMatch) {
+          const hh = Number(timeMatch[1]), mm = Number(timeMatch[2]), ss = timeMatch[3] ? Number(timeMatch[3]) : null;
+          const hit = segments.find(sg => { const d = new Date(sg.ts); return d.getHours() === hh && d.getMinutes() === mm && (ss === null || d.getSeconds() === ss); });
+          targets = [hit || segments[segments.length - 1]];
+        } else if (numMatch) {
+          const map = { 一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10 };
+          let n = Number(numMatch[1]); if (!Number.isFinite(n)) n = map[numMatch[1]] || segments.length;
+          targets = [segments[Math.max(0, Math.min(segments.length - 1, n - 1))]];
+        } else {
+          targets = [segments[segments.length - 1]];
+        }
+      }
+      targets = targets.filter(Boolean);
+      showToast(`正在局部调整 ${targets.length} 个时间戳片段，其余内容保持不变…`, 2600);
+      for (const seg of targets) {
+        const oldText = seg.content;
+        seg.content = '';
+        renderMessages();
+        const context = segments.map((sg, i) => `【片段${i + 1} · ${fmtNovelTime(sg.ts)}】\n${sg === seg ? '（此处为待重写片段）' : (sg.content || '')}`).join('\n\n');
+        const messages = [
+          { role: 'system', content: '你是严谨的小说修订编辑。只对用户指定的那个时间戳片段做局部改写，绝对不要重写其他片段，也不要续写新剧情。直接输出改写后的这一个片段正文，不要解释、不要标题、不要加时间戳。保持人物、地点、称呼与前后文一致。' },
+          { role: 'assistant', content: `【小说全文与片段索引】\n${context}` },
+          { role: 'user', content: `【修改要求】${instruction}\n\n【待改写的原片段 · ${fmtNovelTime(seg.ts)}】\n${oldText}\n\n只输出这一个片段改写后的正文。` },
+        ];
+        let acc = '';
+        const res = await runCompletion({
+          messages,
+          maxTokens: nextTurnMaxTokens(messages),
+          temperature: clampNumber(Number(state.settings.temperature) + 0.12, 0, 1.5, 0.8),
+          signal: state.abortController ? state.abortController.signal : undefined,
+          onDelta: (d) => { if (!d) return; acc += d; seg.content = acc; rebuildNovelContent(novelMsg); scheduleStreamUpdate(novelIndex); },
+        });
+        const out = String((res && res.content) || acc || seg.content || '').trim();
+        if (!out) { seg.content = oldText; throw new Error('模型没有返回改写内容，已保留原片段'); }
+        seg.content = out;
+        rebuildNovelContent(novelMsg);
+        saveMessages();
+        renderMessages();
+      }
+      state._novelSelected = new Set();
+      updateTarkhChips();
+      showToast(`已完成 ${targets.length} 个时间戳片段的局部调整，其余正文没有重写`, 2800);
+      return;
+    }
+    // 新增续写片段：同一个小说气泡内追加带时间戳的新片段
+    const seg = { id: uid('seg'), ts: Date.now(), content: '' };
+    segments.push(seg);
+    rebuildNovelContent(novelMsg);
+    renderMessages();
+    const priorText = segments.slice(0, -1).map((sg, i) => `【片段${i + 1} · ${fmtNovelTime(sg.ts)}】\n${sg.content || ''}`).join('\n\n');
+    const messages = [
+      { role: 'system', content: '你是顶级中文小说创作AI。遵守【小说创作模式】规则：所有续写都发生在同一篇小说中，人物、世界观、文风、称呼前后一致；本次只输出新增的续写正文，不要重复已有段落，不要解释、不要标题、不要输出时间戳。用户要求调整细节时，自然融入后续正文；用户只要求续写时，把情节具体、有画面感地往下写，篇幅充足。' },
+    ];
+    if (priorText) messages.push({ role: 'assistant', content: `【当前小说气泡已有正文】\n${priorText}` });
+    messages.push({ role: 'user', content: `【本次写作/续写要求】${instruction}\n\n请直接输出本次新增的续写正文。` });
+    let acc = '';
+    const res = await runCompletion({
+      messages,
+      maxTokens: nextTurnMaxTokens(messages),
+      temperature: Number(state.settings.temperature),
+      signal: state.abortController ? state.abortController.signal : undefined,
+      onDelta: (d) => { if (!d) return; acc += d; seg.content = acc; rebuildNovelContent(novelMsg); scheduleStreamUpdate(novelIndex); },
+    });
+    const out = String((res && res.content) || acc || seg.content || '').trim();
+    if (!out) { seg.content = '（模型未返回内容，请重试或检查模型连接）'; throw new Error('模型未返回内容'); }
+    seg.content = out;
+    rebuildNovelContent(novelMsg);
+    saveMessages();
+    showToast(`已在同一小说气泡追加新片段（${fmtNovelTime(seg.ts)}）`, 2200);
+  } catch (e) {
+    novelMsg.error = String(e && e.message ? e.message : e);
+    try { rebuildNovelContent(novelMsg); saveMessages(); } catch (err) {}
+    showToast(`小说生成失败：${novelMsg.error}`, 4200);
+  } finally {
+    finishGeneratingState();
+    renderMessages();
+  }
+}
+
+function novelExportClick(index) {
+  const msg = state.messages[index];
+  if (!msg || msg.kind !== 'novel') return;
+  const text = novelPlainText(msg) || msg.content || '';
+  downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `巳泷小说-${Date.now()}.txt`);
+  showToast('小说已导出为 TXT', 2200);
+}
+
+/* ---------- 创作工坊：生图 / 生视频 / 润色 / HTML ---------- */
+function loadMediaCfg() {
+  const def = { kind: 'image', imageModel: '', videoModel: '', endpoint: '' };
+  try { return Object.assign(def, JSON.parse(localStorage.getItem(SL_MEDIA_CFG_KEY) || '{}') || {}); } catch (e) { return def; }
+}
+let slMediaCfg = loadMediaCfg();
+function saveMediaCfg() { try { localStorage.setItem(SL_MEDIA_CFG_KEY, JSON.stringify(slMediaCfg)); } catch (e) {} }
+function setStudioStatus(text, isError) {
+  const el = document.getElementById('studioStatus');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('is-error', !!isError);
+}
+function syncStudioInputs() {
+  const kindEl = document.getElementById('studioKind');
+  if (kindEl) kindEl.querySelectorAll('[data-studio-kind]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-studio-kind') === slMediaCfg.kind));
+  const modelEl = document.getElementById('studioModel');
+  const epEl = document.getElementById('studioEndpoint');
+  if (modelEl) modelEl.value = slMediaCfg.kind === 'video' ? (slMediaCfg.videoModel || '') : (slMediaCfg.imageModel || '');
+  if (epEl) epEl.value = slMediaCfg.endpoint || '';
+}
+function mediaEndpointUrl(kind, configured) {
+  let base = String(configured || (state.settings && state.settings.apiBase) || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  if (/\/(images|videos)(\/generations)?$/i.test(base)) return base;
+  if (/\/chat\/completions$/i.test(base)) base = base.replace(/\/chat\/completions$/i, '');
+  if (!/\/v\d+$/i.test(base) && !/\/api$/i.test(base)) {
+    // 自定义本地网关可能本身带路径；保留用户输入，只在末尾接标准接口段
+  }
+  return base + (kind === 'video' ? '/videos/generations' : '/images/generations');
+}
+function pickMediaUrl(obj) {
+  if (!obj) return '';
+  if (typeof obj === 'string') return obj;
+  const candidates = [
+    obj.url, obj.video_url, obj.image_url,
+    obj.data && obj.data[0] && (obj.data[0].url || obj.data[0].video_url || obj.data[0].image_url),
+    Array.isArray(obj.output) && obj.output[0] && (obj.output[0].url || obj.output[0]),
+    obj.result && obj.result.url, obj.result && obj.result.video_url, obj.result && obj.result.image_url,
+  ];
+  for (const c of candidates) { if (typeof c === 'string' && c.trim()) return c.trim(); }
+  const b64 = obj.b64_json || (obj.data && obj.data[0] && obj.data[0].b64_json);
+  if (b64) return `data:image/png;base64,${b64}`;
+  return '';
+}
+async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+async function callMediaApi(kind, prompt, model, configuredEndpoint) {
+  const endpoint = mediaEndpointUrl(kind, configuredEndpoint);
+  if (!endpoint) throw new Error('请先在「设置 → 连接」填写 API 地址，或在工坊里填写生图/生视频 API 地址');
+  const headers = { 'Content-Type': 'application/json' };
+  const key = String((state.settings && state.settings.apiKey) || '').trim();
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const body = kind === 'video' ? { model, prompt } : { model, prompt, n: 1, size: '1024x1024' };
+  const tryFetch = async (url, payload) => {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload) });
+    const text = await res.text();
+    let data = null; try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { raw: text }; }
+    if (!res.ok) throw new Error((data && (data.error && (data.error.message || data.error) || data.message || data.raw)) || `HTTP ${res.status}`);
+    return data;
+  };
+  let data = await tryFetch(endpoint, body);
+  let url = pickMediaUrl(data);
+  // 视频异步任务：若返回 id/status，轮询结果地址
+  if (!url && kind === 'video' && data && (data.id || data.task_id || data.job_id)) {
+    const id = data.id || data.task_id || data.job_id;
+    const base = endpoint.replace(/\/videos\/generations$/i, '/videos');
+    const polls = [`${base}/${encodeURIComponent(id)}`, `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(id)}`];
+    for (let i = 0; i < 60 && !url; i++) {
+      await sleep(3000);
+      setStudioStatus(`视频生成中… 已等待 ${(i + 1) * 3}s（任务 ${id}）`);
+      for (const pollUrl of polls) {
+        try {
+          const r = await fetch(pollUrl, { headers });
+          if (!r.ok) continue;
+          const d = await r.json();
+          url = pickMediaUrl(d);
+          if (url) break;
+          if (d && /fail|error|cancel/i.test(String(d.status || ''))) throw new Error(String(d.error && (d.error.message || d.error) || '视频生成失败'));
+        } catch (e) { if (/视频生成失败/.test(String(e && e.message))) throw e; }
+      }
+    }
+  }
+  if (!url) throw new Error('接口已返回，但响应里没有找到图片/视频地址（支持 data[0].url、url、video_url、b64_json）');
+  if (!/^(data:|https?:|blob:)/i.test(url)) {
+    try { url = new URL(url, endpoint).href; } catch (e) {}
+  }
+  return url;
+}
+async function studioPolishPrompt() {
+  const ta = document.getElementById('studioPrompt');
+  const btn = document.getElementById('studioPolishBtn');
+  if (!ta || !btn) return;
+  const raw = ta.value.trim();
+  if (!raw) { showToast('先写一点画面或视频想法，再点润色', 2200); return; }
+  if (!hasConnection()) { showToast('请先连接本地模型或填写 API，才能润色文字', 2600); return; }
+  const old = btn.textContent; btn.disabled = true; btn.textContent = '润色中…';
+  setStudioStatus('正在润色文字…');
+  try {
+    const style = slMediaCfg.kind === 'video' ? '视频生成提示词（含镜头运动、景别、光线、时长感、画质）' : '生图提示词（含主体、构图、光线、风格、画质细节）';
+    const messages = [
+      { role: 'system', content: `你是专业的${style}润色师。把用户的想法改写成一段完整、具体、可直接用于模型的中文提示词，只输出润色后的提示词正文，不要解释。` },
+      { role: 'user', content: raw },
+    ];
+    const res = await runCompletion({ messages, maxTokens: 768, temperature: 0.45 });
+    const out = String((res && res.content) || '').trim();
+    if (!out) throw new Error('模型没有返回润色结果');
+    ta.value = out;
+    setStudioStatus('文字已润色，可直接生成。');
+    showToast('文字已润色');
+  } catch (e) {
+    setStudioStatus(`润色失败：${e && e.message ? e.message : e}`, true);
+    showToast(`润色失败：${e && e.message ? e.message : e}`, 3200);
+  } finally { btn.disabled = false; btn.textContent = old; }
+}
+async function studioGenerateAndSend() {
+  const ta = document.getElementById('studioPrompt');
+  const btn = document.getElementById('studioGenerateBtn');
+  if (!ta || !btn) return;
+  const prompt = ta.value.trim();
+  const kind = slMediaCfg.kind === 'video' ? 'video' : 'image';
+  const modelInput = document.getElementById('studioModel');
+  const epInput = document.getElementById('studioEndpoint');
+  const model = String((modelInput && modelInput.value.trim()) || (kind === 'video' ? 'sora-2' : 'gpt-image-1')).trim();
+  const endpointInput = String((epInput && epInput.value.trim()) || '').trim();
+  if (!prompt) { showToast('请输入要生成的画面描述', 2200); ta.focus(); return; }
+  if (!mediaEndpointUrl(kind, endpointInput)) {
+    setStudioStatus('未配置生图/生视频 API：请在工坊里的「自定义 API 地址」填写，或在设置里配置当前 API 地址。', true);
+    showToast('请先填写生图/生视频 API 地址', 3200);
+    return;
+  }
+  const old = btn.textContent; btn.disabled = true; btn.textContent = kind === 'video' ? '生成视频中…' : '生成图片中…';
+  setStudioStatus(`正在调用 ${model} 生成${kind === 'video' ? '视频' : '图片'}…`);
+  try {
+    const url = await callMediaApi(kind, prompt, model, endpointInput);
+    const msg = {
+      role: 'assistant', kind: 'media', mediaType: kind, mediaUrl: url,
+      mediaPrompt: prompt, mediaModel: model,
+      content: `[AI 生成${kind === 'video' ? '视频' : '图片'}] ${prompt}`,
+      ts: Date.now(),
+    };
+    state.messages.push(msg);
+    saveMessages();
+    renderMessages();
+    scrollToBottom(false);
+    setStudioStatus(`${kind === 'video' ? '视频' : '图片'}已生成并发送到聊天，可在聊天气泡中直接播放/保存。`);
+    showToast(`${kind === 'video' ? '视频' : '图片'}已生成并发送到聊天`);
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e);
+    setStudioStatus(`生成失败：${msg}`, true);
+    showToast(`生成失败：${msg}`, 4200);
+  } finally { btn.disabled = false; btn.textContent = old; }
+}
+async function downloadMediaByIndex(index) {
+  const msg = state.messages[index];
+  if (!msg || !msg.mediaUrl) return;
+  const isVideo = msg.mediaType === 'video';
+  const name = `silong-${isVideo ? 'video' : 'image'}-${Date.now()}.${isVideo ? 'mp4' : 'png'}`;
+  try {
+    if (/^data:/i.test(msg.mediaUrl)) {
+      const blob = await (await fetch(msg.mediaUrl)).blob();
+      downloadBlob(blob, name);
+    } else {
+      const res = await fetch(msg.mediaUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      downloadBlob(await res.blob(), name);
+    }
+    showToast('已保存到下载', 2200);
+  } catch (e) {
+    try {
+      const a = document.createElement('a');
+      a.href = msg.mediaUrl; a.download = name; a.target = '_blank'; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      showToast('已打开原文件地址，可长按或点击下载', 2600);
+    } catch (e2) { showToast('下载失败：' + String(e && e.message ? e.message : e), 3400); }
+  }
+}
+
+(function bindCreativeModes() {
+  const novelBtn = document.getElementById('novelBtn');
+  const codeBtn = document.getElementById('codeBtn');
+  if (novelBtn) novelBtn.addEventListener('click', () => setWorkMode(currentWorkMode() === 'novel' ? 'chat' : 'novel'));
+  if (codeBtn) codeBtn.addEventListener('click', () => setWorkMode(currentWorkMode() === 'code' ? 'chat' : 'code'));
+  const studioClose = document.getElementById('studioCloseBtn');
+  if (studioClose) studioClose.addEventListener('click', () => { state._studioCollapsed = true; updateTarkhChips(); });
+  const studioPanel = document.getElementById('studioPanel');
+  if (studioPanel) {
+    studioPanel.addEventListener('click', (e) => {
+      const kb = e.target.closest('[data-studio-kind]');
+      if (!kb) return;
+      slMediaCfg.kind = kb.getAttribute('data-studio-kind') === 'video' ? 'video' : 'image';
+      saveMediaCfg(); syncStudioInputs();
+    });
+  }
+  const modelEl = document.getElementById('studioModel');
+  const epEl = document.getElementById('studioEndpoint');
+  if (modelEl) modelEl.addEventListener('input', () => {
+    if (slMediaCfg.kind === 'video') slMediaCfg.videoModel = modelEl.value; else slMediaCfg.imageModel = modelEl.value;
+    saveMediaCfg();
+  });
+  if (epEl) epEl.addEventListener('input', () => { slMediaCfg.endpoint = epEl.value; saveMediaCfg(); });
+  const polish = document.getElementById('studioPolishBtn');
+  if (polish) polish.addEventListener('click', studioPolishPrompt);
+  const gen = document.getElementById('studioGenerateBtn');
+  if (gen) gen.addEventListener('click', studioGenerateAndSend);
+  const htmlBtn = document.getElementById('codeHtmlBtn');
+  const htmlInput = document.getElementById('codeHtmlInput');
+  if (htmlBtn && htmlInput) {
+    htmlBtn.addEventListener('click', () => htmlInput.click());
+    htmlInput.addEventListener('change', async () => {
+      const f = htmlInput.files && htmlInput.files[0];
+      htmlInput.value = '';
+      if (!f) return;
+      try { await handleChatAttachmentFile(f); setStudioStatus(`已附加 ${f.name}：发送消息时会让 AI 基于原文件修改，代码区输出修改版。`); showToast('HTML 文件已附加，发送要求即可让 AI 修改', 2600); }
+      catch (e) { setStudioStatus('附件读取失败：' + String(e && e.message ? e.message : e), true); }
+    });
+  }
+  const pluginsBtn = document.getElementById('studioPluginsBtn');
+  if (pluginsBtn) pluginsBtn.addEventListener('click', () => { try { openSettings('plugins'); } catch (e) {} });
+  syncStudioInputs();
+  updateTarkhChips();
+
+  document.addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-novel-pick]');
+    if (pick) {
+      e.preventDefault();
+      const id = pick.getAttribute('data-novel-pick');
+      if (!(state._novelSelected instanceof Set)) state._novelSelected = new Set();
+      if (state._novelSelected.has(id)) state._novelSelected.delete(id); else state._novelSelected.add(id);
+      const wrap = pick.closest('[data-novel-msg]');
+      if (wrap) {
+        const idx = Number(wrap.getAttribute('data-novel-msg'));
+        if (idx >= 0 && state.messages[idx]) {
+          const oldScroll = els.chatScroll ? els.chatScroll.scrollTop : 0;
+          wrap.innerHTML = renderNovelSegmentsHtml(state.messages[idx]);
+          if (els.chatScroll) els.chatScroll.scrollTop = oldScroll;
+        }
+      }
+      return;
+    }
+    const exp = e.target.closest('[data-export-novel]');
+    if (exp) { novelExportClick(Number(exp.getAttribute('data-export-novel'))); return; }
+    const dlCode = e.target.closest('.download-code');
+    if (dlCode) {
+      const raw = decodeURIComponent(dlCode.getAttribute('data-download-code') || '');
+      const lang = String(dlCode.getAttribute('data-code-lang') || 'txt').replace(/[^a-z0-9]+/gi, '').slice(0, 12) || 'txt';
+      downloadBlob(new Blob([raw], { type: 'text/plain;charset=utf-8' }), `silong-code-${Date.now()}.${lang}.txt`);
+      showToast('代码已下载为 TXT 文件', 2200);
+      return;
+    }
+    const dlMedia = e.target.closest('[data-download-media-index]');
+    if (dlMedia) { downloadMediaByIndex(Number(dlMedia.getAttribute('data-download-media-index'))); return; }
+  });
+})();
+
+try { window.__SL_1085__ = { currentWorkMode, setWorkMode, dynamicOutputBudget, nextTurnMaxTokens, chooseMediaEndpoint: mediaEndpointUrl }; } catch (e) {}

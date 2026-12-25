@@ -19,13 +19,13 @@
 </style>
 </head>
 <body>
-<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>本地大模型调优</h1><span class="tag">AI 资源管家 · 高级设置</span></div>
+<div class="top"><a class="back" href="../../index.html">‹ 资源库</a><h1>本地大模型调优</h1><span class="tag">巳泷酒馆 · 高级设置</span></div>
 <div class="wrap">
   <div class="hero">
     <h2>量化 · 上下文 · 线程 · GPU/NPU · KV 缓存 · 分片 · 内存与速度</h2>
-    <p>补齐 AI 资源管家的推理调优面板：所有参数直接写入酒馆现有设置并实时生效；模型下载、本地持久化、切换、聊天、备份沿用现有 AI 资源管家/酒馆，不重复造一套。参数全部纳入整包备份。</p>
+    <p>补齐 巳泷酒馆的推理调优面板：所有参数直接写入酒馆现有设置并实时生效；模型下载、本地持久化、切换、聊天、备份沿用现有 巳泷酒馆/酒馆，不重复造一套。参数全部纳入整包备份。</p>
     <div class="row" style="margin-top:8px">
-      <a class="btn pri" href="../../llamachat/">打开 AI 资源管家（酒馆）</a>
+      <a class="btn pri" href="../../llamachat/">打开巳泷酒馆</a>
       <button class="btn" id="btnReload">重新读取当前设置</button>
       <button class="btn" id="btnSave">保存并应用到酒馆</button>
     </div>
@@ -81,7 +81,7 @@
         <div class="kv"><span>持久化缓存目录</span><b>OPFS · 不随更新清理</b></div>
       </div>
       <div class="card" id="modelCard">
-        <h3>模型清单 <span class="pill">沿用 AI 资源管家</span></h3>
+        <h3>模型清单 <span class="pill">沿用巳泷酒馆</span></h3>
         <div class="list" id="modelList"><div class="empty">暂无本地模型记录</div></div>
         <p class="small muted" style="margin:8px 0 0">35B 级大模型在手机上仅高性能设备可尝试（建议 Q4 量化 + 8GB 以上可用内存），普通手机推荐 1B–7B。模型文件下载后本地持久保存，退出/刷新不丢失。</p>
       </div>
@@ -150,7 +150,7 @@ function renderModels(){
   // 兼容对象形式
   const norm=x=>{ if(Array.isArray(x)) return x; if(x&&typeof x==='object') return Object.values(x); return []; };
   list=norm(list); up=norm(up); const all=[...list.map(x=>({name:x.name||x.fileName||x.file||'模型',size:x.size||x.fileSize||0,type:'已下载',url:x.url||''})),...up.map(x=>({name:x.name||'已上传模型',size:x.size||0,type:'本地上传'}))];
-  $('#modelCount').textContent=all.length+' 个'; const box=$('#modelList'); if(!all.length){ box.innerHTML='<div class="empty">暂无本地模型记录，去 AI 资源管家里下载或导入 GGUF 模型</div>'; return; }
+  $('#modelCount').textContent=all.length+' 个'; const box=$('#modelList'); if(!all.length){ box.innerHTML='<div class="empty">暂无本地模型记录，去巳泷酒馆里下载或导入 GGUF 模型</div>'; return; }
   box.innerHTML=all.slice(0,12).map(m=>'<div class="item"><div class="main"><div class="title">'+SLX.esc(m.name)+'</div><div class="sub">'+SLX.esc(m.type)+(m.size?' · '+SLX.fmtSize(m.size):'')+'</div></div></div>').join('');
   const big=all.find(m=>m.size>15*1024*1024*1024); if(big) $('#tierHint').innerHTML+='<br>提示：检测到 '+SLX.esc(big.name)+'（'+SLX.fmtSize(big.size)+'），属于大模型，请确认设备内存与存储空间充足。';
 }
