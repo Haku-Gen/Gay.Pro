@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const SLX = window.SLX = window.SLX || {};
-  SLX.APP_VERSION = '10.8.3';
+  SLX.APP_VERSION = '10.8.4';
   SLX.esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   SLX.$ = (s, r) => (r || document).querySelector(s);
   SLX.$$ = (s, r) => Array.from((r || document).querySelectorAll(s));

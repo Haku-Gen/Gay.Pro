@@ -8,8 +8,8 @@
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=10.8.3">
-<link rel="stylesheet" href="./tarkh.css?v=10.8.3">
+<link rel="stylesheet" href="./styles.css?v=10.8.4">
+<link rel="stylesheet" href="./tarkh.css?v=10.8.4">
 </head>
 <body>
 <div class="app" id="app">
@@ -210,7 +210,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.8.3</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.8.4</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -592,8 +592,10 @@
           </div>
         </div>
         <div class="sub-panel">
-          <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启）</span></label>
-          <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话，不让回复变慢；超出窗口时自动精简并正常回复，不再弹「上下文占满」拦截，也不会把你的历史消息永久删掉。</span>
+          <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启 · 占满 90% 才触发）</span></label>
+          <span class="field-hint">未到上下文 90% 时原文完整发送，不压缩、不裁剪，上一句话永远不会被提前压掉；达到 90% 后才把较早的对话折叠成摘要，最近多轮完整保留，原始消息仍完整保存在本地历史中，不会删除。</span>
+          <label class="check-line" for="setFullyForget" style="margin-top:10px"><input id="setFullyForget" type="checkbox"> <span>主动遗忘（默认关闭 · 必须手动勾选）</span></label>
+          <span class="field-hint">默认永远不遗忘、不删除任何历史消息；只有你手动勾选此项后，上下文达到 90% 时才会把最早的历史消息永久移出（从本地会话中删除），并完整保留最近对话。</span>
         </div>
         <div class="section-title"><span>采样与惩罚参数</span><span class="muted">生成质量 / 重复控制</span></div>
         <div class="param-grid">
@@ -1284,7 +1286,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=10.8.3"></script>
-<script type="module" src="./app.js?v=10.8.3"></script>
+<script src="./resource_data.js?v=10.8.4"></script>
+<script type="module" src="./app.js?v=10.8.4"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <update>
-    <version>10.8.3</version>
-    <log>10.8.3 修复：① 酒馆名称与 Logo 恢复为「巳泷酒馆」中文原版（标题/顶栏/欢迎语/模型标签/抽屉统一）；② 生成参数完整补回并移到「生成参数」顶部，软件与网页双向同步——上下文、线程、单次最大输出、GPU、批处理、Flash Attention、KV 缓存、cache K/V、思考开关全部可调；③ 最大输出默认 0（无上限，按剩余上下文自动判断），不再强制 512/2048/64 截断，默认上下文 1024/线程 4/GPU 自动/批处理 256/KV f16；④ 修复保存设置后被旧 schema 重置参数；⑤ 保留返回上次界面开关、后台恢复、HF 搜索下载、角色卡、群聊、世界书、插件与覆盖安装保留数据。</log>
-    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.8.3/SilongResource-10.8.3.apk</url>
+    <version>10.8.4</version>
+    <log>10.8.4 修复：① 上下文压缩改为占满 90% 才触发（原先前端约 50%、原生约 72% 就压，刚说上一句就被压掉）；② 90% 以下原文完整发送，不压缩不裁剪、不改写消息；③ 默认永不遗忘、不删除历史，达到 90% 只把较早对话折叠成摘要，最近多轮原文完整保留、原文仍保存在本地；④ 主动遗忘改为设置里的复选框，默认关闭、必须手动勾选，开启后也只在 90% 时一次性移出最早消息至约 72%；旧版自动开启的遗忘状态自动重置关闭；⑤ 原生 TavernServer 历史预算同步提高到 90%、可携带历史提升到 200 条，群聊与网页版同步；保留品牌 Logo、参数双端同步、max_tokens=0 无上限、HF 下载与全部已有功能。</log>
+    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.8.4/SilongResource-10.8.4.apk</url>
 </update>

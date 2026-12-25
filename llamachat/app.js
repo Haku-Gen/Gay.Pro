@@ -85,7 +85,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 4,
+  schemaVersion: 5,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -1829,7 +1829,12 @@ function loadSettings() {
     if (!s.threads || Number(s.threads) === 8 || Number(s.threads) === 4) s.threads = 4;
     s.schemaVersion = 4;
   }
-  s.schemaVersion = 4;
+  if (savedVersion < 5) {
+    // 10.8.4：默认永不遗忘；旧版本可能被溢出弹窗自动打开过“彻底遗忘”，这里统一重置为关闭，必须用户在设置里手动勾选
+    s.fullyForget = false;
+    s.schemaVersion = 5;
+  }
+  s.schemaVersion = 5;
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
   s.injectLocal = !(s.injectLocal === false || String(s.injectLocal) === 'false');
@@ -3202,16 +3207,24 @@ function forgetMeterHtml(info) {
   if (!info) return '';
   const pct = Math.min(100, Math.max(0, Math.round((info.used / Math.max(1, info.ctx)) * 100)));
   const linePct = Math.min(98, Math.max(6, Math.round((info.limit / Math.max(1, info.ctx)) * 100)));
-  const over = info.boundaryCount > 0;
-  return `<div class="forget-meter${over ? ' is-over' : ''}" role="status" aria-label="上下文遗忘曲线">` +
-    `<div class="forget-meter-head"><span>动态遗忘曲线</span><span>${info.used} / ${info.ctx} tokens · ${over ? `${info.boundaryCount} 条历史已过遗忘线` : '尚未到达遗忘线'}</span></div>` +
-    `<div class="forget-track"><i style="width:${pct}%"></i><b class="forget-threshold" style="left:${linePct}%"><em>遗忘线 ${info.limit}</em></b></div>` +
-    `<div class="forget-meter-foot"><span>已用 ${pct}%</span><span>预算 ${info.limit} tokens</span></div>` +
+  const over = info.used >= info.limit;
+  const stateText = !over
+    ? '90% 以内原文完整保留，不压缩也不遗忘'
+    : (info.fullyForget
+      ? `${info.boundaryCount} 条最早历史将在发送时永久遗忘（你已手动开启主动遗忘）`
+      : `${info.boundaryCount} 条较早历史已折叠成摘要（原文仍保留在本地）`);
+  return `<div class="forget-meter${over ? ' is-over' : ''}" role="status" aria-label="上下文压缩进度">` +
+    `<div class="forget-meter-head"><span>上下文压缩线 ${info.ctx ? Math.round(info.limit / info.ctx * 100) : 90}%</span><span>${info.used} / ${info.ctx} tokens · ${stateText}</span></div>` +
+    `<div class="forget-track"><i style="width:${pct}%"></i><b class="forget-threshold" style="left:${linePct}%"><em>${info.fullyForget ? '遗忘线' : '压缩线'} ${info.limit}（90%）</em></b></div>` +
+    `<div class="forget-meter-foot"><span>已用 ${pct}%</span><span>到 90% 才${info.fullyForget ? '主动遗忘' : '压缩摘要'}</span></div>` +
     `</div>`;
 }
 
-function forgetDividerHtml(count) {
-  return `<div class="forget-divider" role="separator"><span>遗忘线 · 以上 ${count} 条历史已进入摘要 / 移出上下文，可调整上下文长度或开启压缩</span></div>`;
+function forgetDividerHtml(count, fullyForget) {
+  const text = fullyForget
+    ? `90% 遗忘线（你已手动开启主动遗忘）· 最早的 ${count} 条将在发送时永久删除`
+    : `90% 压缩线 · 以上 ${count} 条较早对话已折叠成摘要（原文仍完整保留在本地历史，不删除）`;
+  return `<div class="forget-divider" role="separator"><span>${text}</span></div>`;
 }
 
 function renderMessages() {
@@ -3221,9 +3234,9 @@ function renderMessages() {
   const info = showForget ? analyzeContextForgetting() : null;
   let html = showForget ? forgetMeterHtml(info) : '';
   state.messages.forEach((m, i) => {
-    const forgotten = !!(info && info.boundaryIndex >= 0 && i < info.boundaryIndex);
-    if (info && info.boundaryCount > 0 && info.boundaryIndex === i) html += forgetDividerHtml(info.boundaryCount);
-    html += messageRow(m, i, { forgotten });
+    // 压缩只影响发给模型的上下文，绝不删除、也不把本地历史消息变灰；主动遗忘仅在用户手动开启且达到 90% 时才移除最早消息
+    if (info && info.boundaryCount > 0 && info.boundaryIndex === i) html += forgetDividerHtml(info.boundaryCount, info.fullyForget);
+    html += messageRow(m, i, { forgotten: false });
   });
   els.messages.innerHTML = html;
   scrollToBottom(false);
@@ -6277,35 +6290,43 @@ function buildForgetPreviewMessages() {
   return { sys, rest, rawIndex };
 }
 
+function contextCompressionThresholdTokens() {
+  // 用户要求：上下文占满 90% 才触发压缩/遗忘；之前原文完整发送
+  return Math.max(64, Math.floor(effectiveContextSize() * 0.9));
+}
+
+function previewContextUsedTokens() {
+  const { sys, rest } = buildForgetPreviewMessages();
+  return estimateMessageTokens(sys) + rest.reduce((n, m) => n + estimateMessageTokens(m), 0);
+}
+
 function analyzeContextForgetting() {
   const s = state.settings;
   const ctx = effectiveContextSize();
-  const isApi = s.connectionMode === 'api';
   const { sys, rest, rawIndex } = buildForgetPreviewMessages();
   const sysCost = estimateMessageTokens(sys);
   const totalRest = rest.reduce((n, m) => n + estimateMessageTokens(m), 0);
   const used = sysCost + totalRest;
-  const rawMax = Number(s.maxTokens);
-  const reserve = isApi
-    ? (rawMax > 0 ? Math.min(rawMax, 2048) : 512)
-    : Math.min(effectiveMaxTokens(), Math.max(128, Math.floor(ctx * 0.35)));
-  const trimBudget = Math.max(32, ctx - reserve - 12);
-  const trimCount = () => {
-    let count = 0;
-    let remaining = used;
-    while (rest.length - count > 1 && remaining > trimBudget) {
-      remaining -= estimateMessageTokens(rest[count]);
-      count++;
-    }
-    return count;
-  };
+  // 90% 压缩线：未到 90% 不压缩、不删除任何消息
+  const limit = contextCompressionThresholdTokens();
+  const over = used >= limit;
+  const forgetMode = s.fullyForget === true;
+  const compressEnabled = s.contextCompress !== false && !forgetMode;
   let boundaryCount = 0;
-  let limit = trimBudget;
-  if (s.contextCompress !== false) {
-    const compressBudget = Math.max(320, Math.floor(ctx * 0.5));
-    limit = compressBudget;
-    if (totalRest > compressBudget) {
-      const keepBudget = Math.max(160, Math.floor(compressBudget * 0.55));
+  let boundaryIndex = -1;
+  if (over) {
+    if (forgetMode) {
+      // 仅当用户手动勾选“主动遗忘”时：计算最早的多少条会被永久移出，直到降到约 72%
+      const target = Math.max(64, Math.floor(ctx * 0.72));
+      let remaining = used;
+      let count = 0;
+      while (count < rest.length - 1 && remaining > target) {
+        remaining -= estimateMessageTokens(rest[count]);
+        count++;
+      }
+      boundaryCount = count;
+    } else if (compressEnabled) {
+      const keepBudget = Math.max(160, Math.floor(ctx * 0.42));
       let keepCount = 0;
       let usedKeep = 0;
       for (let i = rest.length - 1; i >= 0; i--) {
@@ -6315,20 +6336,12 @@ function analyzeContextForgetting() {
         usedKeep += c;
       }
       boundaryCount = Math.max(0, rest.length - keepCount);
-      if (!boundaryCount) { boundaryCount = trimCount(); limit = trimBudget; }
-    } else {
-      boundaryCount = trimCount();
-      limit = trimBudget;
     }
-  } else {
-    boundaryCount = trimCount();
-    limit = trimBudget;
   }
-  let boundaryIndex = -1;
   if (boundaryCount > 0 && rawIndex.length) {
     boundaryIndex = boundaryCount < rawIndex.length ? rawIndex[boundaryCount] : rawIndex[rawIndex.length - 1];
   }
-  return { ctx, used, limit, boundaryCount, boundaryIndex, totalRest, sysCost, compress: s.contextCompress !== false };
+  return { ctx, used, limit, boundaryCount, boundaryIndex, totalRest, sysCost, compress: compressEnabled, fullyForget: forgetMode, over };
 }
 
 function trimMessagesForContext(messages) {
@@ -6356,39 +6369,58 @@ function trimMessagesForContext(messages) {
 
 function compressHistoryMessages(messages) {
   if (!messages || messages.length < 2) return messages;
-  const isApi = state.settings.connectionMode === 'api';
   const ctx = effectiveContextSize();
-  const compressBudget = Math.max(320, Math.floor(ctx * 0.5));
+  const threshold = contextCompressionThresholdTokens();
   const cost = (m) => estimateMessageTokens(m);
-  let sys = messages[0];
-  if (!sys || sys.role !== 'system') return trimMessagesForContext(messages);
-  let rest = messages.slice(1);
-  const total = rest.reduce((n, m) => n + cost(m), 0);
-  if (total <= compressBudget) return trimMessagesForContext(messages);
+  const sys = messages[0];
+  if (!sys || sys.role !== 'system') return messages;
+  const rest = messages.slice(1);
+  const totalAll = cost(sys) + rest.reduce((n, m) => n + cost(m), 0);
+  // 未到 90% 绝不压缩：完整保留每一句历史原文发送
+  if (totalAll < threshold) return messages;
+  const keepBudget = Math.max(160, Math.floor(ctx * 0.42));
   const keep = [];
-  let used = 0;
-  const keepBudget = Math.max(160, Math.floor(compressBudget * 0.55));
+  let usedKeep = 0;
   for (let i = rest.length - 1; i >= 0; i--) {
     const c = cost(rest[i]);
-    if (keep.length >= 4 && used + c > keepBudget) break;
+    // 至少保留最近 4 条原文，保证上一句话/上一轮回复永远不会被压掉
+    if (keep.length >= 4 && usedKeep + c > keepBudget) break;
     keep.unshift(rest[i]);
-    used += c;
+    usedKeep += c;
   }
   const old = rest.slice(0, rest.length - keep.length);
-  if (!old.length) return trimMessagesForContext(messages);
-  let summary = '【上下文压缩 · 早期对话摘要】\n';
-  for (const m of old) {
+  if (!old.length) return messages;
+  // 摘要按“离现在最近的旧消息优先”保留细节，原文仍完整保存在本地历史，不删除
+  const summaryBudget = Math.max(140, Math.floor(ctx * 0.22));
+  let remainChars = Math.max(160, Math.floor(summaryBudget * 1.05));
+  const lines = [];
+  for (let i = old.length - 1; i >= 0; i--) {
+    const m = old[i];
     const who = m.role === 'user' ? '用户' : '角色';
     let txt = contentToText(m.content).replace(/\s+/g, ' ').trim();
-    if (m.image && typeof m.content === 'string') txt = `${txt} [图片]`.trim();
-    if (m.content && Array.isArray(m.content) && m.content.some(p => p && (p.type === 'image' || p.type === 'image_url'))) txt = `${txt} [图片]`.trim();
+    if (m.image || (Array.isArray(m.content) && m.content.some(p => p && (p.type === 'image' || p.type === 'image_url')))) txt = `${txt} [图片]`.trim();
     if (!txt) continue;
-    summary += `${who}：${txt.length > 220 ? txt.slice(0, 220) + '…' : txt}\n`;
+    const line = `${who}：${txt}`;
+    if (line.length <= remainChars) {
+      lines.unshift(line);
+      remainChars -= line.length + 1;
+    } else if (!lines.length && remainChars > 12) {
+      lines.unshift(line.slice(0, remainChars).replace(/\s+$/, '') + '…');
+      remainChars = 0;
+    } else {
+      break;
+    }
+    if (remainChars <= 12) break;
   }
-  summary += '（以上是较早对话的压缩摘要，请延续上下文和角色设定继续对话）';
-  const maxChars = Math.max(220, Math.floor(compressBudget * 0.35 * 1.15));
-  if (summary.length > maxChars) summary = summary.slice(0, maxChars) + '…';
-  return trimMessagesForContext([sys, { role: 'system', content: summary }, ...keep]);
+  if (!lines.length) return messages;
+  const omitted = old.length - lines.length;
+  const summary = '【上下文压缩 · 达到 90% 压缩线后的早期对话摘要｜原文仍完整保存在本地历史，不会删除】\n'
+    + (omitted > 0 ? `（更早 ${omitted} 条已省略细节）\n` : '')
+    + lines.join('\n')
+    + `\n（请延续以上对话脉络与角色设定；最近 ${keep.length} 条消息原文完整保留在下方）`;
+  const compressed = [sys, { role: 'system', content: summary }, ...keep];
+  if (totalMessageTokens(compressed) > threshold) return trimMessagesForContext(compressed);
+  return compressed;
 }
 
 class ContextOverflowError extends Error {
@@ -6400,15 +6432,14 @@ class ContextOverflowError extends Error {
 }
 
 function contextReserveTokens() {
+  // 兼容旧调用：90% 以下不预留、不裁剪；仅保留上下文窗口 10% 作为生成空间
   const ctx = effectiveContextSize();
-  const rawMax = Number(state.settings.maxTokens);
-  if (Number.isFinite(rawMax) && rawMax > 0) return Math.min(Math.round(rawMax), Math.max(128, ctx - 64));
-  // 0 = 无上限：只预留少量安全余量，其余窗口全部交给模型自行判断回答长度
-  return Math.max(128, Math.min(512, Math.floor(ctx * 0.25)));
+  return Math.max(0, ctx - contextCompressionThresholdTokens());
 }
 
 function contextMessageBudget() {
-  return Math.max(32, effectiveContextSize() - contextReserveTokens() - 12);
+  // 90% 压缩线：未到 90% 原文完整发送；只有超过 90% 才进入压缩/兜底精简
+  return contextCompressionThresholdTokens();
 }
 
 function totalMessageTokens(messages) {
@@ -6469,13 +6500,16 @@ async function prepareModelMessages() {
     }
   }
   let prepared = out;
+  const totalBefore = totalMessageTokens(out);
+  const threshold = contextCompressionThresholdTokens();
+  // 只有达到 90% 压缩线才把较早历史折叠成摘要；默认绝不删除/永久遗忘任何消息
   const useCompress = state.settings.contextCompress !== false && state.settings.fullyForget !== true;
-  if (useCompress) {
+  if (useCompress && totalBefore >= threshold) {
     prepared = compressHistoryMessages(out);
   }
-  // 不再因预算估算而拦截发送：超出时自动精简系统设定与最后一条用户消息后交给模型/原生服务端，
-  // 由服务端按真实上下文窗口安全截断，彻底去掉“上下文占满”弹窗与反复重试的死循环。
-  if (totalMessageTokens(prepared) > contextMessageBudget()) {
+  // 90% 以内原文完整保留；只有压缩后（或关闭压缩时）真的接近窗口硬上限才兜底精简核心消息
+  const hardLimit = Math.max(threshold, effectiveContextSize() - 32);
+  if (totalMessageTokens(prepared) > hardLimit) {
     prepared = fitCoreMessages(prepared);
   }
   return prepared;
@@ -6518,21 +6552,15 @@ function fitCoreMessages(messages) {
   return out;
 }
 
-async function enforceFullForgetIfNeeded(dropOneOnSend = false) {
+async function enforceFullForgetIfNeeded() {
   if (state.settings.fullyForget !== true) return 0;
+  const ctx = effectiveContextSize();
+  const threshold = contextCompressionThresholdTokens();
+  // 主动遗忘也要等上下文达到 90% 才触发，且一次降到约 72%，不再每发一句话就丢一条历史
+  const target = Math.max(64, Math.floor(ctx * 0.72));
   let forgotten = 0;
-  let dropOne = dropOneOnSend === true;
-  const groupNow = state.groupMode && isGroupMode() && groupCharacters().length > 0;
   for (let guard = 0; guard < state.messages.length + 2; guard++) {
-    let over = false;
-    try {
-      if (groupNow) prepareGroupModelMessages(groupCharacters()[0], state.messages);
-      else await prepareModelMessages();
-    } catch (err) {
-      if (err && err.isContextOverflow) over = true;
-      else throw err;
-    }
-    if (!over && !dropOne) break;
+    if (previewContextUsedTokens() <= target) break;
     let lastUserIdx = -1;
     for (let i = state.messages.length - 1; i >= 0; i--) {
       if (state.messages[i] && state.messages[i].role === 'user') { lastUserIdx = i; break; }
@@ -6542,12 +6570,11 @@ async function enforceFullForgetIfNeeded(dropOneOnSend = false) {
     if (dropIdx < 0) break;
     state.messages.splice(dropIdx, 1);
     forgotten++;
-    dropOne = false;
   }
   if (forgotten > 0) {
     saveMessages();
     renderMessages();
-    showToast(`上下文已满：已彻底遗忘最早 ${forgotten} 条消息`, 3200);
+    showToast(`上下文已达 90%：已按你的设置永久遗忘最早 ${forgotten} 条消息`, 3600);
   }
   return forgotten;
 }
@@ -6578,48 +6605,15 @@ function openContextOverflowModal(kind = 'single') {
   if (text) {
     text.textContent = alreadyForget
       ? '当前对话加上系统设定仍然超过上下文长度，说明单条消息或系统提示词本身已经太长。请新建会话，或取消部分插件 / 精简人设，或在设置里调大上下文长度（需要更多内存）。'
-      : '当前对话加上系统设定已经超过上下文长度，自动压缩后仍然放不下。可以新建会话，或者开启「彻底遗忘」继续：之后每次发送新消息时，最早的历史消息会从最早一条开始永久消失（发一条新的就忘掉最早一条）。';
+      : '当前对话加上系统设定已经超过上下文长度，自动压缩后仍然放不下。可以新建会话或调大上下文；如需永久遗忘最早消息，请在设置「系统提示词与上下文」里手动勾选「主动遗忘」（默认关闭）。';
   }
-  if (forgetBtn) forgetBtn.hidden = alreadyForget;
+  if (forgetBtn) forgetBtn.hidden = true; // 主动遗忘只能由用户在设置里手动勾选，弹窗绝不自动开启
   openModal('contextOverflow');
 }
 
 async function resumeAfterContextOverflow() {
   closeModal('contextOverflow');
-  state.settings.fullyForget = true;
-  writeSettings();
-  const cb = $('setFullyForget');
-  if (cb) cb.checked = true;
-  if (state.groupMode && isGroupMode()) {
-    await enforceFullForgetIfNeeded(true);
-    beginGeneratingState();
-    saveMessages();
-    renderMessages();
-    try { await generateGroupTurnAfterUserMessage(); }
-    finally { finishGeneratingState(); }
-    return;
-  }
-  while (state.messages.length && state.messages[state.messages.length - 1].role === 'assistant' && !String(state.messages[state.messages.length - 1].content || '').trim()) {
-    state.messages.pop();
-  }
-  if (!state.messages.length || state.messages[state.messages.length - 1].role !== 'user') {
-    showToast('请重新发送刚才的消息', 2600);
-    return;
-  }
-  const prevAssistant = [...state.messages.slice(0, -1)].reverse().find(m => m.role === 'assistant' && m.content && m.content.trim());
-  const assistantMsg = { role: 'assistant', content: '', ts: Date.now(), stats: '' };
-  state.messages.push(assistantMsg);
-  await enforceFullForgetIfNeeded(true);
-  const index = state.messages.indexOf(assistantMsg);
-  if (index < 0) return;
-  beginGeneratingState();
-  saveMessages();
-  renderMessages();
-  try {
-    await runSingleGenerationAt(index, prevAssistant ? prevAssistant.content : '');
-  } finally {
-    finishGeneratingState();
-  }
+  showToast('主动遗忘默认关闭；请在设置里手动勾选「主动遗忘」后才会永久移除最早历史', 3600);
 }
 
 function fallbackPromptFromMessages(messages) {
@@ -6668,7 +6662,9 @@ async function runLocalCompletion({ messages, maxTokens, temperature, signal, on
       overrides.max_tokens = Math.round(remaining);
     }
   } else {
-    overrides.max_tokens = Math.max(1, Number(maxTokens) || Number(s.maxTokens) || 1024);
+    const localCtx2 = effectiveLocalContextSize();
+    const remain2 = Math.max(16, localCtx2 - totalMessageTokens(messages) - 24);
+    overrides.max_tokens = Math.min(Math.max(1, Number(maxTokens) || Number(s.maxTokens) || 1024), remain2);
   }
   if (Number.isFinite(Number(temperature))) overrides.temperature = Number(temperature);
   if (boostRepeat) {
@@ -7775,7 +7771,7 @@ function saveSettingsForm() {
   const prevPlugins = state.settings.plugins && typeof state.settings.plugins === 'object' ? state.settings.plugins : {};
   const prevCustomPlugins = Array.isArray(state.settings.customPlugins) ? state.settings.customPlugins : [];
   const s = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     plugins: prevPlugins,
     customPlugins: prevCustomPlugins,
     injectPrompt: ($('setInjectPrompt') && $('setInjectPrompt').value.trim()) || '',
@@ -9761,7 +9757,7 @@ function trimGroupTranscriptLines(lines, maxChars) {
     total += line.length + 1;
   }
   let text = out.join('\n');
-  if (out.length < lines.length) text = '（更早的群聊记录已省略）\n' + text;
+  if (out.length < lines.length) text = '（更早的群聊记录已压缩为摘要，原文仍保存在本地，最近对话完整保留）\n' + text;
   if (text.length > maxChars) text = text.slice(text.length - maxChars);
   return text;
 }
@@ -9792,13 +9788,22 @@ function prepareGroupModelMessages(speaker, historyBefore) {
       lines.push(`${name}：${String(m.content || '').replace(/\s+/g, ' ').trim()}`);
     }
   }
-  const transcript = trimGroupTranscriptLines(lines, Math.max(520, Math.floor(effectiveContextSize() * 0.55 * 1.1)));
+  const sysContent = `${base}\n\n${groupIntro}`;
+  const fullMessages = [
+    { role: 'system', content: sysContent },
+    { role: 'user', content: `【群聊记录】\n${lines.join('\n') || '（暂无历史对话）'}\n\n现在请以「${speaker.name}」的身份回应（只输出 ${speaker.name} 的发言，不要加姓名前缀）：` },
+  ];
+  const threshold = contextCompressionThresholdTokens();
+  // 未到 90% 群聊记录完整保留，不提前压缩
+  if (totalMessageTokens(fullMessages) < threshold) return fullMessages;
+  const sysTok = estimateTextTokens(sysContent);
+  const budgetChars = Math.max(400, Math.floor(Math.max(240, threshold - sysTok - 120) * 1.05));
+  const transcript = trimGroupTranscriptLines(lines, budgetChars);
   const messages = [
-    { role: 'system', content: `${base}\n\n${groupIntro}` },
+    { role: 'system', content: sysContent },
     { role: 'user', content: `【群聊记录】\n${transcript}\n\n现在请以「${speaker.name}」的身份回应（只输出 ${speaker.name} 的发言，不要加姓名前缀）：` },
   ];
-  const budget = contextMessageBudget();
-  if (totalMessageTokens(messages) > budget) return fitCoreMessages(messages);
+  if (totalMessageTokens(messages) > threshold) return fitCoreMessages(messages);
   return messages;
 }
 
