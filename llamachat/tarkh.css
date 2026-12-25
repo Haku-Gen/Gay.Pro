@@ -1001,3 +1001,30 @@ html, body { background: #09090b !important; color: #fafafa; }
 .msg--assistant .msg-footer .copy-btn { padding: 0; font-size: 11.5px; color: #71717a; }
 .msg--assistant .msg-footer .copy-btn[data-regenerate-index] { color: #a1a1aa; }
 .msg--assistant .msg-footer .copy-btn[data-regenerate-index]::before { content: "↻ "; }
+
+/* 10.8.3 · 恢复「巳泷酒馆」中文品牌与原始 S 形 Logo（替换 Tarkh 闪电占位） */
+.tk-brand-mark {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #fafafa !important;
+  background: #111113 !important;
+  padding: 0 !important;
+}
+.tk-brand-mark svg { width: 24px !important; height: 24px !important; display: block !important; }
+.tk-welcome-logo {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #fafafa !important;
+  background: #111113 !important;
+}
+.tk-welcome-logo svg { width: 46px !important; height: 46px !important; display: block !important; }
+.msg--assistant .msg-avatar {
+  background: #111113 url('./favicon.svg') center / 80% 80% no-repeat !important;
+}
+@media (max-width: 420px) {
+  .tk-brand h1, .tk-brand-text h1 { font-size: 19px !important; letter-spacing: -0.01em !important; }
+}
+.engine-tuning-panel { border: 1px solid rgba(255, 255, 255, .1); }
+#engineTuningModeLabel { color: #fafafa; font-weight: 600; }

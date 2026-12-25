@@ -44,6 +44,20 @@ function clampThreads(n) {
   return allowed.reduce((best, x) => Math.abs(x - v) < Math.abs(best - v) ? x : best, 8);
 }
 
+function normalizeCtxValue(v) {
+  const opts = [1024, 2048, 4096, 8192, 16384];
+  const n = Number(v);
+  if (opts.includes(n)) return n;
+  return opts.reduce((best, x) => Math.abs(x - (Number.isFinite(n) ? n : 1024)) < Math.abs(best - (Number.isFinite(n) ? n : 1024)) ? x : best, 1024);
+}
+
+function normalizeMaxTokensValue(v) {
+  const opts = [0, 128, 256, 512, 1024, 2048, 4096, 8192];
+  const n = Math.max(0, Math.round(Number(v) || 0));
+  if (opts.includes(n)) return n;
+  return opts.reduce((best, x) => Math.abs(x - n) < Math.abs(best - n) ? x : best, 0);
+}
+
 function clampNumber(v, min, max, fallback) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
@@ -71,7 +85,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -107,7 +121,7 @@ const DEFAULT_SETTINGS = {
   bgmUseFile: false,
   bgmVolume: 35,
   bgmName: '',
-  threads: 8,
+  threads: 4,
   gpuLayers: 'auto',
   nBatch: 256,
   flashAttn: 'false',
@@ -161,8 +175,8 @@ const WEB_SEARCH_RE = /\[\[WEB_SEARCH:\s*([^\]\n]+?)\s*\]\]/gi;
 
 /* 参数说明：既写到每个字段下方，也在拖动/切换时用吐司提示影响与推荐值 */
 const PARAM_META = {
-  setCtx: { label: '上下文长度', hint: '越大越能记住长对话，但更吃内存、加载与首字更慢；1024 最快最省，长对话用 2048 / 4096。改后下次加载模型生效。', tip: '越大记得越多但更吃内存、首字更慢；低配推荐 1024，长对话再升到 2048 或 4096。' },
-  setMaxTokens: { label: '单次最多生成', hint: '0 = 不限制，由 AI 自行判断停止，不会说到一半被截停；设有限值可防跑飞，但可能截断长文，值越大越慢。', tip: '0 不限制、由 AI 自行停止；有限值可防跑飞但可能截断长文，越大越慢。推荐 0。' },
+  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 1024。越大越能记住长对话，但更吃内存、加载与首字更慢；应用内原生改后下次重新加载模型生效，原生上限 8192。', tip: '软件/网页同步；默认 1024 最省，长对话再升到 2048 或 4096，原生上限 8192。' },
+  setMaxTokens: { label: '单次最大输出', hint: '默认 0 = 不限制，界面按剩余上下文自动判断最大输出，不会说到一半被截停；应用内原生、浏览器本地、终端与网页版同步。设有限值可防跑飞，但可能截断长文。', tip: '默认 0 无上限，由 UI 按剩余上下文自动判断；有限值按设定值生效。软件/网页同步。' },
   setThreads: { label: 'CPU 线程数', hint: '接近设备大核数最快；开太多会互相抢核反而变慢、卡顿。低端手机 2–4，平板/电脑 4–8，默认 4。', tip: '接近设备大核数最快；太多会抢核反而变慢。低端 2–4，电脑 4–8，推荐 4。' },
   setGpu: { label: 'GPU 层数', hint: '自动：支持 WebGPU 时尽量放到 GPU 加速，不支持就用 CPU；0 仅 CPU 最稳但慢；手填层数越大越快但更吃显存。', tip: '自动=有 WebGPU 就加速、没有就 CPU；0 最稳但慢；层数越高越快但吃显存。推荐自动。' },
   setNBatch: { label: '批处理大小', hint: '每次并行处理的 token 数；大 = 长提示预填更快但内存峰值高，小 = 省内存但慢。推荐 256，低内存选 128。', tip: '越大预填越快但越吃内存，越小越省内存但慢。推荐 256，低内存选 128。' },
@@ -649,7 +663,7 @@ function updateTarkhUI() {
   if (loading) { name = nativeState.loadingId ? `正在加载 ${nativeState.loadingId}` : '正在加载模型…'; tag = '加载中'; }
   else if (connected) {
     name = apiMode ? (state.settings.apiModel || '本地模型') : (state.loaded && state.loaded.name) || '已连接';
-    tag = nativeLoaded ? '⚡ .TARKH' : (apiMode ? 'API' : '⚡ .TARKH');
+    tag = nativeLoaded ? '⚡ 原生' : (apiMode ? 'API' : '⚡ 本地');
     const localName = (native && state.loaded && state.loaded.name) || (nativeState && nativeState.loadedId) || name;
     if (localName && localName !== '已连接') name = String(localName).replace(/\.gguf$/i, '');
   }
@@ -672,7 +686,7 @@ function updateTarkhUI() {
   if (tk.welcomeState) tk.welcomeState.textContent = loading ? '加载中' : (connected ? (nativeLoaded ? '本地已连接' : (apiMode ? 'API 已连接' : '已连接')) : '未连接');
   const char = (() => { try { return state.groupMode && isGroupMode() ? groupPseudoCharacter() : activeCharacter(); } catch (e) { return null; } })();
   if (tk.welcomeTitle) {
-    tk.welcomeTitle.textContent = loading ? '正在准备模型…' : (connected ? '有什么可以帮你？' : '给 Tarkh 发消息');
+    tk.welcomeTitle.textContent = loading ? '正在准备模型…' : (connected ? '有什么可以帮你？' : '给巳泷酒馆发消息');
   }
   if (tk.welcomeSub) {
     if (loading) tk.welcomeSub.textContent = '正在加载本地模型，请稍候…';
@@ -1806,12 +1820,16 @@ function loadSettings() {
     if (saved.injectApi == null) s.injectApi = true;
   }
   if (savedVersion < 3) {
-    // 10.8.0 提速迁移：旧版默认 4 线程 → 原生满 8 线程，上下文保持 1024 快启动
-    if (!s.threads || Number(s.threads) === 4) s.threads = 8;
+    // 旧版迁移：上下文保持默认 1024；线程统一回到推荐的 4 线程
     s.contextSize = 1024;
     s.schemaVersion = 3;
   }
-  s.schemaVersion = 3;
+  if (savedVersion < 4) {
+    // 10.8.3：恢复用户要求的默认 4 线程（纠正 10.8.0 强推的 8 线程）；保留用户自选的其它值
+    if (!s.threads || Number(s.threads) === 8 || Number(s.threads) === 4) s.threads = 4;
+    s.schemaVersion = 4;
+  }
+  s.schemaVersion = 4;
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
   s.injectLocal = !(s.injectLocal === false || String(s.injectLocal) === 'false');
@@ -1843,10 +1861,8 @@ function loadSettings() {
   s.freqPenalty = clampNumber(s.freqPenalty, 0, 2, DEFAULT_SETTINGS.freqPenalty);
   s.presencePenalty = clampNumber(s.presencePenalty, 0, 2, DEFAULT_SETTINGS.presencePenalty);
   s.penaltyLastN = Math.round(clampNumber(s.penaltyLastN, 0, 512, DEFAULT_SETTINGS.penaltyLastN));
-  s.maxTokens = [0, 128, 256, 512, 1024, 2048, 4096, 8192].includes(Number(s.maxTokens))
-    ? Number(s.maxTokens) : DEFAULT_SETTINGS.maxTokens;
-  s.contextSize = [1024, 2048, 4096, 8192, 16384].includes(Number(s.contextSize))
-    ? Number(s.contextSize) : DEFAULT_SETTINGS.contextSize;
+  s.maxTokens = normalizeMaxTokensValue(s.maxTokens);
+  s.contextSize = normalizeCtxValue(s.contextSize);
   s.contextCompress = !(s.contextCompress === false || String(s.contextCompress) === 'false');
   if (!(savedVersion < 2)) s.showForgetLine = !(s.showForgetLine === false || String(s.showForgetLine) === 'false');
   s.ttsMode = ['off', 'offline', 'api'].includes(String(s.ttsMode)) ? String(s.ttsMode) : 'off';
@@ -1862,7 +1878,7 @@ function loadSettings() {
   s.bgmUseFile = s.bgmUseFile === true || String(s.bgmUseFile) === 'true';
   s.bgmVolume = Math.round(clampNumber(s.bgmVolume, 0, 100, 35));
   s.bgmName = String(s.bgmName || '');
-  s.threads = clampThreads(s.threads || 8);
+  s.threads = clampThreads(s.threads || 4);
   if (!['auto', '0', '8', '16', '24', '32'].includes(String(s.gpuLayers))) s.gpuLayers = 'auto';
   s.nBatch = [128, 256, 512, 1024].includes(Number(s.nBatch)) ? Number(s.nBatch) : DEFAULT_SETTINGS.nBatch;
   s.flashAttn = String(s.flashAttn) === 'true' ? 'true' : 'false';
@@ -1877,12 +1893,116 @@ function loadSettings() {
   s.seed = Number.isFinite(Number(s.seed)) ? Math.round(Number(s.seed)) : -1;
   if (s.seed < -1) s.seed = -1;
   s.stop = String(s.stop || '');
-  if (savedVersion < 2) { try { lsSet(KEYS.settings, JSON.stringify(s)); } catch (e) {} }
+  // 软件内原生引擎配置 → 网页版设置双向同步（软件里改过的 ctx / 线程 / 最大输出 / GPU / 批处理 / 缓存 / Flash Attention 会立即反映到这里）
+  try {
+    if (window.SilongNative && typeof window.SilongNative.getLlmConfig === 'function') {
+      const rawCfg = window.SilongNative.getLlmConfig();
+      const cfg = typeof rawCfg === 'string' ? JSON.parse(rawCfg) : rawCfg;
+      if (cfg && cfg.ok !== false) {
+        if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) s.contextSize = normalizeCtxValue(Number(cfg.ctx));
+        if (cfg.threads !== undefined && Number.isFinite(Number(cfg.threads))) s.threads = clampThreads(Number(cfg.threads));
+        if (cfg.gpu !== undefined) {
+          const g = Number(cfg.gpu);
+          const gv = (!Number.isFinite(g) || g < 0) ? 'auto' : String(Math.round(g));
+          s.gpuLayers = ['auto', '0', '8', '16', '24', '32'].includes(gv) ? gv : 'auto';
+        }
+        if (cfg.batch !== undefined && Number.isFinite(Number(cfg.batch))) {
+          const b = Number(cfg.batch);
+          s.nBatch = [128, 256, 512, 1024].includes(b) ? b : 256;
+        }
+        if (cfg.kv !== undefined || cfg.cache_k !== undefined) {
+          const rawK = String(cfg.cache_k || (String(cfg.kv) === 'q8_0' ? 'q8_0' : 'f16')).toLowerCase();
+          const types = ['f16', 'q8_0', 'q4_0', 'q5_0', 'q5_1', 'q4_1', 'f32'];
+          s.cacheK = types.includes(rawK) ? rawK : 'f16';
+          const rawV = String(cfg.cache_v || s.cacheK).toLowerCase();
+          s.cacheV = types.includes(rawV) ? rawV : 'f16';
+        }
+        if (cfg.flash_attn !== undefined) s.flashAttn = (cfg.flash_attn === true || String(cfg.flash_attn) === 'true') ? 'true' : 'false';
+        if (cfg.max_tokens !== undefined && Number.isFinite(Number(cfg.max_tokens))) s.maxTokens = normalizeMaxTokensValue(Number(cfg.max_tokens));
+      }
+    }
+  } catch (e) {}
+  try { lsSet(KEYS.settings, JSON.stringify(s)); } catch (e) {}
   return s;
 }
 
 function writeSettings() {
   lsSet(KEYS.settings, JSON.stringify(state.settings));
+}
+
+function readNativeLlmConfig() {
+  try {
+    if (!window.SilongNative || typeof window.SilongNative.getLlmConfig !== 'function') return null;
+    const raw = window.SilongNative.getLlmConfig();
+    const cfg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return (cfg && cfg.ok !== false) ? cfg : null;
+  } catch (e) { return null; }
+}
+
+function applyNativeLlmConfigToState(cfg) {
+  if (!cfg || cfg.ok === false || !state || !state.settings) return false;
+  const s = state.settings;
+  let changed = false;
+  if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) {
+    const c = normalizeCtxValue(Number(cfg.ctx));
+    if (c !== Number(s.contextSize)) { s.contextSize = c; changed = true; }
+  }
+  if (cfg.threads !== undefined && Number.isFinite(Number(cfg.threads))) {
+    const t = clampThreads(Number(cfg.threads));
+    if (t !== Number(s.threads)) { s.threads = t; changed = true; }
+  }
+  if (cfg.gpu !== undefined) {
+    const g = Number(cfg.gpu);
+    const gv = (!Number.isFinite(g) || g < 0) ? 'auto' : String(Math.round(g));
+    if (gv !== String(s.gpuLayers)) { s.gpuLayers = ['auto', '0', '8', '16', '24', '32'].includes(gv) ? gv : 'auto'; changed = true; }
+  }
+  if (cfg.batch !== undefined && Number.isFinite(Number(cfg.batch))) {
+    const b = Number(cfg.batch);
+    const bv = [128, 256, 512, 1024].includes(b) ? b : 256;
+    if (bv !== Number(s.nBatch)) { s.nBatch = bv; changed = true; }
+  }
+  if (cfg.kv !== undefined || cfg.cache_k !== undefined) {
+    const rawK = String(cfg.cache_k || (String(cfg.kv) === 'q8_0' ? 'q8_0' : 'f16')).toLowerCase();
+    const ck = ['f16', 'q8_0', 'q4_0', 'q5_0', 'q5_1', 'q4_1', 'f32'].includes(rawK) ? rawK : 'f16';
+    const rawV = String(cfg.cache_v || ck).toLowerCase();
+    const cv = ['f16', 'q8_0', 'q4_0', 'q5_0', 'q5_1', 'q4_1', 'f32'].includes(rawV) ? rawV : 'f16';
+    if (ck !== s.cacheK) { s.cacheK = ck; changed = true; }
+    if (cv !== s.cacheV) { s.cacheV = cv; changed = true; }
+  }
+  if (cfg.flash_attn !== undefined) {
+    const fa = cfg.flash_attn === true || String(cfg.flash_attn) === 'true' ? 'true' : 'false';
+    if (fa !== String(s.flashAttn)) { s.flashAttn = fa; changed = true; }
+  }
+  if (cfg.max_tokens !== undefined && Number.isFinite(Number(cfg.max_tokens))) {
+    const m = normalizeMaxTokensValue(Number(cfg.max_tokens));
+    if (m !== Number(s.maxTokens)) { s.maxTokens = m; changed = true; }
+  }
+  if (changed) writeSettings();
+  return changed;
+}
+
+function pullNativeLlmConfig() {
+  const cfg = readNativeLlmConfig();
+  return cfg ? applyNativeLlmConfigToState(cfg) : false;
+}
+
+function pushNativeLlmConfig(s) {
+  try {
+    if (!window.SilongNative || typeof window.SilongNative.setLlmConfig !== 'function') return;
+    const gpuNum = s.gpuLayers === 'auto' ? -1 : Number(s.gpuLayers);
+    const kv = s.cacheK === 'q8_0' || s.cacheK === 'q4_0' ? 'q8_0' : 'f16';
+    window.SilongNative.setLlmConfig(JSON.stringify({
+      ctx: s.contextSize,
+      threads: s.threads,
+      gpu: Number.isFinite(gpuNum) ? Math.round(gpuNum) : -1,
+      batch: s.nBatch,
+      kv,
+      max_tokens: Number(s.maxTokens) || 0,
+      flash_attn: s.flashAttn === 'true',
+      cache_k: s.cacheK,
+      cache_v: s.cacheV,
+    }));
+  } catch (e) {}
 }
 
 
@@ -6088,20 +6208,15 @@ function isLocalNativeApi() {
 
 function effectiveMaxTokens() {
   const raw = Number(state.settings.maxTokens);
+  // 0 = 无上限：不人为截断，由 UI / 原生服务端按当前上下文剩余空间自动计算（远端 API 不传 max_tokens）
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
   if (state.settings.connectionMode === 'api') {
-    if (isLocalNativeApi()) {
-      // 原生手机推理：默认最多输出 512 tokens，避免无上限生成/思考拖慢回复
-      const ctx = Math.max(512, Number(state.settings.contextSize) || 1024);
-      const cap = Math.max(64, ctx - 128);
-      const wanted = (!Number.isFinite(raw) || raw <= 0) ? 512 : raw;
-      return Math.min(Math.max(16, Math.round(wanted)), cap);
-    }
-    if (!Number.isFinite(raw) || raw <= 0) return 0; // 远端 API：0 = 不传 max_tokens，由模型自行决定何时停止
-    return Math.max(16, raw);
+    const ctx = Math.max(512, Number(state.settings.contextSize) || 1024);
+    const cap = Math.max(64, ctx - 128);
+    return Math.min(Math.max(16, Math.round(raw)), cap);
   }
   const ctx = effectiveLocalContextSize();
   const maxByCtx = Math.max(32, ctx - 128);
-  if (!Number.isFinite(raw) || raw <= 0) return maxByCtx; // 本地：只受上下文窗口限制，不人为截停
   return Math.min(Math.max(16, raw), maxByCtx);
 }
 
@@ -6218,12 +6333,8 @@ function analyzeContextForgetting() {
 
 function trimMessagesForContext(messages) {
   if (!messages || messages.length < 2) return messages;
-  const isApi = state.settings.connectionMode === 'api';
   const ctx = effectiveContextSize();
-  const rawMax = Number(state.settings.maxTokens);
-  const reserve = isApi
-    ? (rawMax > 0 ? Math.min(rawMax, 2048) : 512)
-    : Math.min(effectiveMaxTokens(), Math.max(128, Math.floor(ctx * 0.35)));
+  const reserve = contextReserveTokens();
   const budget = Math.max(32, ctx - reserve - 12);
   const cost = (m) => estimateMessageTokens(m);
   const totalOf = (sys, rest) => cost(sys) + rest.reduce((n, m) => n + cost(m), 0);
@@ -6289,12 +6400,11 @@ class ContextOverflowError extends Error {
 }
 
 function contextReserveTokens() {
-  const isApi = state.settings.connectionMode === 'api';
   const ctx = effectiveContextSize();
   const rawMax = Number(state.settings.maxTokens);
-  return isApi
-    ? (rawMax > 0 ? Math.min(rawMax, 2048) : 512)
-    : Math.min(effectiveMaxTokens(), Math.max(128, Math.floor(ctx * 0.35)));
+  if (Number.isFinite(rawMax) && rawMax > 0) return Math.min(Math.round(rawMax), Math.max(128, ctx - 64));
+  // 0 = 无上限：只预留少量安全余量，其余窗口全部交给模型自行判断回答长度
+  return Math.max(128, Math.min(512, Math.floor(ctx * 0.25)));
 }
 
 function contextMessageBudget() {
@@ -6536,7 +6646,7 @@ function buildLocalSampling(overrides = {}) {
     penalty_freq: Number(s.freqPenalty),
     penalty_present: Number(s.presencePenalty),
     penalty_last_n: Number(s.penaltyLastN),
-    max_tokens: Number(s.maxTokens) > 0 ? Number(s.maxTokens) : 2048,
+    max_tokens: Number(s.maxTokens) > 0 ? Number(s.maxTokens) : Math.max(64, effectiveLocalContextSize() - 128),
     stream: true,
   };
   if (Number(s.seed) >= 0) sampling.seed = Math.round(Number(s.seed));
@@ -6550,7 +6660,13 @@ async function runLocalCompletion({ messages, maxTokens, temperature, signal, on
   const s = state.settings;
   const overrides = {};
   if (Number(s.maxTokens) === 0) {
-    if (Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0) overrides.max_tokens = Number(maxTokens);
+    if (Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0) {
+      overrides.max_tokens = Math.max(1, Number(maxTokens));
+    } else {
+      const localCtx = effectiveLocalContextSize();
+      const remaining = Math.max(64, localCtx - totalMessageTokens(messages) - 24);
+      overrides.max_tokens = Math.round(remaining);
+    }
   } else {
     overrides.max_tokens = Math.max(1, Number(maxTokens) || Number(s.maxTokens) || 1024);
   }
@@ -6661,16 +6777,25 @@ async function runApiCompletion({ messages, maxTokens, temperature, signal, onDe
     top_p: Number(s.topP),
   };
   const localNative = isLocalNativeApi();
+  const hostNative = isNativeAppHost();
   const apiMax = Number.isFinite(Number(maxTokens)) ? Number(maxTokens) : Number(s.maxTokens);
   if (localNative) {
-    const fallback = 512;
-    const rawMax = Number.isFinite(Number(apiMax)) && Number(apiMax) > 0 ? Number(apiMax) : fallback;
-    const ctxCap = Math.max(64, (Number(state.settings.contextSize) || 1024) - 128);
-    body.max_tokens = Math.min(Math.max(16, Math.round(rawMax)), ctxCap);
-    body.think = !!s.thinkMode;
-    body.threads = clampThreads(Number(s.threads) || 8);
+    if (hostNative) {
+      // 应用内原生服务：显式传 0 表示无上限，由 TavernServer 按剩余上下文自动计算输出上限
+      const cap = Math.max(64, (Number(state.settings.contextSize) || 1024) - 128);
+      body.max_tokens = Number(apiMax) > 0 ? Math.min(Math.round(Number(apiMax)), cap) : 0;
+      body.think = !!s.thinkMode;
+      body.threads = clampThreads(Number(s.threads) || 4);
+      body.top_k = Math.max(0, Math.round(Number(s.topK) || 40));
+      body.repetition_penalty = Number(s.repeatPenalty) || 1.1;
+    } else {
+      // 终端桥接：无上限时不传 max_tokens，由本地 llama-server 自行判断停止点
+      if (Number(apiMax) > 0) body.max_tokens = Math.round(Number(apiMax));
+      body.think = !!s.thinkMode;
+      body.threads = clampThreads(Number(s.threads) || 4);
+    }
   } else if (apiMax > 0) {
-    body.max_tokens = apiMax; // 远端无上限时完全不传 max_tokens，由模型自行判断停止点
+    body.max_tokens = Math.round(Number(apiMax)); // 远端无上限时完全不传 max_tokens，由模型自行判断停止点
   }
   if (Number(s.freqPenalty) || boostRepeat) body.frequency_penalty = Math.min(1.5, Number(s.freqPenalty || 0) + (boostRepeat ? 0.25 : 0));
   if (Number(s.presencePenalty) || boostRepeat) body.presence_penalty = Math.min(1.5, Number(s.presencePenalty || 0) + (boostRepeat ? 0.2 : 0));
@@ -7334,7 +7459,7 @@ function updateComposerState() {
   } else if (state.groupMode && isGroupMode()) {
     els.input.placeholder = '给群聊发消息…';
   } else {
-    els.input.placeholder = '给 Tarkh 发消息…';
+    els.input.placeholder = '给巳泷酒馆发消息…';
   }
 
   if (state.loading) {
@@ -7524,7 +7649,16 @@ function setRangeOutput(id, value, digits = 2) {
 }
 
 function populateSettingsForm() {
+  pullNativeLlmConfig();
   const s = state.settings;
+  const thinkEl = $('setThinkMode');
+  if (thinkEl) thinkEl.checked = !!s.thinkMode;
+  const engineLabel = $('engineTuningModeLabel');
+  if (engineLabel) {
+    if (isNativeAppHost()) engineLabel.textContent = nativeState.loaded ? `应用内原生引擎 · ${shortName(nativeState.model, 18)}` : '应用内原生引擎 · 未连接';
+    else if (s.connectionMode === 'api') engineLabel.textContent = isLocalTerminalOrigin() ? '终端直连' : `自定义 API · ${s.apiModel || '未填模型'} `;
+    else engineLabel.textContent = state.loaded ? `浏览器本地 GGUF · ${shortName(state.loaded.name, 18)}` : '浏览器本地 GGUF · 未加载';
+  }
   els.setSystem.value = s.systemPrompt || '';
   els.setTemp.value = String(s.temperature);
   setRangeOutput('tempOut', s.temperature, 2);
@@ -7641,7 +7775,7 @@ function saveSettingsForm() {
   const prevPlugins = state.settings.plugins && typeof state.settings.plugins === 'object' ? state.settings.plugins : {};
   const prevCustomPlugins = Array.isArray(state.settings.customPlugins) ? state.settings.customPlugins : [];
   const s = {
-    schemaVersion: 2,
+    schemaVersion: 4,
     plugins: prevPlugins,
     customPlugins: prevCustomPlugins,
     injectPrompt: ($('setInjectPrompt') && $('setInjectPrompt').value.trim()) || '',
@@ -7687,7 +7821,7 @@ function saveSettingsForm() {
     cacheK: els.setCacheK.value || 'f16',
     cacheV: els.setCacheV.value || 'f16',
     connectionMode: state.formMode === 'api' ? 'api' : 'local',
-    thinkMode: !!state.settings.thinkMode,
+    thinkMode: $('setThinkMode') ? $('setThinkMode').checked : !!state.settings.thinkMode,
     apiBase: normalizeApiBase(els.setApiBase.value) || DEFAULT_SETTINGS.apiBase,
     apiKey: els.setApiKey.value.trim(),
     apiModel: els.setApiModel.value.trim(),
@@ -7701,20 +7835,25 @@ function saveSettingsForm() {
   state.settings = s;
   writeSettings();
   try {
-    if (window.SilongNative && typeof window.SilongNative.setLlmConfig === 'function') {
-      window.SilongNative.setLlmConfig(JSON.stringify({ ctx: s.contextSize, threads: s.threads }));
-    }
+    pushNativeLlmConfig(s);
     if (window.Android && typeof window.Android.setResumeLastPage === 'function') {
       window.Android.setResumeLastPage(s.resumeLastPage !== false);
     }
     if (isNativeAppHost()) {
-      fetch(`${location.origin}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ctx: s.contextSize, threads: s.threads }) }).catch(() => {});
+      const gpuNum = s.gpuLayers === 'auto' ? -1 : Number(s.gpuLayers);
+      const kv = s.cacheK === 'q8_0' || s.cacheK === 'q4_0' ? 'q8_0' : 'f16';
+      fetch(`${location.origin}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        ctx: s.contextSize, threads: s.threads, max_tokens: s.maxTokens,
+        gpu: Number.isFinite(gpuNum) ? Math.round(gpuNum) : -1, batch: s.nBatch, kv,
+        flash_attn: s.flashAttn === 'true', cache_k: s.cacheK, cache_v: s.cacheV,
+      }) }).catch(() => {});
     }
   } catch (e) {}
   state.global = normalizeGlobal(state.formGlobal);
   tvPut('meta', { key: 'global', value: state.global });
 
   closeModal('settings');
+  try { updateTarkhChips(); updateTarkhUI(); updateComposerState(); } catch (e) {}
   applyScene();
   applyBgm();
   renderAllChat();

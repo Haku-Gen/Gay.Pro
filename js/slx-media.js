@@ -187,7 +187,7 @@
   }
 
   w.SLXMedia = {
-    version: '10.8.2', KEYS: KEYS, PROG_KEY: PROG_KEY, SET_KEY: SET_KEY,
+    version: '10.8.3', KEYS: KEYS, PROG_KEY: PROG_KEY, SET_KEY: SET_KEY,
     SHORT_WORDS: SHORT_WORDS, SHORT_RE: SHORT_RE,
     list: list, set: set, read: list, write: function (kind, arr) { writeRaw(kind, arr || []); },
     has: has, toggle: toggle, addHistory: addHistory, remove: remove,

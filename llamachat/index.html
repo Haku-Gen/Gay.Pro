@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
-<title>Tarkh — 本地 AI 对话</title>
+<title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=10.8.2">
-<link rel="stylesheet" href="./tarkh.css?v=10.8.2">
+<link rel="stylesheet" href="./styles.css?v=10.8.3">
+<link rel="stylesheet" href="./tarkh.css?v=10.8.3">
 </head>
 <body>
 <div class="app" id="app">
@@ -20,11 +20,16 @@
       </button>
       <div class="brand tk-brand">
         <div class="brand-mark tk-brand-mark" aria-hidden="true">
-          <img src="./tarkh-logo.png" alt="Tarkh">
+          <svg viewBox="0 0 512 512" role="img" aria-label="巳泷酒馆">
+            <g transform="translate(5.325 -2.048) scale(0.8192)">
+              <path d="M600 392L504.249 558L504.137 557.929C487.252 584.069 458.193 600 426.864 600H120L240 392H600Z" fill="currentColor"/>
+              <path d="M240 392H0L199.602 46.0254C216.032 17.5463 246.411 3.25756e-05 279.29 0H466.154L240 392Z" fill="currentColor"/>
+            </g>
+          </svg>
         </div>
         <div class="brand-text">
-          <h1>Tarkh</h1>
-          <p id="engineNote">本地 · 零云端</p>
+          <h1>巳泷酒馆</h1>
+          <p id="engineNote">角色卡 · 本地 GGUF · 自定义 API</p>
         </div>
       </div>
     </div>
@@ -89,8 +94,8 @@
               <span class="tk-state-chip"><i id="tkWelcomeDot"></i><span id="tkWelcomeState">未连接</span></span>
               <span class="tk-zero">本地 · 零云端</span>
             </div>
-            <div class="tk-welcome-logo" aria-hidden="true"><img src="./tarkh-logo.png" alt=""></div>
-            <h2 class="tk-welcome-title" id="tkWelcomeTitle">给 Tarkh 发消息</h2>
+            <div class="tk-welcome-logo" aria-hidden="true"><svg viewBox="0 0 512 512" role="img" aria-label="巳泷酒馆"><g transform="translate(5.325 -2.048) scale(0.8192)"><path d="M600 392L504.249 558L504.137 557.929C487.252 584.069 458.193 600 426.864 600H120L240 392H600Z" fill="currentColor"/><path d="M240 392H0L199.602 46.0254C216.032 17.5463 246.411 3.25756e-05 279.29 0H466.154L240 392Z" fill="currentColor"/></g></svg></div>
+            <h2 class="tk-welcome-title" id="tkWelcomeTitle">给巳泷酒馆发消息</h2>
             <p class="tk-welcome-sub" id="tkWelcomeSub">本地模型离线运行 · 数据不离开这台设备</p>
             <div class="tk-welcome-actions">
               <button class="tk-primary-pill" id="tkChooseModelBtn" type="button">选择或下载模型</button>
@@ -157,7 +162,7 @@
           <button class="btn btn--sm" id="removeAttachmentBtn" type="button">移除</button>
         </div>
         <div class="composer" id="composer">
-          <textarea id="input" rows="1" placeholder="给 Tarkh 发消息…" disabled></textarea>
+          <textarea id="input" rows="1" placeholder="给巳泷酒馆发消息…" disabled></textarea>
           <div class="composer-actions">
             <button class="tk-round-btn" id="attachBtn" type="button" title="添加文件" aria-label="添加文件">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -192,7 +197,7 @@
 <div class="tk-drawer-mask" id="tkDrawerMask" hidden></div>
 <aside class="tk-drawer" id="tkDrawer" aria-hidden="true">
   <div class="tk-drawer-head">
-    <div><span class="tk-kicker">SILONG TAVERN</span><strong>酒馆</strong></div>
+    <div><span class="tk-kicker">SILONG TAVERN</span><strong>巳泷酒馆</strong></div>
     <button class="tk-icon-btn" id="tkDrawerClose" type="button" aria-label="关闭菜单">✕</button>
   </div>
   <div class="tk-drawer-model"><i id="tkDrawerDot"></i><span id="tkDrawerModelName">未连接</span></div>
@@ -205,7 +210,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">Tarkh 内核加速 · KV 缓存 · v10.8.0</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.8.3</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -361,11 +366,6 @@
       </button>
     </header>
     <div class="modal-body">
-      <div class="sub-panel resume-setting-panel" id="resumeSettingPanel">
-        <div class="section-title"><span>返回应用时的界面</span><span class="muted">默认开启</span></div>
-        <label class="check-line" for="setResumeLastPage"><input id="setResumeLastPage" type="checkbox" checked> <span>回到上次访问的界面（关闭后返回主页面）</span></label>
-        <span class="field-hint">软件切到后台再回来时：开启会立即恢复上一次查看的页面；关闭后每次回来都回到主页面。网页版同步保存该偏好。</span>
-      </div>
       <div class="seg-tabs" id="settingsTabs" role="tablist">
         <button class="seg-tab is-active" data-stab="connection" type="button" role="tab">连接</button>
         <button class="seg-tab" data-stab="params" type="button" role="tab">生成参数</button>
@@ -431,6 +431,54 @@
             <button class="btn" id="settingsScanBtn" type="button">扫描模型</button>
             <button class="btn" id="settingsUploadBtn" type="button">上传 GGUF</button>
           </div>
+          <p class="settings-note">上下文长度、单次最大输出、CPU 线程、GPU 层数、批处理、Flash Attention 与 K/V 缓存类型等引擎优化参数，已统一放到「生成参数」页面顶部；软件与网页共用同一份配置并双向同步。</p>
+        </div>
+
+        <div class="sub-panel" id="apiConnPanel" hidden>
+          <div class="field">
+            <label for="setApiBase">API 地址（OpenAI 兼容）</label>
+            <input id="setApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+            <span class="field-hint">例如 https://api.openai.com/v1 或你的中转地址，末尾不要带 /chat/completions</span>
+          </div>
+          <div class="field">
+            <label for="setApiKey">API 密钥</label>
+            <div class="input-with-btn">
+              <input id="setApiKey" class="text-input" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
+              <button class="btn btn--sm" id="toggleApiKeyBtn" type="button">显示</button>
+            </div>
+            <span class="field-hint">密钥只保存在本机浏览器里，不会经过巳泷资源库服务器。</span>
+          </div>
+          <div class="field">
+            <label for="setApiModel">模型名称</label>
+            <div class="input-with-btn">
+              <input id="setApiModel" class="text-input" list="apiModelList" placeholder="例如 gpt-4o-mini / deepseek-chat" autocomplete="off" spellcheck="false">
+              <button class="btn btn--sm" id="fetchModelsBtn" type="button">拉取模型</button>
+            </div>
+            <datalist id="apiModelList"></datalist>
+            <span class="field-hint">「拉取模型」会请求 /models 并列出可用模型，可直接选择匹配。</span>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setApiStream">流式输出</label>
+              <select id="setApiStream">
+                <option value="true">开启 · 逐字显示</option>
+                <option value="false">关闭 · 整段返回</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>连接测试</label>
+              <button class="btn" id="testApiBtn" type="button">测试 API 连接</button>
+            </div>
+          </div>
+          <div class="api-result" id="apiTestResult" hidden></div>
+          <p class="settings-note">浏览器会直接请求该 API 地址，服务商需要允许跨域（CORS）。失败时会显示明确的状态码与错误信息。</p>
+        </div>
+      </section>
+
+      <section class="stab-panel" data-sp="params" hidden>
+        <div class="sub-panel engine-tuning-panel" id="engineTuningPanel">
+          <div class="section-title"><span>本地引擎优化参数</span><span class="muted">软件 / 网页同步 · 关键优化</span></div>
+          <p class="settings-note">软件内酒馆与网页版共用这一份参数并双向同步：在软件里修改会自动写入网页版，在网页版修改也会同步到应用内原生引擎。当前引擎：<b id="engineTuningModeLabel">未连接</b>。</p>
           <div class="field-row">
             <div class="field">
               <label for="setCtx">上下文长度（ctx）</label>
@@ -443,9 +491,9 @@
               </select>
             </div>
             <div class="field">
-              <label for="setMaxTokens">单次最多生成（tokens）</label>
+              <label for="setMaxTokens">单次最大输出（max_tokens）</label>
               <select id="setMaxTokens">
-                <option value="0" selected>无上限（由 AI 自行判断）</option>
+                <option value="0" selected>0 · 无上限（默认）</option>
                 <option value="128">128</option>
                 <option value="256">256</option>
                 <option value="512">512</option>
@@ -454,6 +502,7 @@
                 <option value="4096">4096</option>
                 <option value="8192">8192</option>
               </select>
+              <span class="field-hint">默认 0 = 不人为截断输出，界面按上下文剩余空间自动计算；应用内原生、浏览器本地、终端与网页版同步。应用内原生生效：上下文长度 / 线程 / 最大输出 / 采样温度与 Top P；其余优化项用于浏览器本地、终端直连与桌面端，并同步保存。</span>
             </div>
           </div>
           <div class="field-row">
@@ -525,51 +574,9 @@
             </div>
           </div>
           <label class="check-line" for="setFastLocal"><input id="setFastLocal" type="checkbox" checked> <span>本地极速模式（精简角色示例与重复提示，首字更快）</span></label>
-          <p class="settings-note">默认配置：上下文长度 1024、CPU 核心 / 线程 4、GPU 自动、批处理 256、K/V 缓存 f16（最稳定）。修改后会在下次加载本地模型时生效。</p>
+          <p class="settings-note"><strong>默认配置</strong>：上下文长度 1024 · 单次最大输出 0（无上限，UI 自动判断）· CPU 线程 4 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
         </div>
-
-        <div class="sub-panel" id="apiConnPanel" hidden>
-          <div class="field">
-            <label for="setApiBase">API 地址（OpenAI 兼容）</label>
-            <input id="setApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
-            <span class="field-hint">例如 https://api.openai.com/v1 或你的中转地址，末尾不要带 /chat/completions</span>
-          </div>
-          <div class="field">
-            <label for="setApiKey">API 密钥</label>
-            <div class="input-with-btn">
-              <input id="setApiKey" class="text-input" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
-              <button class="btn btn--sm" id="toggleApiKeyBtn" type="button">显示</button>
-            </div>
-            <span class="field-hint">密钥只保存在本机浏览器里，不会经过巳泷资源库服务器。</span>
-          </div>
-          <div class="field">
-            <label for="setApiModel">模型名称</label>
-            <div class="input-with-btn">
-              <input id="setApiModel" class="text-input" list="apiModelList" placeholder="例如 gpt-4o-mini / deepseek-chat" autocomplete="off" spellcheck="false">
-              <button class="btn btn--sm" id="fetchModelsBtn" type="button">拉取模型</button>
-            </div>
-            <datalist id="apiModelList"></datalist>
-            <span class="field-hint">「拉取模型」会请求 /models 并列出可用模型，可直接选择匹配。</span>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="setApiStream">流式输出</label>
-              <select id="setApiStream">
-                <option value="true">开启 · 逐字显示</option>
-                <option value="false">关闭 · 整段返回</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>连接测试</label>
-              <button class="btn" id="testApiBtn" type="button">测试 API 连接</button>
-            </div>
-          </div>
-          <div class="api-result" id="apiTestResult" hidden></div>
-          <p class="settings-note">浏览器会直接请求该 API 地址，服务商需要允许跨域（CORS）。失败时会显示明确的状态码与错误信息。</p>
-        </div>
-      </section>
-
-      <section class="stab-panel" data-sp="params" hidden>
+        <div class="section-title" style="margin-top:4px"><span>系统提示词与上下文</span><span class="muted">角色 / 注入 / 压缩</span></div>
         <div class="field">
           <label for="setSystem">全局系统提示词</label>
           <textarea id="setSystem" rows="3" placeholder="告诉模型如何回答…"></textarea>
@@ -588,7 +595,12 @@
           <label class="check-line" for="setContextCompress"><input id="setContextCompress" type="checkbox" checked> <span>上下文压缩（默认开启）</span></label>
           <span class="field-hint">聊天变长时自动压缩早期记录、保留最近对话，不让回复变慢；超出窗口时自动精简并正常回复，不再弹「上下文占满」拦截，也不会把你的历史消息永久删掉。</span>
         </div>
+        <div class="section-title"><span>采样与惩罚参数</span><span class="muted">生成质量 / 重复控制</span></div>
         <div class="param-grid">
+          <div class="field">
+            <label for="setThinkMode" class="check-line" style="margin:0"><input id="setThinkMode" type="checkbox"> <span>深度思考模式（默认关闭，最快）</span></label>
+            <span class="field-hint">开启后会先推理再回答，速度较慢；关闭时直接输出正文，应用内原生会强制跳过思考。</span>
+          </div>
           <div class="field">
             <label for="setTemp">温度（temperature）<output id="tempOut">0.70</output></label>
             <input id="setTemp" type="range" min="0" max="2" step="0.05" value="0.7">
@@ -647,7 +659,12 @@
             <span class="field-hint">OpenAI 兼容 API 模式生效</span>
           </div>
         </div>
-        <p class="settings-note">本地 GGUF：温度、Top P、Top K、Min P、Typical P、重复/频率/存在惩罚都会直接传给推理引擎；上下文长度与生成上限控制内存占用。</p>
+        <p class="settings-note">本地 GGUF：温度、Top P、Top K、Min P、Typical P、重复/频率/存在惩罚都会直接传给推理引擎；上下文长度与生成上限控制内存占用。应用内原生当前直接使用上下文长度、单次最大输出、线程、温度与 Top P，其余参数在浏览器本地 / 终端直连 / 自定义 API 生效，并全部在软件与网页之间同步保存。</p>
+      <div class="sub-panel resume-setting-panel" id="resumeSettingPanel">
+        <div class="section-title"><span>返回应用时的界面</span><span class="muted">默认开启</span></div>
+        <label class="check-line" for="setResumeLastPage"><input id="setResumeLastPage" type="checkbox" checked> <span>回到上次访问的界面（关闭后返回主页面）</span></label>
+        <span class="field-hint">软件切到后台再回来时：开启会立即恢复上一次查看的页面；关闭后每次回来都回到主页面。网页版同步保存该偏好。</span>
+      </div>
       </section>
 
       <section class="stab-panel" data-sp="appearance" hidden>
@@ -1267,7 +1284,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=10.8.2"></script>
-<script type="module" src="./app.js?v=10.8.2"></script>
+<script src="./resource_data.js?v=10.8.3"></script>
+<script type="module" src="./app.js?v=10.8.3"></script>
 </body>
 </html>
