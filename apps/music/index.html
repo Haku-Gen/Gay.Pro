@@ -1109,6 +1109,16 @@ body{letter-spacing:.004em}
 .gx-imp-row label{display:flex;align-items:center;gap:5px;cursor:pointer}
 .gx-hide{display:none!important}
 @media (max-width:640px){.gx-sum{padding:2px 12px 4px}.gx-src-i b{font-size:12.5px}.gx-pl-a{justify-content:flex-start}}
+/* ---------- 第四轮：全球电台频道 chip 网格 + 来源下拉 ---------- */
+.gx-rdhead{margin:14px 2px 8px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--text-3);display:flex;align-items:center;gap:8px}
+.gx-rdhead small{font-weight:400;letter-spacing:0;opacity:.8}
+.gx-rdgrid{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 12px}
+.gx-rdchip{cursor:pointer;padding:5px 11px;border-radius:999px;font-size:12px;line-height:1.3;color:var(--text-2,var(--text));background:rgba(166,107,255,.12);border:1px solid rgba(166,107,255,.28);transition:all .18s ease;user-select:none;white-space:nowrap}
+.gx-rdchip:hover{background:var(--accent);color:#fff;border-color:var(--accent);transform:translateY(-1px)}
+.gx-rdchip.on{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 0 0 2px rgba(166,107,255,.25)}
+.gx-rdsel{max-width:160px;cursor:pointer;appearance:none;-webkit-appearance:none;background:transparent;font-family:inherit;outline:none}
+.gx-rdsel option{background:#160f26;color:#f1eaff}
+
 </style>
 <style id="v2-style">
 /* =====================================================================
@@ -1411,7 +1421,7 @@ body{letter-spacing:.004em}
         <div class="kicker">SONIC ATLAS · 音律星图</div>
         <h1>让此刻的心情<br>落成一段<em>旋律</em></h1>
         <p>全网多源聚合搜索、自动换源兜底、插件化音源、歌单收藏、悬浮歌词、实时音效与流麻展柜，都收进同一座声音剧场。</p>
-        <div class="stats"><span><b>18</b>种音效</span><span><b>17</b>种变声</span><span><b>8</b>套主题</span><span><b id="gxStatSrc">7</b>路音源</span></div>
+        <div class="stats"><span><b>18</b>种音效</span><span><b>17</b>种变声</span><span><b>8</b>套主题</span><span><b id="gxStatSrc">71</b>路音源</span></div>
         <div class="hero-acts">
           <button class="pill primary" data-click="cpPlay"><i class="fa-solid fa-play"></i>开始聆听</button>
           <button class="pill" data-go="player"><i class="fa-solid fa-compact-disc"></i>进入播放页</button>
@@ -1858,14 +1868,14 @@ body{letter-spacing:.004em}
   <div class="bd">
     <div class="gx-hero">
       <div class="gx-hero-t"><i class="fa-solid fa-satellite-dish"></i> 多源聚合 · 自动换源 · 插件扩展</div>
-      <p>同一首歌并行检索网易云、QQ音乐、JOOX、iTunes、Audius、酷狗、全球电台等 7 路音源；点击播放后各通道<b>并行竞速</b>解析地址，并用播放器<b>实测可播才出声</b>，本源失效自动跨源兜底、断流自动换源；支持导入 JSON 模板源 / JS 自定义源插件。</p>
+      <p>同一首歌并行检索 <b>网易云、QQ音乐、千千音乐、酷我、酷狗、JOOX、喜马拉雅、Audius、iTunes、SomaFM、Radio Paradise、全球电台</b> 12 路音乐平台，外加 <b>68 路全球精选电台频道</b>（曲风 / 国家 / SomaFM 全频道 / Radio Paradise 混音）与离线曲库、自定义插件；点击播放后各通道<b>并行竞速</b>解析地址，并用播放器<b>实测可播才出声</b>，本源失效自动跨源兜底；<b>全程不自动切歌</b>——播不了就停在原处提示原因。支持导入 JSON 模板源 / JS 自定义源插件。</p>
       <div class="gx-hero-a">
         <span class="btnp gx-primary" id="gxHealthBtn"><i class="fa-solid fa-heart-pulse"></i> 全源体检</span>
         <span class="btnp" id="gxAddPluginBtn"><i class="fa-solid fa-plug"></i> 导入插件</span>
         <span class="btnp" id="gxExportPluginsBtn"><i class="fa-solid fa-file-export"></i> 导出插件</span>
       </div>
     </div>
-    <div class="setgrp">内置音源 <small id="gxHealthSum" style="font-weight:400;color:var(--text-3);letter-spacing:0"></small></div>
+    <div class="setgrp">内置音乐平台（12 路）<small id="gxHealthSum" style="font-weight:400;color:var(--text-3);letter-spacing:0"></small></div>
     <div class="list" id="gxSrcList"></div>
     <div class="setgrp">自定义音源插件 <small style="font-weight:400;color:var(--text-3);letter-spacing:0">JSON 模板 / JS 脚本 · 导入后立即生效</small></div>
     <div class="list" id="gxPlugList"></div>
@@ -7222,16 +7232,99 @@ window.__medMark=medMark;
   /* ---------- 1. 音源元数据 ---------- */
   var META={
     netease:{n:'网易云音乐', short:'网易', i:'fa-cloud', c:'var(--accent)', d:'GD 音乐台 + VKeys 双通道 · 搜索 / 播放 / 歌词', kw:'周杰伦'},
-    tencent:{n:'QQ音乐', short:'QQ', i:'fa-music', c:'var(--accent)', d:'VKeys QQ 通道 · 搜索 / 直链 / 歌词', kw:'周杰伦'},
+    tencent:{n:'QQ音乐', short:'QQ', i:'fa-music', c:'var(--accent)', d:'VKeys + 迟言 + 巡回寺三通道 · 搜索 / 直链 / 歌词', kw:'周杰伦'},
+    qianqian:{n:'千千音乐', short:'千千', i:'fa-compact-disc', c:'var(--accent)', d:'千千音乐 91q 官方接口 · 搜索 / 128k 完整直链', kw:'周杰伦'},
     joox:{n:'JOOX', short:'JOOX', i:'fa-compact-disc', c:'var(--accent)', d:'GD 音乐台 JOOX 通道 · 东南亚曲库', kw:'周杰伦'},
-    itunes:{n:'iTunes 试听', short:'iTunes', i:'fa-apple-whole', c:'var(--accent)', d:'Apple iTunes Search · 30 秒试听 · 补齐海外曲库', kw:'love'},
+    kuwo:{n:'酷我音乐', short:'酷我', i:'fa-headphones', c:'var(--accent)', d:'酷我搜索 + 念心播放通道 · 搜索 / 播放', kw:'周杰伦'},
+    kugou:{n:'酷狗音乐', short:'酷狗', i:'fa-headphones', c:'var(--accent)', d:'酷狗 songsearch 目录 · 点击后自动跨源竞速播放', kw:'周杰伦'},
+    ximalaya:{n:'喜马拉雅', short:'喜马', i:'fa-microphone-lines', c:'var(--accent)', d:'喜马拉雅音频/有声内容 · 搜索即播', kw:'周杰伦'},
     audius:{n:'Audius', short:'Audius', i:'fa-wave-square', c:'var(--accent)', d:'Audius 免费音乐库 · 完整曲目在线播放', kw:'love'},
-    kugou:{n:'酷狗音乐', short:'酷狗', i:'fa-headphones', c:'var(--accent)', d:'Meting 搜索目录 · 点击后自动跨源竞速播放', kw:'周杰伦'},
+    itunes:{n:'iTunes 试听', short:'iTunes', i:'fa-apple-whole', c:'var(--accent)', d:'Apple iTunes Search · 30 秒试听 · 补齐海外曲库', kw:'love'},
+    somafm:{n:'SomaFM', short:'SomaFM', i:'fa-tower-broadcast', c:'var(--accent)', d:'SomaFM 51 个免费音乐频道 · 搜索即播', kw:'groove'},
+    rp:{n:'Radio Paradise', short:'RP电台', i:'fa-satellite-dish', c:'var(--accent)', d:'Radio Paradise 高音质免费电台 · 5 路混音', kw:'rp'},
     radio:{n:'全球电台', short:'电台', i:'fa-tower-broadcast', c:'var(--accent)', d:'Radio Browser 全球 3 万+ 免费网络电台 · 搜索即播', kw:'jazz'},
     off:{n:'离线曲库', short:'离线', i:'fa-hard-drive', c:'var(--accent)', d:'内置离线曲库（约 180 首 + 歌词）', kw:'周杰伦'}
   };
-  var ORDER=['netease','tencent','joox','itunes','audius','kugou','radio'];
+  var ORDER=['netease','tencent','qianqian','joox','kuwo','kugou','ximalaya','audius','itunes','somafm','rp','radio'];
   var ALL_KEYS=ORDER.concat(['off']);
+  /* 1.0 全球电台频道（Radio Browser 曲风/国家过滤 + SomaFM + Radio Paradise），全部真实可播 */
+  var GX_RD=[
+    {k:'rd_soma', n:'SomaFM 全部频道', s:'SomaFM 51', p:{_soma:1}},
+    {k:'rd_rp', n:'Radio Paradise 混音', s:'RP 5 混音', p:{_rp:1}},
+    {k:'rd_cn', n:'华语电台', s:'华语', p:{countrycode:'CN'}},
+    {k:'rd_tw', n:'台湾电台', s:'台湾', p:{countrycode:'TW'}},
+    {k:'rd_hk', n:'香港电台', s:'香港', p:{countrycode:'HK'}},
+    {k:'rd_jp', n:'日本电台', s:'日本', p:{countrycode:'JP'}},
+    {k:'rd_kr', n:'韩国电台', s:'韩国', p:{countrycode:'KR'}},
+    {k:'rd_us', n:'美国电台', s:'美国', p:{countrycode:'US'}},
+    {k:'rd_gb', n:'英国电台', s:'英国', p:{countrycode:'GB'}},
+    {k:'rd_fr', n:'法国电台', s:'法国', p:{countrycode:'FR'}},
+    {k:'rd_de', n:'德国电台', s:'德国', p:{countrycode:'DE'}},
+    {k:'rd_it', n:'意大利电台', s:'意大利', p:{countrycode:'IT'}},
+    {k:'rd_es', n:'西班牙电台', s:'西班牙', p:{countrycode:'ES'}},
+    {k:'rd_ru', n:'俄罗斯电台', s:'俄罗斯', p:{countrycode:'RU'}},
+    {k:'rd_br', n:'巴西电台', s:'巴西', p:{countrycode:'BR'}},
+    {k:'rd_in', n:'印度电台', s:'印度', p:{countrycode:'IN'}},
+    {k:'rd_au', n:'澳洲电台', s:'澳洲', p:{countrycode:'AU'}},
+    {k:'rd_ca', n:'加拿大电台', s:'加拿大', p:{countrycode:'CA'}},
+    {k:'rd_sg', n:'新加坡电台', s:'新加坡', p:{countrycode:'SG'}},
+    {k:'rd_my', n:'马来西亚电台', s:'马来', p:{countrycode:'MY'}},
+    {k:'rd_th', n:'泰国电台', s:'泰国', p:{countrycode:'TH'}},
+    {k:'rd_vn', n:'越南电台', s:'越南', p:{countrycode:'VN'}},
+    {k:'rd_id', n:'印尼电台', s:'印尼', p:{countrycode:'ID'}},
+    {k:'rd_tr', n:'土耳其电台', s:'土耳其', p:{countrycode:'TR'}},
+    {k:'rd_mx', n:'墨西哥电台', s:'墨西哥', p:{countrycode:'MX'}},
+    {k:'rd_ar', n:'阿根廷电台', s:'阿根廷', p:{countrycode:'AR'}},
+    {k:'rd_nl', n:'荷兰电台', s:'荷兰', p:{countrycode:'NL'}},
+    {k:'rd_se', n:'瑞典电台', s:'瑞典', p:{countrycode:'SE'}},
+    {k:'rd_pl', n:'波兰电台', s:'波兰', p:{countrycode:'PL'}},
+    {k:'rd_jazz', n:'爵士电台', s:'爵士', p:{tag:'jazz'}},
+    {k:'rd_blues', n:'蓝调电台', s:'蓝调', p:{tag:'blues'}},
+    {k:'rd_classical', n:'古典电台', s:'古典', p:{tag:'classical'}},
+    {k:'rd_opera', n:'歌剧电台', s:'歌剧', p:{tag:'opera'}},
+    {k:'rd_rock', n:'摇滚电台', s:'摇滚', p:{tag:'rock'}},
+    {k:'rd_pop', n:'流行电台', s:'流行', p:{tag:'pop'}},
+    {k:'rd_electronic', n:'电子电台', s:'电子', p:{tag:'electronic'}},
+    {k:'rd_dance', n:'舞曲电台', s:'舞曲', p:{tag:'dance'}},
+    {k:'rd_house', n:'浩室电台', s:'浩室', p:{tag:'house'}},
+    {k:'rd_techno', n:'Techno 电台', s:'Techno', p:{tag:'techno'}},
+    {k:'rd_trance', n:'Trance 电台', s:'Trance', p:{tag:'trance'}},
+    {k:'rd_ambient', n:'氛围电台', s:'氛围', p:{tag:'ambient'}},
+    {k:'rd_chillout', n:'轻音乐电台', s:'轻音乐', p:{tag:'chillout'}},
+    {k:'rd_lofi', n:'Lo-Fi 电台', s:'Lo-Fi', p:{tag:'lofi'}},
+    {k:'rd_hiphop', n:'嘻哈电台', s:'嘻哈', p:{tag:'hip hop'}},
+    {k:'rd_rnb', n:'R&B 电台', s:'R&B', p:{tag:'rnb'}},
+    {k:'rd_soul', n:'灵魂电台', s:'灵魂', p:{tag:'soul'}},
+    {k:'rd_funk', n:'放克电台', s:'放克', p:{tag:'funk'}},
+    {k:'rd_disco', n:'迪斯科电台', s:'迪斯科', p:{tag:'disco'}},
+    {k:'rd_reggae', n:'雷鬼电台', s:'雷鬼', p:{tag:'reggae'}},
+    {k:'rd_latin', n:'拉丁电台', s:'拉丁', p:{tag:'latin'}},
+    {k:'rd_country', n:'乡村电台', s:'乡村', p:{tag:'country'}},
+    {k:'rd_folk', n:'民谣电台', s:'民谣', p:{tag:'folk'}},
+    {k:'rd_metal', n:'金属电台', s:'金属', p:{tag:'metal'}},
+    {k:'rd_punk', n:'朋克电台', s:'朋克', p:{tag:'punk'}},
+    {k:'rd_indie', n:'独立电台', s:'独立', p:{tag:'indie'}},
+    {k:'rd_oldies', n:'怀旧老歌', s:'老歌', p:{tag:'oldies'}},
+    {k:'rd_80s', n:'80 年代', s:'80s', p:{tag:'80s'}},
+    {k:'rd_90s', n:'90 年代', s:'90s', p:{tag:'90s'}},
+    {k:'rd_anime', n:'动漫电台', s:'动漫', p:{tag:'anime'}},
+    {k:'rd_soundtrack', n:'原声电台', s:'原声', p:{tag:'soundtrack'}},
+    {k:'rd_kpop', n:'K-Pop 电台', s:'K-Pop', p:{tag:'kpop'}},
+    {k:'rd_jpop', n:'J-Pop 电台', s:'J-Pop', p:{tag:'jpop'}},
+    {k:'rd_bollywood', n:'宝莱坞电台', s:'宝莱坞', p:{tag:'bollywood'}},
+    {k:'rd_bossanova', n:'巴萨诺瓦电台', s:'Bossa', p:{tag:'bossanova'}},
+    {k:'rd_tango', n:'探戈电台', s:'探戈', p:{tag:'tango'}},
+    {k:'rd_world', n:'世界音乐电台', s:'世界', p:{tag:'world'}},
+    {k:'rd_gospel', n:'福音电台', s:'福音', p:{tag:'gospel'}},
+    {k:'rd_celtic', n:'凯尔特电台', s:'凯尔特', p:{tag:'celtic'}}
+  ];
+  var RD_KEYS=GX_RD.map(function(c){ return c.k; });
+  GX_RD.forEach(function(ch){
+    var desc = ch.p._soma ? 'SomaFM 全部 51 个免费频道 · 电子/氛围/独立/复古'
+      : ch.p._rp ? 'Radio Paradise 5 路高音质混音'
+      : ch.p.tag ? ('全球电台 · 曲风 '+ch.p.tag) : ('全球电台 · 国家/地区 '+ch.p.countrycode);
+    META[ch.k]={ n:ch.n, short:ch.s||ch.n, i:'fa-tower-broadcast', c:'var(--accent)', d:desc, kw:ch.p.tag||'' };
+  });
   var onState=getS('on',{});
   function enabled(k){ return onState[k]!==0; }
   function setEnabled(k,v){ onState[k]=v?1:0; setS('on',onState); }
@@ -7388,6 +7481,30 @@ window.__medMark=medMark;
 /* ---------- 3. 各音源适配器（v3：多通道 + 快速熔断 + 酷我 JSONP） ---------- */
   var AD={};
 
+  /* 3.0a 通用 JSONP / 脚本注入：酷我 r.s、酷狗 songsearch_v2 无 CORS 头，但可直接用 <script> 加载 */
+  function gxJsonp(url, cbParam, ms){
+    return new Promise(function(res, rej){
+      var cb='__gxc'+Math.random().toString(36).slice(2,9);
+      var sc=document.createElement('script'), done=false, to=null;
+      function fin(ok, v){
+        if(done) return; done=true;
+        try{ clearTimeout(to); }catch(e){}
+        try{ delete window[cb]; }catch(e){ try{ window[cb]=undefined; }catch(_){} }
+        try{ sc.onload=null; sc.onerror=null; if(sc.parentNode) sc.parentNode.removeChild(sc); }catch(e){}
+        ok ? res(v) : rej(v instanceof Error ? v : new Error(String(v||'脚本接口失败')));
+      }
+      to=setTimeout(function(){ fin(false, new Error('脚本接口超时')); }, ms||6500);
+      window[cb]=function(d){ fin(true, d); };
+      sc.onerror=function(){ fin(false, new Error('脚本接口不可达')); };
+      sc.onload=function(){ setTimeout(function(){ if(!done) fin(false, new Error('脚本接口无响应')); }, 60); };
+      sc.async=true; sc.src=url+((url.indexOf('?')>=0?'&':'?')+cbParam+'='+cb);
+      (document.head||document.documentElement).appendChild(sc);
+    });
+  }
+  function gxClean(t){
+    return String(t==null?'':t).replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim();
+  }
+
   /* 3.0 GD 音乐台「快速通道」：直连 4.5s → 失败后熔断 45s。
      原 gdGet 的兜底会串行尝试 3 个公共 CORS 代理（各 7s）+ 第二个失效域名 + JSONP，
      一旦 GD 在某网络下不通，单次请求会被拖到 40s+，这正是「一直匹配、一直切歌」的元凶之一。 */
@@ -7429,28 +7546,32 @@ window.__medMark=medMark;
     return { id:id||('mt_'+stripTxt(it.title).slice(0,16)+'_'+stripTxt(it.author).slice(0,8)), name:it.title||'', artist:it.author||'', album:'', pic:'', source:src, _lrc:'', _pic:'' };
   }
 
-  /* 3.1 全球电台（Radio Browser 公共 API，CORS:*）：7 万+ 免费网络电台，搜索即播 */
+  /* 3.1 全球电台（Radio Browser 公共 API，CORS:*）+ 频道过滤器：曲风 / 国家 / SomaFM / Radio Paradise */
   var RADIO_HOSTS=['https://de1.api.radio-browser.info','https://de2.api.radio-browser.info','https://nl1.api.radio-browser.info'];
-  function radioSearch(kw, page){
-    var off=(Math.max(1,+page||1)-1)*20;
-    var qs='/json/stations/search?limit=20&offset='+off+'&hidebroken=true&order=clickcount&reverse=true&name='+encodeURIComponent(kw);
+  function radioStations(params, limit, offset){
+    var qs='/json/stations/search?limit='+(limit||20)+'&offset='+(offset||0)+'&hidebroken=true&order=clickcount&reverse=true';
+    for(var k in params){ if(params[k]!==undefined && params[k]!=='' && params[k]!==null) qs+='&'+k+'='+encodeURIComponent(params[k]); }
     var i=0;
     function attempt(){
       if(i>=RADIO_HOSTS.length) return Promise.resolve([]);
       var host=RADIO_HOSTS[i++];
       return fetchJson(host+qs, 4500).then(function(d){ return Array.isArray(d)?d:[]; }).catch(function(){ return attempt(); });
     }
-    return attempt().then(function(arr){
-      var out=[];
-      (arr||[]).forEach(function(st){
-        var u=String(st.url_resolved||st.url||'');
-        if(!/^https:\/\//i.test(u)) return;            /* 只收 https 流，避免 https 页面混合内容被拦 */
-        if(!st.name) return;
-        var tags=String(st.tags||'').split(',').filter(Boolean).slice(0,3).join(' / ');
-        out.push({ id:String(st.stationuuid||''), name:String(st.name).trim().slice(0,60), artist:(tags||st.country||st.language||'网络电台'), album:(st.country||'全球电台'), pic:(st.favicon||''), source:'radio', _url:u, ep:0, _radio:1 });
-      });
-      return out;
+    return attempt();
+  }
+  function mapRadioStations(arr, srcKey){
+    var out=[];
+    (arr||[]).forEach(function(st){
+      var u=String(st.url_resolved||st.url||'');
+      if(!/^https:\/\//i.test(u)) return;            /* 只收 https 流，避免 https 页面混合内容被拦 */
+      if(!st.name) return;
+      var tags=String(st.tags||'').split(',').filter(Boolean).slice(0,3).join(' / ');
+      out.push({ id:String(st.stationuuid||''), name:String(st.name).trim().slice(0,60), artist:(tags||st.country||st.language||'网络电台'), album:(st.country||'全球电台'), pic:(st.favicon||''), source:srcKey||'radio', _url:u, ep:0, _radio:1 });
     });
+    return out;
+  }
+  function radioSearch(kw, page){
+    return radioStations({name:kw}, 20, (Math.max(1,+page||1)-1)*20).then(function(arr){ return mapRadioStations(arr,'radio'); });
   }
 
   AD.netease={
@@ -7511,11 +7632,25 @@ window.__medMark=medMark;
     },
     url: function(s, br){
       var kw=((s.name||'')+' '+(s.artist||'')).trim();
-      return fetchJson('https://api.vkeys.cn/v2/music/tencent?word='+encodeURIComponent(kw)+'&choose=1', 5500).then(function(d){
-        var u=d&&d.data&&d.data.url;
-        if(!u) throw new Error('VKeys 无地址');
-        return {url:safeHttps(u), br:br};
-      });
+      var mid=String(s._mid||s.mid||'').trim();
+      function viaVk(){
+        return fetchJson('https://api.vkeys.cn/v2/music/tencent?word='+encodeURIComponent(kw)+'&choose=1', 5000).then(function(d){
+          var u=d&&d.data&&d.data.url; if(!u) throw new Error('VKeys 无地址'); return {url:safeHttps(u), br:br, via:'VKeys'};
+        });
+      }
+      function viaCy(){
+        if(!mid) throw new Error('无 mid');
+        return fetchJson('https://cyapi.top/API/qq_music.php?apikey=1ffdf5733f5d538760e63d7e46ba17438d9f7b9dfc18c51be1109386fd74c3a1&type=json&mid='+encodeURIComponent(mid), 5500).then(function(d){
+          var u=d&&d.url; if(!u) throw new Error('迟言通道无地址'); return {url:safeHttps(u), br:br, via:'迟言'};
+        });
+      }
+      function viaXh(){
+        if(!mid) throw new Error('无 mid');
+        return fetchJson('https://api.xunhuisi.store/API/QQMusic/Song.php?mid='+encodeURIComponent(mid), 5500).then(function(d){
+          var u=d&&(d.music_url||d.url); if(!u) throw new Error('巡回寺通道无地址'); return {url:safeHttps(u), br:br, via:'巡回寺'};
+        });
+      }
+      return seq([viaVk, viaCy, viaXh]);
     },
     lyric: function(s){
       var tries=[];
@@ -7533,15 +7668,220 @@ window.__medMark=medMark;
     pic: function(s){ return Promise.resolve({url:s.pic||''}); }
   };
 
+  /* 3.2 千千音乐（91q 官方接口 · MD5 签名 · CORS:*） */
+  var GX91_APPID='16073360', GX91_SECRET='0b50b02fd0d73a9c4c8c3a781c30845f';
+  function gx91Signed(p){
+    var o={}; for(var k in p) o[k]=p[k];
+    o.timestamp=Math.floor(now()/1000);
+    var ks=Object.keys(o).sort(), str='';
+    ks.forEach(function(k){ str+=(str?'&':'')+k+'='+o[k]; });
+    o.sign=gxMd5(str+GX91_SECRET);
+    return o;
+  }
+  function gx91Get(path, params){
+    var q=Object.keys(params).map(function(k){ return k+'='+encodeURIComponent(params[k]); }).join('&');
+    var url='https://music.91q.com'+path+'?'+q;
+    function go(hdr){
+      return new Promise(function(res, rej){
+        var c=null; try{ c=new AbortController(); }catch(e){}
+        var to=setTimeout(function(){ try{ c&&c.abort(); }catch(e){} rej(new Error('千千音乐超时')); }, 6500);
+        fetch(url,{headers:hdr||{}, signal:c?c.signal:undefined, credentials:'omit', mode:'cors'}).then(function(r){
+          clearTimeout(to);
+          if(!r.ok) throw new Error('HTTP '+r.status);
+          return r.text().then(function(t){ try{ res(JSON.parse(t)); }catch(e){ throw new Error('千千音乐格式异常'); } });
+        }).catch(function(e){ clearTimeout(to); rej(e); });
+      });
+    }
+    return go({'from':'web'}).catch(function(){ return go(undefined); });
+  }
+  AD.qianqian={
+    hasUrl:true,
+    search:function(kw, page){
+      var pm=gx91Signed({appid:GX91_APPID, type:1, word:kw, pageNo:Math.max(1,+page||1), pageSize:20});
+      return gx91Get('/v1/search', pm).then(function(d){
+        var arr=(d&&d.data&&d.data.typeTrack)||[];
+        return arr.filter(function(it){ return it && it.id && !it.isVip; }).map(function(it){
+          var art=Array.isArray(it.artist)?it.artist.map(function(a){ return (a&&a.name)||''; }).filter(Boolean).join(' / '):(it.artist||'');
+          return { id:String(it.id), name:gxClean(it.title||''), artist:art, album:it.albumTitle||'', pic:it.pic||'', source:'qianqian', _dur:it.duration||'' };
+        });
+      });
+    },
+    url:function(s, br){
+      var pm=gx91Signed({appid:GX91_APPID, TSID:String(s.id||'')});
+      return gx91Get('/v1/song/tracklink', pm).then(function(d){
+        var p=d&&d.data&&d.data.path;
+        if(!p) throw new Error('千千音乐：VIP 或无版权曲目');
+        return {url:safeHttps(p), br:128};
+      });
+    },
+    lyric:function(){ return Promise.reject(new Error('无歌词')); },
+    pic:function(s){ return Promise.resolve({url:s.pic||''}); }
+  };
+
+  /* 3.3 酷我音乐（搜索 JSONP · 念心网关 302 直链） */
+  AD.kuwo={
+    hasUrl:true,
+    search:function(kw, page){
+      var pn=Math.max(0,(+page||1)-1);
+      var u='https://search.kuwo.cn/r.s?all='+encodeURIComponent(kw)+'&ft=music&itemset=web_2013&client=kt&pn='+pn+'&rn=20&rformat=json&encoding=utf8';
+      return gxJsonp(u, 'callback', 6500).then(function(d){
+        var arr=(d&&d.abslist)||[];
+        return arr.map(function(it){
+          var rid=String(it.MUSICRID||it.DC_TARGETID||'').replace(/^MUSIC_/,'');
+          if(!rid || !/^\d+$/.test(rid)) return null;
+          var pic=''; if(it.web_albumpic_short) pic='https://img4.kuwo.cn/star/albumcover/'+String(it.web_albumpic_short).replace(/^\//,'');
+          return { id:rid, name:gxClean(it.SONGNAME||it.NAME||''), artist:gxClean(it.ARTIST||'').replace(/\\u0026|\\\\u0026/g,' & '), album:gxClean(it.ALBUM||''), pic:pic, source:'kuwo', _rid:rid, _dur:it.DURATION||'' };
+        }).filter(Boolean);
+      });
+    },
+    url:function(s, br){
+      var rid=String(s._rid||s.id||'').replace(/^MUSIC_/,'');
+      if(!/^\d+$/.test(rid)) return Promise.reject(new Error('酷我歌曲 ID 无效'));
+      return Promise.resolve({url:'https://music.nxinxz.com/kw.php?id='+rid+'&level=128k&type=mp3', br:128});
+    },
+    lyric:function(){ return Promise.reject(new Error('无歌词')); },
+    pic:function(s){ return Promise.resolve({url:s.pic||''}); }
+  };
+
+  /* 3.4 酷狗音乐（songsearch_v2 JSONP 目录 · 播放走跨源竞速） */
   AD.kugou={
     hasUrl:false,
-    search: function(kw, page){
-      return metingSearch('kugou', kw, page).then(function(arr){ return arr.map(function(it){ return metingSong(it,'kugou'); }); });
+    search:function(kw, page){
+      var u='https://songsearch.kugou.com/song_search_v2?keyword='+encodeURIComponent(kw)+'&page='+Math.max(1,+page||1)+'&pagesize=20&platform=WebFilter&tag=em&filter=2&iscorrection=1&privilege_filter=0';
+      return gxJsonp(u, 'callback', 6500).then(function(d){
+        var arr=(d&&d.data&&d.data.lists)||[];
+        return arr.map(function(it){
+          if(!it || !it.FileHash) return null;
+          var pic=String(it.Image||'').replace('{size}','400').replace(/^http:\/\//i,'https://');
+          var nm=gxClean(it.SongName||''); if(!nm) return null;
+          return { id:String(it.FileHash), name:nm, artist:gxClean(it.SingerName||''), album:gxClean(it.AlbumName||''), pic:pic, source:'kugou', _hash:it.FileHash, _dur:it.Duration||'' };
+        }).filter(Boolean);
+      }).catch(function(){
+        return metingSearch('kugou', kw, page).then(function(arr2){ return arr2.map(function(it){ return metingSong(it,'kugou'); }); });
+      });
     },
-    url: function(){ return Promise.reject(new Error('酷狗直链通道维护中，改走跨源竞速')); },
-    lyric: function(){ return Promise.reject(new Error('无歌词')); },
-    pic: function(s){ return Promise.resolve({url:s.pic||s._pic||''}); }
+    url:function(){ return Promise.reject(new Error('酷狗直链需版权授权，自动跨源竞速播放')); },
+    lyric:function(){ return Promise.reject(new Error('无歌词')); },
+    pic:function(s){ return Promise.resolve({url:s.pic||s._pic||''}); }
   };
+
+  /* 3.5 喜马拉雅（revision/search · CORS:* · 直链可播） */
+  AD.ximalaya={
+    hasUrl:true,
+    search:function(kw, page){
+      var p=Math.max(1,+page||1);
+      var u='https://www.ximalaya.com/revision/search?kw='+encodeURIComponent(kw)+'&page='+p+'&core=track&spellchecker=true&condition=relation&rows=20&device=web';
+      return fetchJson(u, 6500).then(function(d){
+        var arr=((((d||{}).data||{}).result||{}).response||{}).docs||[];
+        return arr.map(function(it){
+          if(!it) return null;
+          var paid=String(it.is_paid).toLowerCase();
+          if(paid==='true' || paid==='1') return null;
+          var u1=it.play_path_64||it.play_path_aacv164||it.play_path_aacv224||'';
+          if(!u1) return null;
+          var pic=String(it.cover_path||''); if(pic.indexOf('//')===0) pic='https:'+pic;
+          return { id:String(it.id), name:gxClean(it.title||''), artist:gxClean(it.nickname||'喜马拉雅'), album:gxClean(it.album_title||''), pic:pic, source:'ximalaya', _url:safeHttps(u1), _dur:it.duration||'' };
+        }).filter(Boolean);
+      });
+    },
+    url:function(s, br){ if(!s._url) return Promise.reject(new Error('喜马拉雅无播放地址')); return Promise.resolve({url:safeHttps(s._url), br:64}); },
+    lyric:function(){ return Promise.reject(new Error('无歌词')); },
+    pic:function(s){ return Promise.resolve({url:s.pic||''}); }
+  };
+
+  /* 3.6 SomaFM（51 个免费频道 · channels.json 元数据 + ice1 直链 128k mp3） */
+  var GX_SOMA=null;
+  function gxSomaChannels(){
+    if(GX_SOMA) return Promise.resolve(GX_SOMA);
+    return fetchJson('https://somafm.com/channels.json', 8000).then(function(d){
+      var ch=(d&&d.channels)||[];
+      if(ch.length) GX_SOMA=ch;
+      return ch;
+    });
+  }
+  function gxSomaMap(ch){
+    var pic=String(ch.image||ch.largeimage||''); if(pic.indexOf('//')===0) pic='https:'+pic;
+    var id=String(ch.id||'');
+    return { id:'soma_'+id, name:String(ch.title||id), artist:(ch.genre||ch.id||'SomaFM')+' · SomaFM', album:'SomaFM'+(ch.dj?(' · '+ch.dj):''), pic:pic, source: arguments.length>1?arguments[1]:'somafm', _url:'https://ice1.somafm.com/'+id+'-128-mp3', ep:0, _radio:1 };
+  }
+  var GX_SOMA_CN={'爵士':'jazz','电子':'electronic','摇滚':'rock','民谣':'folk','轻松':'chill','放松':'chill','氛围':'ambient','复古':'retro','独立':'indie','圣诞':'christmas','舞曲':'dance','迪斯科':'disco','冥想':'spa','空间':'space','实验':'experimental','世界':'world','嘻哈':'hip','放克':'funk','乡村':'country','金属':'metal','流行':'pop','布鲁斯':'blues','蓝调':'blues','雷鬼':'reggae','迷幻':'psychedelic','怀旧':'oldies'};
+  AD.somafm={
+    hasUrl:true,
+    search:function(kw, page){
+      if((+page||1)>1) return Promise.resolve([]);
+      var k=String(kw||'').trim().toLowerCase(); if(!k) return Promise.resolve([]);
+      if(k==='*'||k==='all'||k==='somafm') return gxSomaChannels().then(function(chs){ return chs.map(function(c){ return gxSomaMap(c,'somafm'); }); });
+      return gxSomaChannels().then(function(chs){
+        var alts=[k]; if(GX_SOMA_CN[k]) alts.push(GX_SOMA_CN[k]);
+        var hits=chs.filter(function(ch){
+          var hay=(String(ch.title||'')+' '+String(ch.description||'')+' '+String(ch.genre||'')+' '+String(ch.id||'')+' '+String(ch.dj||'')).toLowerCase();
+          return alts.some(function(t){ return hay.indexOf(t)>=0; });
+        });
+        return hits.map(function(c){ return gxSomaMap(c,'somafm'); });
+      });
+    },
+    url:function(s, br){ if(!s._url) return Promise.reject(new Error('无频道地址')); return Promise.resolve({url:s._url, br:0}); },
+    lyric:function(){ return Promise.reject(new Error('电台无歌词')); },
+    pic:function(s){ return Promise.resolve({url:s.pic||''}); }
+  };
+
+  /* 3.7 Radio Paradise（5 路高音质混音 · 免费公开流） */
+  var GX_RP_LIST=[
+    {id:'rp_main', name:'Radio Paradise · Main Mix', artist:'Eclectic · 经典/民谣/摇滚混音', _url:'https://stream.radioparadise.com/mp3-128', kw:'main eclectic 综合 经典 民谣 摇滚 流行'},
+    {id:'rp_mellow', name:'Radio Paradise · Mellow Mix', artist:'Mellow · 舒缓/原声', _url:'https://stream.radioparadise.com/mellow-128', kw:'mellow 舒缓 轻 music chill'},
+    {id:'rp_rock', name:'Radio Paradise · Rock Mix', artist:'Rock · 摇滚', _url:'https://stream.radioparadise.com/rock-128', kw:'rock 摇滚'},
+    {id:'rp_global', name:'Radio Paradise · Global Mix', artist:'Global · 世界音乐', _url:'https://stream.radioparadise.com/global-128', kw:'global 世界 world'},
+    {id:'rp_beyond', name:'Radio Paradise · Beyond Mix', artist:'Beyond · 前卫/电子/实验', _url:'https://stream.radioparadise.com/beyond-128', kw:'beyond 电子 实验 electronic'}
+  ];
+  function gxRpRows(srcKey){
+    return GX_RP_LIST.map(function(x){
+      return { id:x.id, name:x.name, artist:x.artist, album:'Radio Paradise · 免费高音质电台', pic:'', source:srcKey||'rp', _url:x._url, ep:0, _radio:1 };
+    });
+  }
+  AD.rp={
+    hasUrl:true,
+    search:function(kw, page){
+      if((+page||1)>1) return Promise.resolve([]);
+      var k=String(kw||'').trim().toLowerCase(); if(!k) return Promise.resolve([]);
+      if(k==='*'||k==='all'||k==='rp'||k==='radio paradise'||k==='电台') return Promise.resolve(gxRpRows('rp'));
+      var hits=GX_RP_LIST.filter(function(x){ return (x.name+' '+x.kw+' radio paradise rp').toLowerCase().indexOf(k)>=0; });
+      return Promise.resolve(hits.map(function(x){ return { id:x.id, name:x.name, artist:x.artist, album:'Radio Paradise', pic:'', source:'rp', _url:x._url, ep:0, _radio:1 }; }));
+    },
+    url:function(s, br){ if(!s._url) return Promise.reject(new Error('无电台地址')); return Promise.resolve({url:s._url, br:0}); },
+    lyric:function(){ return Promise.reject(new Error('电台无歌词')); },
+    pic:function(s){ return Promise.resolve({url:s.pic||''}); }
+  };
+
+  /* 3.8 注册 68 路电台频道适配器 */
+  GX_RD.forEach(function(ch){
+    var p=ch.p||{};
+    var adap={
+      hasUrl:true,
+      search:function(kw, page){
+        if(p._soma) return AD.somafm.search('*', 1);
+        if(p._rp) return Promise.resolve(gxRpRows(ch.k));
+        var params={};
+        if(p.tag) params.tag=p.tag;
+        if(p.countrycode) params.countrycode=p.countrycode;
+        if(p.language) params.language=p.language;
+        var k=String(kw||'').trim();
+        if(k && k!=='radio' && k!=='*') params.name=k;
+        return radioStations(params, 20, (Math.max(1,+page||1)-1)*20).then(function(arr){ return mapRadioStations(arr, ch.k); });
+      },
+      url:function(s, br){ if(!s._url) return Promise.reject(new Error('无电台地址')); return Promise.resolve({url:s._url, br:0}); },
+      lyric:function(){ return Promise.reject(new Error('电台无歌词')); },
+      pic:function(s){ return Promise.resolve({url:s.pic||''}); }
+    };
+    /* 固定 source 为频道 key，保证播放时 badge 与重试路径一致 */
+    var _origSearch=adap.search;
+    adap.search=function(kw, page){
+      return _origSearch.call(adap, kw, page).then(function(arr){
+        (arr||[]).forEach(function(x){ x.source=ch.k; });
+        return arr||[];
+      });
+    };
+    AD[ch.k]=adap;
+  });
 
   AD.joox={
     hasUrl:true,
@@ -7715,7 +8055,7 @@ window.__medMark=medMark;
   }
 
   /* ---------- 6. 跨源同款匹配 ---------- */
-  var CROSS_KEYS=['netease','tencent','joox','kugou'];
+  var CROSS_KEYS=['netease','tencent','joox','qianqian','kuwo','ximalaya','kugou'];
   /* 单源快速同款匹配：只取相似度最高的一条（竞速引擎用） */
   function gxQuickMatch(k, song){
     var q=((song.name||'')+' '+(String(song.artist||'').split(/\s*\/\s*/)[0]||'')).trim();
@@ -7751,7 +8091,7 @@ window.__medMark=medMark;
       return all;
     });
   }
-  var SRC_PRIO={tencent:0, netease:1, joox:2, kugou:3, audius:4, itunes:5};
+  var SRC_PRIO={tencent:0, netease:1, qianqian:2, kuwo:3, joox:4, ximalaya:5, audius:6, kugou:7, itunes:8};
   function pickCandidates(list, max){
     max=max||3;
     list=list.slice().sort(function(a,b){
@@ -7933,17 +8273,21 @@ window.__medMark=medMark;
   }
   function gxBuildProviders(song, br){
     var provs=[], src=song.source||'netease';
+    var isRadio=!!(song._radio || src==='somafm' || src==='rp' || src==='radio' || String(src).indexOf('rd_')===0);
     /* ① 本源直链 */
     if(gxCanUrl(src)){
       provs.push({ key:src, delay:0, fn:function(){
         return getUrl(song, br).then(function(d){ if(!d||!d.url) throw new Error('无地址'); return {url:d.url, via:src, song:song, matched:false, br:d.br||br}; });
       }});
     }
+    if(isRadio) return provs;   /* 电台直播流只走本源地址，绝不跨源换成别的歌 */
     /* ② 跨源同款竞速：每个能出直链的源并行「搜同名 → 取地址」，谁先成功谁先试 */
-    ['netease','tencent','joox','audius'].forEach(function(k){
+    ['netease','tencent','joox','qianqian','kuwo','audius'].forEach(function(k){
       if(k===src || !gxCanUrl(k) || !enabled(k)) return;
       var delay=0;
-      if(k==='joox') delay=600;
+      if(k==='qianqian') delay=350;
+      if(k==='kuwo') delay=500;
+      if(k==='joox') delay=650;
       if(k==='audius') delay=1600;
       provs.push({ key:k, delay:delay, fn:function(){
         return gxQuickMatch(k, song).then(function(m){
@@ -8144,7 +8488,7 @@ window.__medMark=medMark;
     if(c.ep===1) label+=' · 试听';
     try{ updateSrcBadge(label, 'ok'); }catch(e){}
     gxLog({commit:label, ms:now()-A.t0, u:String(c.url).slice(0,64)});
-    try{ applyLyricFor(A.token, A.song, c.matched?c.song:null); }catch(e){}
+    try{ if(A.song && (A.song._radio || String(A.song.source||'').indexOf('rd_')===0 || A.song.source==='somafm' || A.song.source==='rp' || A.song.source==='radio')) emptyLyric(); else applyLyricFor(A.token, A.song, c.matched?c.song:null); }catch(e){}
   }
 
   function gxFail(A, msg){
@@ -8157,6 +8501,27 @@ window.__medMark=medMark;
     gxLog({fail:(s.name||'')+' / '+(msg||''), tries:A.attempts, ms:now()-A.t0});
   }
   function failOrSkip(token, song){ var A=GX.active; if(A && A.token===token) gxFail(A); }
+
+  /* 8.7 严格「零自动切歌」：整曲播完 / 试听播完 / 电台结束，一律停在当前歌曲并提示原因，
+     不调用 nextPlay / playNextByMode / playFrom / 轮播自动下一首，也不原地重播。 */
+  function gxOnEnded(){
+    var A=GX.active, s=(A&&A.song)||curSong||{};
+    var isRadio = !!(s._radio || s.source==='somafm' || s.source==='rp' || (s.source||'').indexOf('rd_')===0);
+    var isPreview = (A && A.cur && A.cur.ep===1) || s.ep===1 || s.source==='itunes';
+    try{ manualPaused=true; }catch(e){}
+    try{ setPlaying(false); }catch(e){}
+    if(isRadio){
+      updateSrcBadge('已停播 · 不自动换台','ok');
+      try{ toast('《'+(s.name||'电台')+'》已停止播放 · 已关闭自动切换，点播放键可重新收听'); }catch(e){}
+    } else if(isPreview){
+      updateSrcBadge('试听片段已结束 · 不切歌','ok');
+      try{ toast('《'+(s.name||'')+'》是 30 秒试听片段，已播完 · 已关闭自动切歌，可手动点下一首'); }catch(e){}
+    } else {
+      updateSrcBadge('已播完 · 不切歌','ok');
+      try{ toast('《'+(s.name||'')+'》已播放完毕 · 已关闭自动切歌，请手动选择下一首'); }catch(e){}
+    }
+    gxLog({ended:String(s.name||'').slice(0,30), autoSkip:0});
+  }
 
   /* ---------- 9. 下载 / 缓存 ---------- */
   var dlTasks=getS('dl_tasks', []);
@@ -8440,13 +8805,22 @@ window.__medMark=medMark;
   function renderSrcCenter(){
     var box=$safe('gxSrcList');
     if(box){
-      box.innerHTML=ALL_KEYS.map(function(k){
+      var rows=ALL_KEYS.map(function(k){
         var m=META[k];
         return '<div class="gx-src"><span class="gx-ico" style="--c:'+m.c+'"><i class="fa-solid '+m.i+'"></i></span>'+
           '<div class="gx-src-i"><b>'+esc(m.n)+' '+healthState(k)+'</b><small>'+esc(m.d)+'</small></div>'+
           '<div class="sw'+(enabled(k)?' on':'')+'" data-gk="'+k+'" title="启用 / 停用"></div></div>';
       }).join('');
+      var rd=GX_RD.map(function(ch){
+        var on = curSourceSel===ch.k;
+        return '<span class="gx-rdchip'+(on?' on':'')+'" data-rd="'+esc(ch.k)+'" title="'+esc(META[ch.k].d)+'">'+esc(ch.n)+'</span>';
+      }).join('');
+      box.innerHTML=rows+
+        '<div class="gx-rdhead"><i class="fa-solid fa-tower-broadcast"></i> 全球电台频道 <small>'+GX_RD.length+' 路 · 点一下直接收听</small></div>'+
+        '<div class="gx-rdgrid">'+rd+'</div>';
       box.onclick=function(e){
+        var rdc=e.target.closest?e.target.closest('[data-rd]'):null;
+        if(rdc){ openRadioChannel(rdc.getAttribute('data-rd')); return; }
         var sw=e.target.closest?e.target.closest('.sw'):null; if(!sw) return;
         var k=sw.getAttribute('data-gk'); setEnabled(k, !enabled(k)); sw.classList.toggle('on', enabled(k));
         if(curSourceSel===k && !enabled(k)) curSourceSel='all';
@@ -8460,7 +8834,7 @@ window.__medMark=medMark;
       else { var ok=keys.filter(function(k){ return hh[k].ok; }).length; hs.textContent='· 上次体检 '+fmtTime(Math.max.apply(null, keys.map(function(k){ return hh[k].t; })))+' · 可用 '+ok+'/'+keys.length; }
     }
     renderPlugList();
-    var st=$safe('gxStatSrc'); if(st) st.textContent=String(ORDER.filter(enabled).length + plugins.filter(function(p){ return p.enabled!==false; }).length);
+    var st=$safe('gxStatSrc'); if(st) st.textContent=String(ORDER.filter(enabled).length + GX_RD.length + plugins.filter(function(p){ return p.enabled!==false; }).length);
   }
   function renderPlugList(){
     var box=$safe('gxPlugList'); if(!box) return;
@@ -8600,11 +8974,15 @@ window.__medMark=medMark;
   /* ---------- 13. 搜索摘要 ---------- */
   function renderSummary(){
     var box=$safe('gxSum'); if(!box) return;
-    var nOn=ORDER.filter(enabled).length + plugins.filter(function(p){ return p.enabled!==false; }).length;
-    if(!GX.lastCounts || !GX.lastKeys){ box.innerHTML='已启用 <b>'+nOn+'</b> 路音源 · 并行竞速解析 · 多源同款兜底 · 实测可播才出声'; return; }
+    var nPlat=ORDER.filter(enabled).length, nPlug=plugins.filter(function(p){ return p.enabled!==false; }).length;
+    if(!GX.lastCounts || !GX.lastKeys){
+      box.innerHTML='<b>'+nPlat+'</b> 路音乐平台 + <b>'+GX_RD.length+'</b> 路全球电台频道'+(nPlug?(' + <b>'+nPlug+'</b> 个插件'):'')+' 已就绪 · 并行竞速解析 · 实测可播才出声 · 不自动切歌';
+      return;
+    }
     var total=0;
     var parts=GX.lastKeys.map(function(k){ var c=GX.lastCounts[k]||0; total+=c; return '<b>'+esc(shortOf(k))+'</b> '+c; });
-    box.innerHTML='「'+esc(GX.lastKw||'')+'」全网聚合：'+parts.join(' · ')+' · 共 <b>'+total+'</b> 条';
+    var kwShow=(String(GX.lastKw||'')==='radio' && GX.lastKeys.length===1 && String(GX.lastKeys[0]||'').indexOf('rd_')===0) ? nameOf(GX.lastKeys[0]) : (GX.lastKw||'');
+    box.innerHTML='「'+esc(kwShow)+'」'+(GX.lastKeys.length>1?'全网聚合':'')+'：'+parts.join(' · ')+' · 共 <b>'+total+'</b> 条';
   }
 
   /* ---------- 14. 覆盖原页面函数（接入整合层） ---------- */
@@ -8615,8 +8993,8 @@ window.__medMark=medMark;
     exportJSON:exportJSON, openImport:openImport, doImport:doImport, renderDlUI:renderDlUI,
     renderSummary:renderSummary, healthCheck:healthCheck, lastCounts:null, lastKeys:null, lastKw:'',
     active:null, token:0, getQueue:function(){ return queue; }, getLrc:function(){ return lrc; }, getCur:function(){ return curSong; },
-    engine:'v3-race', log:function(){ return GX_LOG.slice(); }, retry:function(){ gxPlay(curIdx); }, canUrl:gxCanUrl,
-    crossKeys:CROSS_KEYS, gdAlive:gdAlive
+    engine:'v4-noskip', log:function(){ return GX_LOG.slice(); }, retry:function(){ gxPlay(curIdx); }, canUrl:gxCanUrl,
+    crossKeys:CROSS_KEYS, gdAlive:gdAlive, onEnded:gxOnEnded, rd:GX_RD, openRadioChannel:function(k){ openRadioChannel(k); }
   };
   window.SLGX=GX;
 
@@ -8626,17 +9004,21 @@ window.__medMark=medMark;
   var _mkRec0=mkRec;
   mkRec=function(s){
     var r=_mkRec0(s);
-    ['_url','_lrc','_pic','_p','ep','_mid','_pay','_dur','sName'].forEach(function(k){ if(s && s[k]!==undefined && s[k]!=='') r[k]=s[k]; });
+    ['_url','_lrc','_pic','_p','ep','_mid','_pay','_dur','sName','_radio'].forEach(function(k){ if(s && s[k]!==undefined && s[k]!=='') r[k]=s[k]; });
     if(!r.sName) r.sName=nameOf(s?s.source:'');
     return r;
   };
 
   doSearch=function(kw, src, pageN){
     kw=String(kw||'').trim(); if(!kw) return Promise.resolve([]);
+    var myReq=(typeof reqId!=='undefined')?reqId:-1;
+    var snap={c:GX.lastCounts,k:GX.lastKeys,w:GX.lastKw};
     var sel=(!src || src==='all')? 'all' : src;
     return search(kw, sel, pageN||1).then(function(arr){
       var out=[]; arr.forEach(function(s){ if(!blocked(s)) out.push(s); });
-      renderSummary();
+      /* 只让「最新一次搜索」更新摘要，避免旧请求晚到把新频道的摘要覆盖掉 */
+      if(myReq>=0 && myReq!==reqId){ GX.lastCounts=snap.c; GX.lastKeys=snap.k; GX.lastKw=snap.w; }
+      else renderSummary();
       return out;
     });
   };
@@ -8701,13 +9083,60 @@ window.__medMark=medMark;
     ORDER.forEach(function(k){ if(enabled(k) || curSourceSel===k) items.push([k, META[k].short]); });
     plugins.forEach(function(p){ if(p.enabled!==false || curSourceSel===pluginKey(p)) items.push([pluginKey(p), p.name]); });
     items.push(['off','离线库']);
-    box.innerHTML=items.map(function(x){ return '<span class="chip'+(curSourceSel===x[0]?' on':'')+'" data-s="'+esc(x[0])+'">'+esc(x[1])+'</span>'; }).join('');
+    var curRd=(curSourceSel||'').indexOf('rd_')===0 ? curSourceSel : '';
+    var html='<select class="chip gx-rdsel'+(curRd?' on':'')+'" id="gxRdSel" aria-label="全球电台频道" title="全球电台频道 · '+GX_RD.length+' 路">'+
+      '<option value="">📻 电台频道 '+GX_RD.length+' 路 ▾</option>'+
+      GX_RD.map(function(ch){ return '<option value="'+esc(ch.k)+'"'+(curSourceSel===ch.k?' selected':'')+'>'+esc(ch.n)+'</option>'; }).join('')+
+      '</select>';
+    html+=items.map(function(x){ return '<span class="chip'+(curSourceSel===x[0]?' on':'')+'" data-s="'+esc(x[0])+'">'+esc(x[1])+'</span>'; }).join('');
+    box.innerHTML=html;
     box.onclick=function(e){
+      if(e.target && e.target.closest && e.target.closest('select')) return;
       var c=e.target.closest?e.target.closest('.chip'):null; if(!c) return;
       curSourceSel=c.getAttribute('data-s'); S.src=curSourceSel; LS.set(); renderSrcTabs();
       if($safe('kw') && $safe('kw').value.trim()) runSearch();
     };
+    var sel=$safe('gxRdSel');
+    if(sel) sel.onchange=function(){
+      var v=sel.value; if(!v) return;
+      curSourceSel=v; S.src=v; LS.set(); renderSrcTabs();
+      var kwEl=$safe('kw'); if(kwEl) kwEl.value='';
+      runSearch();
+    };
     renderSummary();
+  };
+
+  /* 电台频道直达：从音源中心点频道 → 自动打开搜索页并载入该频道电台 */
+  function openRadioChannel(k){
+    if(!META[k]) return;
+    curSourceSel=k; S.src=k; LS.set(); renderSrcTabs();
+    var kwEl=$safe('kw'); if(kwEl) kwEl.value='';
+    closeAllSheets();
+    setTimeout(function(){
+      var hs=$safe('hSearch'); if(hs) hs.click();
+      setTimeout(function(){ try{ runSearch(); }catch(e){} }, 90);
+    }, 80);
+  }
+
+  /* 电台频道没有关键词也能搜：选中的是 rd_ 频道且输入框为空时，按频道标签/国家直接拉取电台 */
+  var _runSearch0=runSearch;
+  runSearch=function(){
+    var kwEl=$safe('kw');
+    if(kwEl && !String(kwEl.value||'').trim() && curSourceSel && curSourceSel.indexOf('rd_')===0){
+      var nm=nameOf(curSourceSel);
+      try{ pushHist(nm); renderHist(); }catch(e){}
+      searchTags=['radio']; searchPage=1; searchBusy=false; searchNoMore=false; searchRes=[];
+      var box=$safe('sList'); if(box) box.innerHTML='<div class="load">正在载入 '+esc(nm)+'…</div>';
+      var my=++reqId;
+      doSearch('radio', curSourceSel, 1).then(function(arr){
+        if(my!==reqId) return;
+        if(!box) return;
+        if(!arr.length){ box.innerHTML='<div class="empty">「'+esc(nm)+'」暂时没有可用电台，换个频道试试</div>'; return; }
+        searchRes=arr; renderSearch(arr); renderSummary();
+      }).catch(function(){ if(my===reqId && box) box.innerHTML='<div class="empty">电台频道加载失败，请稍后重试</div>'; });
+      return;
+    }
+    _runSearch0();
   };
 
   openMenu=function(song, from, arr){
@@ -8981,6 +9410,19 @@ window.__medMark=medMark;
     proxyList = function(){ return []; };
   }catch(e){}
 
+  /* ---------- 14.7 用户手动点到「下一首 / 上一首 / 列表」之外，任何情况都不许自动切歌 ----------
+     主脚本对 au.onended 的最后一次包装会在播完后自动 nextPlay() / 单曲循环重播 / 播放页轮播自动下一首。
+     这里整段接管 onended：串烧模式（MED）继续走 medleyTick，其余一律交给 gxOnEnded 停在原地提示。 */
+  try{
+    au.onended=function(){
+      try{
+        if(typeof MED!=='undefined' && MED && MED.on){ try{ medleyTick(); }catch(e){} return; }
+        if(typeof DUAL!=='undefined' && DUAL && DUAL.on) return;
+      }catch(e){}
+      try{ gxOnEnded(); }catch(e){}
+    };
+  }catch(e){}
+
   /* 启动时初始化 */
   function initGX(){
     try{
@@ -8993,12 +9435,17 @@ window.__medMark=medMark;
       /* 设置面板中加一个入口 */
       var cs=$safe('csList');
       if(cs && !$safe('openSrcCenterBtn')){
-        cs.insertAdjacentHTML('beforebegin', '<div style="padding:6px 0 10px"><span class="btnp gx-primary" id="openSrcCenterBtn"><i class="fa-solid fa-satellite-dish"></i> 打开全网音源中心（7 大在线音源 + 离线曲库 + 插件扩展）</span></div>');
+        cs.insertAdjacentHTML('beforebegin', '<div style="padding:6px 0 10px"><span class="btnp gx-primary" id="openSrcCenterBtn"><i class="fa-solid fa-satellite-dish"></i> 打开全网音源中心（'+ORDER.length+' 路音乐平台 + '+GX_RD.length+' 路全球电台 + 离线曲库 + 插件扩展）</span></div>');
         $safe('openSrcCenterBtn').onclick=function(){ closeAllSheets(); setTimeout(openSrcCenter, 200); };
       }
       /* 播放页更多按钮：长按可换源？保持原行为，仅把菜单加上（openMenu 已覆盖） */
     }catch(e){ try{ console.warn('GX init', e); }catch(_){} }
   }
+  /* ---------- 15. md5（blueimp-md5 · MIT）— 千千音乐 91q 请求签名 ---------- */
+  var gxMd5=(function(){
+!function(n){"use strict";function d(n,t){var r=(65535&n)+(65535&t);return(n>>16)+(t>>16)+(r>>16)<<16|65535&r}function f(n,t,r,e,o,u){return d((u=d(d(t,n),d(e,u)))<<o|u>>>32-o,r)}function l(n,t,r,e,o,u,c){return f(t&r|~t&e,n,t,o,u,c)}function g(n,t,r,e,o,u,c){return f(t&e|r&~e,n,t,o,u,c)}function v(n,t,r,e,o,u,c){return f(t^r^e,n,t,o,u,c)}function m(n,t,r,e,o,u,c){return f(r^(t|~e),n,t,o,u,c)}function c(n,t){var r,e,o,u;n[t>>5]|=128<<t%32,n[14+(t+64>>>9<<4)]=t;for(var c=1732584193,f=-271733879,i=-1732584194,a=271733878,h=0;h<n.length;h+=16)c=l(r=c,e=f,o=i,u=a,n[h],7,-680876936),a=l(a,c,f,i,n[h+1],12,-389564586),i=l(i,a,c,f,n[h+2],17,606105819),f=l(f,i,a,c,n[h+3],22,-1044525330),c=l(c,f,i,a,n[h+4],7,-176418897),a=l(a,c,f,i,n[h+5],12,1200080426),i=l(i,a,c,f,n[h+6],17,-1473231341),f=l(f,i,a,c,n[h+7],22,-45705983),c=l(c,f,i,a,n[h+8],7,1770035416),a=l(a,c,f,i,n[h+9],12,-1958414417),i=l(i,a,c,f,n[h+10],17,-42063),f=l(f,i,a,c,n[h+11],22,-1990404162),c=l(c,f,i,a,n[h+12],7,1804603682),a=l(a,c,f,i,n[h+13],12,-40341101),i=l(i,a,c,f,n[h+14],17,-1502002290),c=g(c,f=l(f,i,a,c,n[h+15],22,1236535329),i,a,n[h+1],5,-165796510),a=g(a,c,f,i,n[h+6],9,-1069501632),i=g(i,a,c,f,n[h+11],14,643717713),f=g(f,i,a,c,n[h],20,-373897302),c=g(c,f,i,a,n[h+5],5,-701558691),a=g(a,c,f,i,n[h+10],9,38016083),i=g(i,a,c,f,n[h+15],14,-660478335),f=g(f,i,a,c,n[h+4],20,-405537848),c=g(c,f,i,a,n[h+9],5,568446438),a=g(a,c,f,i,n[h+14],9,-1019803690),i=g(i,a,c,f,n[h+3],14,-187363961),f=g(f,i,a,c,n[h+8],20,1163531501),c=g(c,f,i,a,n[h+13],5,-1444681467),a=g(a,c,f,i,n[h+2],9,-51403784),i=g(i,a,c,f,n[h+7],14,1735328473),c=v(c,f=g(f,i,a,c,n[h+12],20,-1926607734),i,a,n[h+5],4,-378558),a=v(a,c,f,i,n[h+8],11,-2022574463),i=v(i,a,c,f,n[h+11],16,1839030562),f=v(f,i,a,c,n[h+14],23,-35309556),c=v(c,f,i,a,n[h+1],4,-1530992060),a=v(a,c,f,i,n[h+4],11,1272893353),i=v(i,a,c,f,n[h+7],16,-155497632),f=v(f,i,a,c,n[h+10],23,-1094730640),c=v(c,f,i,a,n[h+13],4,681279174),a=v(a,c,f,i,n[h],11,-358537222),i=v(i,a,c,f,n[h+3],16,-722521979),f=v(f,i,a,c,n[h+6],23,76029189),c=v(c,f,i,a,n[h+9],4,-640364487),a=v(a,c,f,i,n[h+12],11,-421815835),i=v(i,a,c,f,n[h+15],16,530742520),c=m(c,f=v(f,i,a,c,n[h+2],23,-995338651),i,a,n[h],6,-198630844),a=m(a,c,f,i,n[h+7],10,1126891415),i=m(i,a,c,f,n[h+14],15,-1416354905),f=m(f,i,a,c,n[h+5],21,-57434055),c=m(c,f,i,a,n[h+12],6,1700485571),a=m(a,c,f,i,n[h+3],10,-1894986606),i=m(i,a,c,f,n[h+10],15,-1051523),f=m(f,i,a,c,n[h+1],21,-2054922799),c=m(c,f,i,a,n[h+8],6,1873313359),a=m(a,c,f,i,n[h+15],10,-30611744),i=m(i,a,c,f,n[h+6],15,-1560198380),f=m(f,i,a,c,n[h+13],21,1309151649),c=m(c,f,i,a,n[h+4],6,-145523070),a=m(a,c,f,i,n[h+11],10,-1120210379),i=m(i,a,c,f,n[h+2],15,718787259),f=m(f,i,a,c,n[h+9],21,-343485551),c=d(c,r),f=d(f,e),i=d(i,o),a=d(a,u);return[c,f,i,a]}function i(n){for(var t="",r=32*n.length,e=0;e<r;e+=8)t+=String.fromCharCode(n[e>>5]>>>e%32&255);return t}function a(n){var t=[];for(t[(n.length>>2)-1]=void 0,e=0;e<t.length;e+=1)t[e]=0;for(var r=8*n.length,e=0;e<r;e+=8)t[e>>5]|=(255&n.charCodeAt(e/8))<<e%32;return t}function e(n){for(var t,r="0123456789abcdef",e="",o=0;o<n.length;o+=1)t=n.charCodeAt(o),e+=r.charAt(t>>>4&15)+r.charAt(15&t);return e}function r(n){return unescape(encodeURIComponent(n))}function o(n){return i(c(a(n=r(n)),8*n.length))}function u(n,t){return function(n,t){var r,e=a(n),o=[],u=[];for(o[15]=u[15]=void 0,16<e.length&&(e=c(e,8*n.length)),r=0;r<16;r+=1)o[r]=909522486^e[r],u[r]=1549556828^e[r];return t=c(o.concat(a(t)),512+8*t.length),i(c(u.concat(t),640))}(r(n),r(t))}function t(n,t,r){return t?r?u(t,n):e(u(t,n)):r?o(n):e(o(n))}"function"==typeof define&&define.amd?define(function(){return t}):"object"==typeof module&&module.exports?module.exports=t:n.md5=t}(this);
+
+  }.call(window), window.md5);
   window.__gxInit=initGX;
   setTimeout(initGX, 0);
 })();
