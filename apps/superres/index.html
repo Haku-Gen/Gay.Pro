@@ -62,10 +62,14 @@ button{border:1px solid var(--line);background:#1b1430;color:#e8e1ff;border-radi
 </main>
 <script>
 (function(){
+  "use strict";
   const $=id=>document.getElementById(id);
-  const state={file:null,url:'',kind:'image',el:null,resultUrl:'',resultBlob:null,resultMime:'image/png',outW:0,outH:0,busy:false,scale:2};
+  const state={file:null,url:'',kind:'image',el:null,resultUrl:'',resultBlob:null,resultMime:'image/png',outW:0,outH:0,busy:false,scale:2,tainted:false,sourceBlob:null,sourceRevoke:[],origPreview:'',effScale:0,opW:0,opH:0};
   const drop=$('drop'),fileIn=$('file'),urlIn=$('url');
   function toast(t){ $('status').textContent=t; }
+  function status(t,p){ $('status').textContent=t; if(typeof p==='number')$('bar').style.width=Math.max(0,Math.min(100,p))+'%'; }
+  function revokeUrl(u){ if(u&&u.startsWith('blob:')){try{URL.revokeObjectURL(u)}catch(e){}} }
+  function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
   drop.onclick=()=>fileIn.click();
   drop.ondragover=e=>{e.preventDefault();drop.style.borderColor='#8b6cff'};
   drop.ondragleave=()=>drop.style.borderColor='';
@@ -79,143 +83,284 @@ button{border:1px solid var(--line);background:#1b1430;color:#e8e1ff;border-radi
   $('range').oninput=()=>setSplit(Number($('range').value));
   function setSplit(v){ $('divider').style.left=v+'%'; $('afterLayer').style.clipPath=`inset(0 0 0 ${v}%)`; $('origLayer').style.clipPath=`inset(0 ${100-v}% 0 0)`; }
   $('resetBtn').onclick=()=>location.reload();
-  const isVideoSrc=s=>/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(s)||state.kind==='video';
-  function detectKind(f){ return (f && f.type||'').startsWith('video/') ? 'video' : 'image'; }
+  const isVideoSrc=s=>/^data:video\//i.test(s)||/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(s)||state.kind==='video';
+  function detectKind(f){ return (f&&f.type||'').startsWith('video/')?'video':'image'; }
+  async function fetchBlobUrl(src,timeoutMs){
+    const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
+    const timer=setTimeout(()=>{try{ctrl&&ctrl.abort()}catch(e){}},timeoutMs||22000);
+    try{
+      const r=await fetch(src,{method:'GET',credentials:'omit',signal:ctrl?ctrl.signal:undefined});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const blob=await r.blob();
+      if(!blob||!blob.size)throw new Error('empty response');
+      if(blob.size>=6*1024*1024 && state.kind==='video'){ /* SilongCors 桥上限 6MB，截断的视频不能用于解码 */ throw new Error('视频文件超过内置桥接上限'); }
+      const u=URL.createObjectURL(blob);
+      return {url:u,blob:blob};
+    } finally { clearTimeout(timer); }
+  }
+  function loadImageElement(src,cross){
+    return new Promise((res,rej)=>{
+      const img=new Image(); if(cross)img.crossOrigin='anonymous'; img.decoding='async'; img.onload=()=>res(img);
+      img.onerror=()=>rej(new Error(cross?'图片跨域加载失败':'图片加载失败'));
+      img.src=src;
+    });
+  }
+  function loadVideoElement(src,cross){
+    return new Promise((res,rej)=>{
+      const v=document.createElement('video'); if(cross)v.crossOrigin='anonymous'; v.preload='metadata'; v.playsInline=true; v.muted=true;
+      let done=false; const timer=setTimeout(()=>{ if(done)return; done=true; try{v.src=''}catch(e){} rej(new Error('视频加载超时')); },18000);
+      v.onloadedmetadata=()=>{ if(done)return; done=true; clearTimeout(timer); res(v); };
+      v.onerror=()=>{ if(done)return; done=true; clearTimeout(timer); rej(new Error(cross?'视频跨域加载失败':'视频加载失败')); };
+      v.src=src; try{v.load()}catch(e){}
+    });
+  }
   async function loadFile(f){
     if(state.busy)return;
-    state.file=f; state.kind=f.type.startsWith('video/')?'video':'image';
+    state.file=f; state.kind=detectKind(f);
     const u=URL.createObjectURL(f); await loadSource(u,true);
   }
   async function loadSource(src,isBlob){
+    if(state.busy)return;
     try{
       toast('正在载入素材…');
       cleanup();
       state.kind=isVideoSrc(src)?'video':'image';
+      const isRemote=/^https?:/i.test(src);
+      const isData=/^data:/i.test(src);
+      let directNoCors=false;
       if(state.kind==='image'){
-        const img=new Image(); img.crossOrigin='anonymous'; img.src=src;
-        await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej(new Error('图片载入失败（链接可能禁止跨域，请下载后上传本地文件）'));});
+        let img=null, blob=null, blobUrl=null;
+        if(isBlob||isData){ img=await loadImageElement(src,false); }
+        else if(isRemote){
+          try{ const got=await fetchBlobUrl(src,22000); blob=got.blob; blobUrl=got.url; img=await loadImageElement(blobUrl,false); }
+          catch(e0){ blob=null; blobUrl=null; try{ img=await loadImageElement(src,true); }catch(e1){ img=await loadImageElement(src,false); directNoCors=true; } }
+        } else { img=await loadImageElement(src,false); }
         if(!isBlob) state.file=null;
-        state.url=isBlob?'':src; state.el=img;
+        state.url=isBlob?'':src; state.el=img; state.tainted=directNoCors; state.sourceBlob=blob;
+        if(blobUrl){ state.sourceRevoke.push(blobUrl); }
         $('opts').hidden=false; $('previewCard').hidden=true;
-        toast(`已载入图片：${img.naturalWidth}×${img.naturalHeight}，选择倍率后点「开始超分辨率」`);
+        toast(`已载入图片：${img.naturalWidth}×${img.naturalHeight}${directNoCors?'（跨域受限，仅可预览；请下载原图或上传本地文件再导出）':''}，选择倍率后点「开始超分辨率」`);
       } else {
-        const v=document.createElement('video'); v.crossOrigin='anonymous'; v.preload='metadata'; v.playsInline=true; v.src=src;
-        await new Promise((res,rej)=>{v.onloadedmetadata=res;v.onerror=()=>rej(new Error('视频载入失败（格式不支持或链接禁止跨域，可下载后上传本地文件）'));});
+        let v=null, blob=null, blobUrl=null, okCross=false;
+        if(isBlob||isData){ v=await loadVideoElement(src,false); }
+        else if(isRemote){
+          try{ v=await loadVideoElement(src,true); okCross=true; }
+          catch(e0){
+            try{ const got=await fetchBlobUrl(src,26000); blob=got.blob; blobUrl=got.url; v=await loadVideoElement(blobUrl,false); }
+            catch(e1){ v=await loadVideoElement(src,false); directNoCors=true; }
+          }
+        } else { v=await loadVideoElement(src,false); }
         if(!isBlob) state.file=null;
-        state.url=isBlob?'':src; state.el=v;
+        state.url=isBlob?'':src; state.el=v; state.tainted=directNoCors; state.sourceBlob=blob;
+        if(blobUrl) state.sourceRevoke.push(blobUrl);
         $('opts').hidden=false; $('previewCard').hidden=true;
-        toast(`已载入视频：${v.videoWidth}×${v.videoHeight} · ${Math.round(v.duration||0)} 秒；点「开始超分辨率」逐帧放大`);
+        toast(`已载入视频：${v.videoWidth}×${v.videoHeight} · ${Math.round(v.duration||0)} 秒${directNoCors?'（跨域受限，请下载视频或上传本地文件再导出）':''}；点「开始超分辨率」逐帧放大`);
       }
-    }catch(e){ toast('载入失败：'+(e.message||e)); }
+    }catch(e){ toast('载入失败：'+(e&&e.message?e.message:e)); }
   }
   function cleanup(){
     try{if(state.el&&state.el.pause)state.el.pause()}catch(e){}
-    if(state.resultUrl&&state.resultUrl.startsWith('blob:')){try{URL.revokeObjectURL(state.resultUrl)}catch(e){}}
-    state.resultUrl=''; state.resultBlob=null; $('origLayer').innerHTML=''; $('afterLayer').innerHTML='';
+    revokeUrl(state.resultUrl);
+    revokeUrl(state.origPreview); state.origPreview='';
+    (state.sourceRevoke||[]).forEach(revokeUrl); state.sourceRevoke=[];
+    state.resultUrl=''; state.resultBlob=null; state.sourceBlob=null; state.tainted=false; state.el=null; state.url='';
+    $('origLayer').innerHTML=''; $('afterLayer').innerHTML='';
+    state.outW=0; state.outH=0; state.effScale=0; state.opW=0; state.opH=0;
   }
   function makeCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
-  function upscaleImage(img,scale,sharp,denoise,onProgress){
-    const maxDim=4096;
-    let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
-    let s=scale; while((w*s>maxDim||h*s>maxDim)&&s>1)s=Math.max(1,s-0.5);
-    const outW=Math.round(w*s),outH=Math.round(h*s);
+  async function upscaleImage(img,scale,sharp,denoise,onProgress){
+    const maxDim=3600, maxPixels=10000000;
+    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
+    if(!w||!h)throw new Error('图片尺寸无效');
+    let s=Math.min(scale,maxDim/w,maxDim/h);
+    if(w*h*s*s>maxPixels) s=Math.sqrt(maxPixels/(w*h));
+    s=Math.max(1,s);
+    const outW=Math.max(1,Math.round(w*s)), outH=Math.max(1,Math.round(h*s));
     let src=img;
-    // 分两步放大，细节更接近 Lanczos 平滑；再对高倍做锐化
-    if(scale>=3){const mid=makeCanvas(Math.round(w*Math.sqrt(scale)),Math.round(h*Math.sqrt(scale)));const mc=mid.getContext('2d');mc.imageSmoothingEnabled=true;mc.imageSmoothingQuality='high';mc.drawImage(src,0,0,mid.width,mid.height);src=mid;}
-    const c=makeCanvas(outW,outH),ctx=c.getContext('2d',{willReadFrequently:true});
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(src,0,0,outW,outH);
-    if(onProgress)onProgress(0.75);
-    // 轻量锐化 + 降噪（像素卷积）
-    try{
-      const id=ctx.getImageData(0,0,outW,outH),d=id.data;
-      const amount=(sharp/100)*0.85, den=denoise/100;
-      if(amount>0.02||den>0.02){
-        const copy=new Uint8ClampedArray(d);
-        const W=outW,H=outH;
-        for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
-          const i=(y*W+x)*4;
-          for(let k=0;k<3;k++){
-            const c0=copy[i+k],l=copy[i-4+k],r=copy[i+4+k],u=copy[i-W*4+k],dn=copy[i+W*4+k];
-            let v=c0;
-            if(den>0.02){const avg=(l+r+u+dn)/4;v=v*(1-den*0.65)+avg*den*0.65;}
-            if(amount>0.02){const blur=(l+r+u+dn)/4;v=v+(c0-blur)*amount*1.8;}
-            d[i+k]=v<0?0:v>255?255:v;
+    if(s>=2.5){
+      const mw=Math.max(1,Math.round(w*Math.sqrt(s))), mh=Math.max(1,Math.round(h*Math.sqrt(s)));
+      const mid=makeCanvas(mw,mh), mc=mid.getContext('2d');
+      mc.imageSmoothingEnabled=true; mc.imageSmoothingQuality='high'; mc.drawImage(src,0,0,mw,mh); src=mid;
+    }
+    const c=makeCanvas(outW,outH), ctx=c.getContext('2d',{willReadFrequently:true});
+    ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high'; ctx.drawImage(src,0,0,outW,outH);
+    if(onProgress)onProgress(0.12);
+    const amount=(sharp/100)*0.85, den=denoise/100;
+    if(amount>0.02||den>0.02){
+      let id;
+      try{ id=ctx.getImageData(0,0,outW,outH); }catch(e){ throw new Error('该图片受跨域限制，无法导出超分结果；请先下载原图或上传本地文件'); }
+      const d=id.data, copy=new Uint8ClampedArray(d), W=outW, H=outH;
+      const CHUNK=20;
+      for(let y0=1;y0<H-1;y0+=CHUNK){
+        const yEnd=Math.min(H-1,y0+CHUNK);
+        for(let y=y0;y<yEnd;y++){
+          const row=y*W;
+          for(let x=1;x<W-1;x++){
+            const i=(row+x)*4;
+            for(let k=0;k<3;k++){
+              const c0=copy[i+k], l=copy[i-4+k], r=copy[i+4+k], u=copy[i-W*4+k], dn=copy[i+W*4+k];
+              let v=c0;
+              if(den>0.02){const avg=(l+r+u+dn)/4; v=v*(1-den*0.65)+avg*den*0.65;}
+              if(amount>0.02){const blur=(l+r+u+dn)/4; v=v+(c0-blur)*amount*1.8;}
+              d[i+k]=v<0?0:v>255?255:v;
+            }
           }
         }
-        ctx.putImageData(id,0,0);
+        if(onProgress)onProgress(0.12+0.78*(yEnd/Math.max(1,H)));
+        await sleep(0);
       }
-    }catch(e){}
+      ctx.putImageData(id,0,0);
+    }
     if(onProgress)onProgress(1);
-    return c;
+    return {canvas:c,scale:s,outW:outW,outH:outH};
   }
-  async function aiUpscaleImage(img,scale,ep,key){
+  function canvasToBlob(canvas,type){
+    return new Promise((res,rej)=>{
+      try{
+        canvas.toBlob(b=>{ if(b&&b.size)res(b); else rej(new Error('图片导出失败：画布过大或内存不足，请降低倍率后重试')); },type,'image/png');
+      }catch(e){ rej(new Error('图片导出失败：'+(e&&e.message?e.message:e))); }
+    });
+  }
+  async function aiUpscaleImage(img,scale,ep,key,sourceBlob){
     let base=String(ep||'').trim().replace(/\/+$/,''); if(!base)throw new Error('请填写本地 AI 接口地址');
     let url=base; if(/\/(upscale|infer|img2img)$/i.test(base)){} else if(/\/v1$/i.test(base)) url=base+'/upscale'; else url=base+'/upscale';
-    const fd=new FormData(); const blob=await (await fetch(img.src)).blob(); fd.append('image',blob,'input.png'); fd.append('scale',String(scale)); fd.append('model','realesrgan');
+    let blob=sourceBlob;
+    if(!blob){ const r0=await fetch(img.src); if(!r0.ok)throw new Error('读取原图失败'); blob=await r0.blob(); }
+    const fd=new FormData(); fd.append('image',blob,'input.png'); fd.append('scale',String(scale)); fd.append('model','realesrgan');
     const headers={}; if(key)headers.Authorization='Bearer '+key;
-    const r=await fetch(url,{method:'POST',headers,body:fd});
-    if(!r.ok)throw new Error('AI 接口 HTTP '+r.status);
-    const ct=r.headers.get('content-type')||'';
-    if(ct.includes('application/json')){const d=await r.json();const u=d.url||d.image_url||d.image||(d.data&&d.data[0]&&d.data[0].url);if(!u)throw new Error('AI 接口响应里没有图片地址');const im=new Image();im.crossOrigin='anonymous';im.src=u.startsWith('data:')||u.startsWith('http')?u:new URL(u,url).href;await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im;}
-    const b=await r.blob();const im=new Image();im.src=URL.createObjectURL(b);await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im;
+    const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
+    const timer=setTimeout(()=>{try{ctrl&&ctrl.abort()}catch(e){}},120000);
+    try{
+      const r=await fetch(url,{method:'POST',headers,body:fd,signal:ctrl?ctrl.signal:undefined});
+      if(!r.ok)throw new Error('AI 接口 HTTP '+r.status);
+      const ct=r.headers.get('content-type')||'';
+      if(ct.includes('application/json')){
+        const d=await r.json(); const u=d.url||d.image_url||d.image||(d.data&&d.data[0]&&d.data[0].url);
+        if(!u)throw new Error('AI 接口响应里没有图片地址');
+        const full=u.startsWith('data:')||u.startsWith('http')?u:new URL(u,url).href;
+        try{ return await loadImageElement(full,true); }
+        catch(e){ const got=await fetchBlobUrl(full,30000); state.sourceRevoke.push(got.url); return await loadImageElement(got.url,false); }
+      }
+      const b=await r.blob(); const im=new Image(); const bu=URL.createObjectURL(b); state.sourceRevoke.push(bu); im.src=bu;
+      await new Promise((res,rej)=>{im.onload=res;im.onerror=()=>rej(new Error('AI 返回的图片无法解码'))});
+      return im;
+    } finally { clearTimeout(timer); }
   }
   async function startImage(){
-    const img=state.el;const sharp=Number($('sharp').value),denoise=Number($('denoise').value);
+    const img=state.el;
+    if(state.tainted) throw new Error('该网络图片禁止跨域读取，请先下载原图或上传本地文件再超分');
+    const sharp=Number($('sharp').value),denoise=Number($('denoise').value);
+    const opW=img.naturalWidth||img.width, opH=img.naturalHeight||img.height;
     status('正在超分辨率处理图片…',10);
-    let outImg;
-    if($('aiMode').checked){ try{ outImg=await aiUpscaleImage(img,state.scale,$('aiEp').value.trim(),$('aiKey').value.trim()); }catch(e){ toast('AI 接口失败（'+e.message+'），已自动改用本机增强引擎'); } }
-    let canvas;
-    if(outImg){canvas=makeCanvas(outImg.naturalWidth,outImg.naturalHeight);canvas.getContext('2d').drawImage(outImg,0,0);}
-    else canvas=upscaleImage(img,state.scale,sharp,denoise,p=>status('正在增强细节…',10+p*80));
-    state.resultBlob=await new Promise(res=>canvas.toBlob(res,'image/png'));
-    state.resultUrl=URL.createObjectURL(state.resultBlob);state.resultMime='image/png';state.outW=canvas.width;state.outH=canvas.height;
-    showCompare(state.file?URL.createObjectURL(state.file):(state.url||img.src),state.resultUrl,'image');
-    $('outInfo').textContent=`输出 ${canvas.width}×${canvas.height} PNG · ${(state.resultBlob.size/1024/1024).toFixed(2)} MB`;
+    let outImg=null;
+    if($('aiMode').checked){
+      try{ outImg=await aiUpscaleImage(img,state.scale,$('aiEp').value.trim(),$('aiKey').value.trim(),state.sourceBlob); }
+      catch(e){ toast('AI 接口失败（'+(e&&e.message?e.message:e)+'），已自动改用本机增强引擎'); outImg=null; }
+    }
+    let canvas, eff=0;
+    if(outImg){
+      canvas=makeCanvas(outImg.naturalWidth,outImg.naturalHeight);
+      canvas.getContext('2d').drawImage(outImg,0,0);
+      eff=outImg.naturalWidth/opW;
+      status('正在导出图片…',88);
+    } else {
+      const r=await upscaleImage(img,state.scale,sharp,denoise,p=>status('正在增强细节…',10+p*76));
+      canvas=r.canvas; eff=r.scale;
+    }
+    const blob=await canvasToBlob(canvas,'image/png');
+    state.resultBlob=blob; state.resultUrl=URL.createObjectURL(blob); state.resultMime='image/png';
+    state.outW=canvas.width; state.outH=canvas.height; state.effScale=eff; state.opW=opW; state.opH=opH;
+    const orig=state.file?URL.createObjectURL(state.file):(state.url||img.src);
+    if(state.file) state.origPreview=orig;
+    showCompare(orig,state.resultUrl,'image');
+    const ratio=eff&&Math.abs(eff-state.scale)>0.01?` · 实际 ${eff.toFixed(2)}×（已按内存上限自动缩放）`:'';
+    $('outInfo').textContent=`输出 ${canvas.width}×${canvas.height} PNG · ${(blob.size/1024/1024).toFixed(2)} MB${ratio}`;
     status('超分辨率完成！拖动分割线看前后对比，满意后点保存下载。',100);
   }
-  async function startVideo(){
-    const v=state.el; const scale=state.scale; const sharp=Number($('sharp').value),denoise=Number($('denoise').value);
-    const w=v.videoWidth,h=v.videoHeight; if(!w||!h)throw new Error('视频画面尺寸未知');
-    const cap=2200; let s=scale; while(w*s>cap||h*s>cap) s=Math.max(1,s-0.5);
-    const cw=Math.round(w*s),ch=Math.round(h*s);
-    const canvas=makeCanvas(cw,ch),ctx=canvas.getContext('2d',{willReadFrequently:true});
-    let stream; try{stream=canvas.captureStream(30)}catch(e){throw new Error('当前浏览器不支持视频画布录制，请换 Chrome/Edge 或 APP 内置内核')}
-    let mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':(MediaRecorder.isTypeSupported('video/webm')?'video/webm':'');
-    if(!mime)throw new Error('当前浏览器不支持 MediaRecorder 录视频');
-    const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:Math.min(12000000,Math.max(3500000,cw*ch*0.25))});
-    const chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
-    const done=new Promise(res=>rec.onstop=res);
-    v.pause();v.currentTime=0;await new Promise(r=>{v.onseeked=r;try{v.currentTime=0}catch(e){r()}});
-    rec.start(200);status('正在逐帧超分并录制视频… 0%',5);
-    const dur=Math.max(0.1,v.duration||1);let raf=0;let stopped=false;
-    function drawFrame(){
-      if(stopped)return;
-      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(v,0,0,cw,ch);
-      raf=requestAnimationFrame(drawFrame);
-    }
-    drawFrame();
-    await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{try{v.pause();resolve()}catch(e){resolve()}},Math.min(120000,dur*1000+3000));
-      v.onended=()=>{clearTimeout(timer);resolve()};
-      v.onerror=()=>{clearTimeout(timer);reject(new Error('视频播放解码失败'))};
-      v.play().catch(e=>{clearTimeout(timer);reject(new Error('视频自动播放被拦截，请再点一次开始'))});
-      const prog=setInterval(()=>{const p=Math.min(95,(v.currentTime/dur)*90+5);status(`正在逐帧超分并录制视频… ${Math.round(p)}%`,p);if(v.ended||v.paused&&v.currentTime>=dur-0.05){clearInterval(prog)}},350);
-      v.onended=()=>{clearInterval(prog);clearTimeout(timer);resolve()};
+  function seekTo(v,t,timeoutMs){
+    return new Promise(res=>{
+      let done=false;
+      const fin=()=>{ if(done)return; done=true; clearTimeout(tm); v.removeEventListener('seeked',fin); res(); };
+      const tm=setTimeout(fin,timeoutMs||3000);
+      v.addEventListener('seeked',fin,{once:true});
+      try{ v.currentTime=t; }catch(e){ fin(); }
     });
-    stopped=true;try{cancelAnimationFrame(raf)}catch(e){}
-    await new Promise(r=>setTimeout(r,180));try{rec.stop()}catch(e){} await done;
-    try{stream.getTracks().forEach(t=>t.stop())}catch(e){}
-    const blob=new Blob(chunks,{type:'video/webm'});if(!blob.size)throw new Error('录制结果为空，可能浏览器限制了画布录制');
-    state.resultBlob=blob;state.resultUrl=URL.createObjectURL(blob);state.resultMime='video/webm';state.outW=cw;state.outH=ch;
-    const origUrl=state.file?URL.createObjectURL(state.file):(state.url||v.src);
-    showCompare(origUrl,state.resultUrl,'video');
-    $('outInfo').textContent=`输出 ${cw}×${ch} WebM · ${(blob.size/1024/1024).toFixed(2)} MB`;
-    status('视频超分辨率完成！拖动分割线对比预览，满意后保存下载。',100);
+  }
+  async function startVideo(){
+    const v=state.el;
+    if(state.tainted) throw new Error('该网络视频禁止跨域读取，请先下载视频或上传本地文件再超分');
+    const scale=state.scale, sharp=Number($('sharp').value), denoise=Number($('denoise').value);
+    const w=v.videoWidth,h=v.videoHeight; if(!w||!h)throw new Error('视频画面尺寸未知');
+    if(v.readyState<2){ try{ v.load(); }catch(e){} await new Promise((res,rej)=>{ const t=setTimeout(()=>rej(new Error('视频解码超时')),8000); const ok=()=>{clearTimeout(t);res()}; if(v.readyState>=2)return ok(); v.onloadeddata=ok; v.onerror=()=>{clearTimeout(t);rej(new Error('视频解码失败'))}; }); }
+    const cap=1920; let s=Math.min(scale,cap/w,cap/h); s=Math.max(1,s);
+    const cw=Math.max(1,Math.round(w*s)), ch=Math.max(1,Math.round(h*s));
+    if(typeof MediaRecorder==='undefined')throw new Error('当前浏览器不支持 MediaRecorder 录视频');
+    const canvas=makeCanvas(cw,ch),ctx=canvas.getContext('2d',{willReadFrequently:true});
+    let stream; try{stream=canvas.captureStream(24)}catch(e){throw new Error('当前浏览器不支持视频画布录制，请换 Chrome/Edge 或 APP 内置内核')}
+    let mime='';
+    for(const cand of ['video/webm;codecs=vp8','video/webm;codecs=vp9','video/webm']){ try{ if(MediaRecorder.isTypeSupported(cand)){mime=cand;break} }catch(e){} }
+    if(!mime)throw new Error('当前浏览器不支持 WebM 视频录制');
+    const bitrate=Math.min(8000000,Math.max(2500000,Math.round(cw*ch*0.16)));
+    let rec;
+    try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:bitrate}); }catch(e){ stream.getTracks().forEach(t=>t.stop()); throw new Error('录制器初始化失败：'+(e&&e.message?e.message:e)); }
+    const chunks=[];
+    rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+    const done=new Promise((res,rej)=>{
+      let settled=false;
+      rec.onstop=()=>{ if(!settled){settled=true;res();} };
+      rec.onerror=e=>{ if(!settled){settled=true;rej(new Error('录制器错误：'+((e&&e.error&&e.error.message)||'未知')))} };
+      setTimeout(()=>{ if(!settled){settled=true;rej(new Error('录制结束超时，请降低倍率或换更短的视频'))} },600000);
+    });
+    try{
+      v.pause(); await seekTo(v,0,3000);
+      rec.start(250);
+      status('正在逐帧超分并录制视频… 0%',5);
+      const dur=Math.max(0.1,v.duration||1);
+      let raf=0, stopped=false, frames=0;
+      function drawFrame(){
+        if(stopped)return;
+        try{ ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high'; ctx.drawImage(v,0,0,cw,ch); frames++; }catch(e){}
+        raf=requestAnimationFrame(drawFrame);
+      }
+      drawFrame();
+      let progTimer=0;
+      await new Promise((resolve,reject)=>{
+        let settled=false;
+        const finish=(err)=>{ if(settled)return; settled=true; clearTimeout(timer); clearInterval(progTimer); v.onended=null; v.onerror=null; if(err)reject(err); else resolve(); };
+        const timer=setTimeout(()=>finish(null),Math.min(300000,dur*1000+6000));
+        v.onended=()=>finish(null);
+        v.onerror=()=>finish(new Error('视频播放解码失败'));
+        progTimer=setInterval(()=>{
+          const p=Math.min(95,(v.currentTime/dur)*90+5);
+          status(`正在逐帧超分并录制视频… ${Math.round(p)}%`,p);
+        },350);
+        v.play().catch(e=>finish(new Error('视频自动播放被拦截，请再点一次开始')));
+      });
+      stopped=true; try{cancelAnimationFrame(raf)}catch(e){}
+      if(frames<2 || v.currentTime<Math.min(0.04,dur*0.1) && dur>0.25) throw new Error('视频未能正常播放录制，请重试或换更短/本地视频');
+      await sleep(220);
+      try{ if(rec.state!=='inactive') rec.stop(); }catch(e){}
+      await done;
+      try{ stream.getTracks().forEach(t=>t.stop()) }catch(e){}
+      const blob=new Blob(chunks,{type:'video/webm'});
+      if(!blob.size)throw new Error('录制结果为空，可能浏览器限制了画布录制');
+      state.resultBlob=blob; state.resultUrl=URL.createObjectURL(blob); state.resultMime='video/webm';
+      state.outW=cw; state.outH=ch; state.effScale=s; state.opW=w; state.opH=h;
+      const orig=state.file?URL.createObjectURL(state.file):(state.url||v.src);
+      if(state.file) state.origPreview=orig;
+      showCompare(orig,state.resultUrl,'video');
+      const ratio=Math.abs(s-scale)>0.01?` · 实际 ${s.toFixed(2)}×（已按录制上限自动缩放）`:'';
+      $('outInfo').textContent=`输出 ${cw}×${ch} WebM · ${(blob.size/1024/1024).toFixed(2)} MB${ratio}`;
+      status('视频超分辨率完成！拖动分割线对比预览，满意后保存下载（不含原音轨）。',100);
+    }catch(e){
+      try{ if(rec.state!=='inactive') rec.stop(); }catch(e2){}
+      try{ stream.getTracks().forEach(t=>t.stop()) }catch(e2){}
+      throw e;
+    }
   }
   function showCompare(origSrc,afterSrc,kind){
     cleanupKeepResult();
     $('previewCard').hidden=false;$('videoNote').hidden=kind!=='video';
-    const slotW=Math.min(window.innerWidth-48,880);
     const origBox=$('origLayer'),afterBox=$('afterLayer');
     if(kind==='image'){
       const a=new Image();a.src=origSrc;a.alt='原图';
@@ -226,32 +371,42 @@ button{border:1px solid var(--line);background:#1b1430;color:#e8e1ff;border-radi
       const b=document.createElement('video');b.src=afterSrc;b.controls=false;b.muted=true;b.playsInline=true;b.loop=true;
       origBox.innerHTML='';afterBox.innerHTML='';origBox.appendChild(a);afterBox.appendChild(b);
       const syncPlay=()=>{try{b.currentTime=a.currentTime;b.play().catch(()=>{})}catch(e){}};
-      a.addEventListener('play',()=>{try{b.currentTime=a.currentTime;b.play()}catch(e){}});a.addEventListener('pause',()=>{try{b.pause()}catch(e){}});a.addEventListener('seeked',()=>{try{b.currentTime=a.currentTime}catch(e){}});a.addEventListener('timeupdate',()=>{if(Math.abs(b.currentTime-a.currentTime)>0.25){try{b.currentTime=a.currentTime}catch(e){}}});
-      // 加一个播放按钮方便对比
-      const btn=document.createElement('button');btn.textContent='▶ 播放对比';btn.style.cssText='position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:8;padding:6px 12px;font-size:12px';btn.onclick=e=>{e.stopPropagation();if(a.paused){a.play();btn.textContent='⏸ 暂停'}else{a.pause();btn.textContent='▶ 播放对比'}};$('sliderWrap').appendChild(btn);
+      a.addEventListener('play',()=>{try{b.currentTime=a.currentTime;b.play().catch(()=>{})}catch(e){}});
+      a.addEventListener('pause',()=>{try{b.pause()}catch(e){}});
+      a.addEventListener('seeked',()=>{try{b.currentTime=a.currentTime}catch(e){}});
+      a.addEventListener('timeupdate',()=>{if(Math.abs(b.currentTime-a.currentTime)>0.25){try{b.currentTime=a.currentTime}catch(e){}}});
+      const btn=document.createElement('button');btn.textContent='▶ 播放对比';btn.style.cssText='position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:8;padding:6px 12px;font-size:12px';
+      btn.onclick=e=>{e.stopPropagation();if(a.paused){a.play().then(()=>{btn.textContent='⏸ 暂停'}).catch(()=>{})}else{a.pause();btn.textContent='▶ 播放对比'}};
+      $('sliderWrap').appendChild(btn);
     }
     $('sliderWrap').style.aspectRatio=`${kind==='image'?(state.outW/state.outH):(16/9)}`;
     $('range').value=50;setSplit(50);
-    // 修正容器尺寸：用图片/视频自然尺寸铺满宽高比
-    if(kind==='image'){ const img=afterBox.querySelector('img'); const fit=()=>{ if(!img||!img.naturalWidth)return; const r=img.naturalWidth/img.naturalHeight; $('sliderWrap').style.aspectRatio=String(r); origBox.style.aspectRatio=String(r); afterBox.style.aspectRatio=String(r); }; img.onload=fit; }
+    if(kind==='image'){
+      const img=afterBox.querySelector('img');
+      const fit=()=>{ if(!img||!img.naturalWidth)return; const r=img.naturalWidth/img.naturalHeight; $('sliderWrap').style.aspectRatio=String(r); origBox.style.aspectRatio=String(r); afterBox.style.aspectRatio=String(r); };
+      img.onload=fit; if(img.complete&&img.naturalWidth)fit();
+    }
   }
   function cleanupKeepResult(){ const extra=$('sliderWrap').querySelector('button'); if(extra)extra.remove(); }
-  function status(t,p){ $('status').textContent=t; if(typeof p==='number')$('bar').style.width=Math.max(0,Math.min(100,p))+'%'; }
   $('startBtn').onclick=async()=>{
     if(state.busy||!state.el)return; state.busy=true; $('startBtn').disabled=true;
     try{ if(state.kind==='image')await startImage(); else await startVideo(); }
-    catch(e){ status('处理失败：'+(e&&e.message?e.message:e)); }
+    catch(e){ status('处理失败：'+(e&&e.message?e.message:e),0); }
     finally{ state.busy=false; $('startBtn').disabled=false; }
   };
   $('downloadBtn').onclick=()=>{
     if(!state.resultBlob||!state.resultUrl){toast('还没有生成结果');return;}
-    const a=document.createElement('a'); const base=(state.file&&state.file.name?state.file.name.replace(/\.[^.]+$/,''):'silong-hd')+`-${state.outW}x${state.outH}`;
-    a.href=state.resultUrl; a.download=base+(state.resultMime==='video/webm'?'.webm':'.png'); document.body.appendChild(a); a.click(); a.remove();
+    const a=document.createElement('a');
+    const base=(state.file&&state.file.name?state.file.name.replace(/\.[^.]+$/,''):'silong-hd')+`-${state.outW}x${state.outH}`;
+    a.href=state.resultUrl; a.download=base+(state.resultMime==='video/webm'?'.webm':'.png');
+    document.body.appendChild(a); a.click(); a.remove();
     status('已保存到下载目录（如未自动保存请长按预览另存）',100);
   };
-  // 嗅探下载/外部调用入口：?src=...&autosr=1
   const qs=new URLSearchParams(location.search);
-  if(qs.get('src')){ urlIn.value=qs.get('src'); loadSource(qs.get('src'),false).then(()=>{ if(qs.get('autosr')==='1'&&state.el){ $('opts').hidden=false; $('startBtn').click(); } }); }
+  if(qs.get('src')){
+    urlIn.value=qs.get('src');
+    loadSource(qs.get('src'),false).then(()=>{ if(qs.get('autosr')==='1'&&state.el&&!state.tainted){ $('opts').hidden=false; $('startBtn').click(); } });
+  }
   window.SilongSuperRes={loadSource,askBeforeDownload:function(src,name){ return confirm('是否先进行超分辨率再下载？\n\n点「确定」进入超分辨率预览（可拖动前后对比线），点「取消」直接下载原文件。'); },openFor:function(src){ location.href=location.pathname+'?src='+encodeURIComponent(src)+'&autosr=1'; }};
 })();
 </script></body></html>
