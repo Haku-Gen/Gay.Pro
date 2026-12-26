@@ -1,6 +1,6 @@
 {
-  "version": "10.9.0",
-  "note": "巳泷资源库 本地稳定版镜像清单 10.9.0",
+  "version": "10.9.1",
+  "note": "巳泷资源库 本地稳定版镜像清单 10.9.1",
   "files": [
     {
       "path": ".git",
@@ -5014,8 +5014,8 @@
     },
     {
       "path": "data/release-fallback.json",
-      "size": 16279,
-      "sha256": "08bb9ff6a48abbbd6ac6f462c31a5f0c3b8333f9bee61f2155cd8114a256802f"
+      "size": 17355,
+      "sha256": "85f5c9d058a01f55d31911d3ed2ff6dec08dc442de2de90a77e7920fa7b8e0a4"
     },
     {
       "path": "data/search-section.js",
@@ -5190,7 +5190,7 @@
     {
       "path": "download.html",
       "size": 25921,
-      "sha256": "b0e52df68a621e1e844ad611f9021e492d9b5069e580f8500b605581ddc30231"
+      "sha256": "0a926a6af391c8c6152344d427c8482766466a9d71fed4cf8d21c2d43788e238"
     },
     {
       "path": "dysj.html",
@@ -5320,7 +5320,7 @@
     {
       "path": "index.html",
       "size": 1031970,
-      "sha256": "1343dd4c3fd966152fbf9352db9606a702a493327dccf5bbf2965c3a7bd0427a"
+      "sha256": "612504fce4fe26f02272af3c81dfe62a2e8301c0f0658167ff37e967f7cafb74"
     },
     {
       "path": "js/char-alpha.js",
@@ -5965,7 +5965,7 @@
     {
       "path": "release.html",
       "size": 25921,
-      "sha256": "b0e52df68a621e1e844ad611f9021e492d9b5069e580f8500b605581ddc30231"
+      "sha256": "0a926a6af391c8c6152344d427c8482766466a9d71fed4cf8d21c2d43788e238"
     },
     {
       "path": "ruffle/2b1d5a6c620e17d9f183.wasm",
@@ -6449,8 +6449,8 @@
     },
     {
       "path": "update_config.xml",
-      "size": 1248,
-      "sha256": "e35b5e2ec707186816bbb88b0207be17cbacd8133f3102cdd0c4e00f4681d765"
+      "size": 663,
+      "sha256": "73f868cff4a2543cd0fd85cb9b2841494bc4149ca33c1f7baca9654886ebd18b"
     },
     {
       "path": "update_config_harmony.xml",
@@ -6714,8 +6714,8 @@
     },
     {
       "path": "web_update.json",
-      "size": 2313,
-      "sha256": "f03cdf9d8aa6b0c695296090ed1f282949a7b57639f30c5362780f8d0236a8f2"
+      "size": 3214,
+      "sha256": "39791b2664a7e60aecaef133d483606e10b486c7d80891d94ae92cf096be5515"
     },
     {
       "path": "yany.html",

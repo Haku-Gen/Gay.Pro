@@ -1,9 +1,9 @@
 {
-  "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/498219645",
-  "assets_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/498219645/assets",
-  "upload_url": "https://uploads.github.com/repos/Haku-Gen/Gay.Pro/releases/498219645/assets{?name,label}",
-  "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v10.9.0",
-  "id": 498219645,
+  "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/498402043",
+  "assets_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/498402043/assets",
+  "upload_url": "https://uploads.github.com/repos/Haku-Gen/Gay.Pro/releases/498402043/assets{?name,label}",
+  "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v10.9.1",
+  "id": 498402043,
   "author": {
     "login": "Haku-Gen",
     "id": 191753040,
@@ -25,22 +25,22 @@
     "user_view_type": "public",
     "site_admin": false
   },
-  "node_id": "RE_kwDOWcQxac4dsjp9",
-  "tag_name": "v10.9.0",
+  "node_id": "RE_kwDOWcQxac4dtQL7",
+  "tag_name": "v10.9.1",
   "target_commitish": "main",
-  "name": "巳泷资源库 10.9.0 · SkyPhone 手机接管 + 生图/生视频/音乐独立模式 + 10 模型槽 + 通话/共享屏幕 + ALH-Pro 超分辨率 + 多页菜单",
+  "name": "巳泷资源库 10.9.1 · 菜单循环横滑 + 设置移入首页 + 稳定性与发布修复",
   "draft": false,
   "immutable": false,
   "prerelease": false,
-  "created_at": "2026-12-26T08:56:32Z",
-  "updated_at": "2026-12-26T12:34:43Z",
-  "published_at": "2026-12-26T08:56:55Z",
+  "created_at": "2026-12-26T12:36:34Z",
+  "updated_at": "2026-12-26T12:44:50Z",
+  "published_at": "2026-12-26T12:42:54Z",
   "assets": [
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945445185",
-      "id": 945445185,
-      "node_id": "RA_kwDOWcQxac44WllB",
-      "name": "SilongResource-10.9.0-android-tv.apk",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946406174",
+      "id": 946406174,
+      "node_id": "RA_kwDOWcQxac44aQMe",
+      "name": "SilongResource-10.9.1-android-tv.apk",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -65,18 +65,18 @@
       },
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded",
-      "size": 80279021,
-      "digest": "sha256:5624785b031c87d1d03e12f74f28082128b3131b07e1b91bdb12a0744f758a7e",
+      "size": 83715623,
+      "digest": "sha256:2f0289616ab86a2638efe5e4255bdb9b09f4f134044acbf11b2142fec70ee014",
       "download_count": 0,
-      "created_at": "2026-12-26T08:57:22Z",
-      "updated_at": "2026-12-26T08:57:30Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-android-tv.apk"
+      "created_at": "2026-12-26T12:43:13Z",
+      "updated_at": "2026-12-26T12:43:32Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-android-tv.apk"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945445750",
-      "id": 945445750,
-      "node_id": "RA_kwDOWcQxac44Wlt2",
-      "name": "SilongResource-10.9.0-ios-webclip.mobileconfig",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946412751",
+      "id": 946412751,
+      "node_id": "RA_kwDOWcQxac44aRzP",
+      "name": "SilongResource-10.9.1-ios-webclip.mobileconfig",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -102,17 +102,17 @@
       "content_type": "application/octet-stream",
       "state": "uploaded",
       "size": 24858,
-      "digest": "sha256:76f524778fef53068dd2c5b019a69e03aa876c4f41cbe7da4d57cecc87903786",
-      "download_count": 1,
-      "created_at": "2026-12-26T08:57:31Z",
-      "updated_at": "2026-12-26T08:57:31Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-ios-webclip.mobileconfig"
+      "digest": "sha256:b5bc02ebb2c6571dccbc9067aed16319428a2302a07b64c6d102718ba617278f",
+      "download_count": 0,
+      "created_at": "2026-12-26T12:44:48Z",
+      "updated_at": "2026-12-26T12:44:49Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-ios-webclip.mobileconfig"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945445833",
-      "id": 945445833,
-      "node_id": "RA_kwDOWcQxac44WlvJ",
-      "name": "SilongResource-10.9.0-ios-xcode-source.zip",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946412820",
+      "id": 946412820,
+      "node_id": "RA_kwDOWcQxac44aR0U",
+      "name": "SilongResource-10.9.1-ios-xcode-source.zip",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -140,15 +140,15 @@
       "size": 21245,
       "digest": "sha256:101d4e707b69830d34d67474cb172d3421f4dd03e6d5d70881c506322660eadc",
       "download_count": 0,
-      "created_at": "2026-12-26T08:57:32Z",
-      "updated_at": "2026-12-26T08:57:33Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-ios-xcode-source.zip"
+      "created_at": "2026-12-26T12:44:50Z",
+      "updated_at": "2026-12-26T12:44:50Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-ios-xcode-source.zip"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945451202",
-      "id": 945451202,
-      "node_id": "RA_kwDOWcQxac44WnDC",
-      "name": "SilongResource-10.9.0-linux-x64.zip",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946411219",
+      "id": 946411219,
+      "node_id": "RA_kwDOWcQxac44aRbT",
+      "name": "SilongResource-10.9.1-linux-x64.zip",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -175,16 +175,16 @@
       "state": "uploaded",
       "size": 114810337,
       "digest": "sha256:cd32a38ad0ebb001c011368e23ae757a97c1e134578d175cea9fe0704441e1e9",
-      "download_count": 1,
-      "created_at": "2026-12-26T08:58:59Z",
-      "updated_at": "2026-12-26T08:59:21Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-linux-x64.zip"
+      "download_count": 0,
+      "created_at": "2026-12-26T12:44:28Z",
+      "updated_at": "2026-12-26T12:44:47Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-linux-x64.zip"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945450053",
-      "id": 945450053,
-      "node_id": "RA_kwDOWcQxac44WmxF",
-      "name": "SilongResource-10.9.0-macos-arm64.zip",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946409582",
+      "id": 946409582,
+      "node_id": "RA_kwDOWcQxac44aRBu",
+      "name": "SilongResource-10.9.1-macos-arm64.zip",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -211,16 +211,16 @@
       "state": "uploaded",
       "size": 112445920,
       "digest": "sha256:93bdc80194e68158c26e68572120db91b34f706f64c7cf774cdee5ec0bd528a7",
-      "download_count": 1,
-      "created_at": "2026-12-26T08:58:41Z",
-      "updated_at": "2026-12-26T08:58:51Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-macos-arm64.zip"
+      "download_count": 0,
+      "created_at": "2026-12-26T12:44:05Z",
+      "updated_at": "2026-12-26T12:44:26Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-macos-arm64.zip"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945449285",
-      "id": 945449285,
-      "node_id": "RA_kwDOWcQxac44WmlF",
-      "name": "SilongResource-10.9.0-macos-x64.zip",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946408726",
+      "id": 946408726,
+      "node_id": "RA_kwDOWcQxac44aQ0W",
+      "name": "SilongResource-10.9.1-macos-x64.zip",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -247,16 +247,16 @@
       "state": "uploaded",
       "size": 112795128,
       "digest": "sha256:e30c7ba0d75a51ed800e44d287bed026e0f0f60a3f9a31c0124dfbbb8b4a678b",
-      "download_count": 1,
-      "created_at": "2026-12-26T08:58:30Z",
-      "updated_at": "2026-12-26T08:58:39Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-macos-x64.zip"
+      "download_count": 0,
+      "created_at": "2026-12-26T12:43:54Z",
+      "updated_at": "2026-12-26T12:44:03Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-macos-x64.zip"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/945448425",
-      "id": 945448425,
-      "node_id": "RA_kwDOWcQxac44WmXp",
-      "name": "SilongResource-10.9.0-windows-x64.zip",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946407497",
+      "id": 946407497,
+      "node_id": "RA_kwDOWcQxac44aQhJ",
+      "name": "SilongResource-10.9.1-windows-x64.zip",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -283,16 +283,16 @@
       "state": "uploaded",
       "size": 125818812,
       "digest": "sha256:0455ba82a4d756bdb58eb319c500dcafc1692f74bfd9aecb0422fffdf9b231c4",
-      "download_count": 1,
-      "created_at": "2026-12-26T08:58:18Z",
-      "updated_at": "2026-12-26T08:58:28Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0-windows-x64.zip"
+      "download_count": 0,
+      "created_at": "2026-12-26T12:43:33Z",
+      "updated_at": "2026-12-26T12:43:52Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1-windows-x64.zip"
     },
     {
-      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946369493",
-      "id": 946369493,
-      "node_id": "RA_kwDOWcQxac44aHPV",
-      "name": "SilongResource-10.9.0.apk",
+      "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/946405400",
+      "id": 946405400,
+      "node_id": "RA_kwDOWcQxac44aQAY",
+      "name": "SilongResource-10.9.1.apk",
       "label": "",
       "uploader": {
         "login": "Haku-Gen",
@@ -318,14 +318,14 @@
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded",
       "size": 83715623,
-      "digest": "sha256:ffa10fced1a1e104c1799a0c2b0bcbb1c003e3c90276da7bc69dc981d5049f45",
+      "digest": "sha256:2f0289616ab86a2638efe5e4255bdb9b09f4f134044acbf11b2142fec70ee014",
       "download_count": 0,
-      "created_at": "2026-12-26T12:34:33Z",
-      "updated_at": "2026-12-26T12:34:43Z",
-      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.0.apk"
+      "created_at": "2026-12-26T12:43:00Z",
+      "updated_at": "2026-12-26T12:43:11Z",
+      "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.1/SilongResource-10.9.1.apk"
     }
   ],
-  "tarball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/tarball/v10.9.0",
-  "zipball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/zipball/v10.9.0",
-  "body": "## 巳泷资源库 & 巳泷酒馆 10.9.0\n\n- 融合 GitHub `qybaihe/skyphone` 手机接管核心（截图+界面树+大模型工具循环+无障碍动作），参考 DSHgo 与 deepseek-harness 做 Agent；敏感权限先白话风险提示，取消/确认按钮锁定 5 秒。\n- 酒馆横向模式条：思考 / 小说创作 / 编程 / 手机接管 / 生图 / 生视频 / 音乐 / 通话 / 共享屏幕 / Agent / Web。编程独立（复制/预览/下载TXT、上传 HTML 修改）；生图、生视频、音乐拆成独立模式，缺模型提示安装并可跳转配置。\n- 模型槽扩至 10 个并默认收起；推荐模型按大语言/视觉/生图/生视频/音乐/语音分类，支持低/中/高端手机筛选，图生图/图生视频支持文字辅助。\n- 新增打电话（语音模型实时对话，可显示/隐藏文字）与共享屏幕（需视觉模型）；移除应用大厅，右上角改设置齿轮，底栏统一资源库五键；修复静默更新与黑屏加载。\n- 移植 `AlLHHH/ALH-Pro-Mobile`（GPL-3.0）超分辨率页面：图片/视频链接或上传，2×/3×/4×，拖动分割线前后对比并下载；资源库嗅探下载图片/视频前询问是否先超分辨率。\n- 资源库菜单改 Via 风格多页滑动+滑动点，底栏 ← / → / 首页 / 标签 / 菜单；菜单底部固定 分享 / 刷新 / 拉黑；第一页新功能（含独立超分辨率），第二页设置快捷，第三页常用入口。\n\n安装：下载 `SilongResource-10.9.0.apk` 覆盖安装即可，原有聊天/收藏/设置保留。"
+  "tarball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/tarball/v10.9.1",
+  "zipball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/zipball/v10.9.1",
+  "body": "## 巳泷资源库 & 巳泷酒馆 10.9.1\n\n- 修复快捷菜单三页无法滑动：新增独立横向滑动容器，手指在按钮上横滑也能正常翻页，且不会误触按钮。\n- 三页首尾相连无限循环：第 1 页向右滑进入第 3 页，第 3 页向左滑回到第 1 页，可一直左右循环滑动。\n- 「设置」按钮放到菜单第 1 页，点击直接打开原先底部导航栏的设置界面；原本第 1 页的「精简模式」挪到第 2 页。\n- 10.9.1 安装包重新校验：classes.dex / classes2.dex 与原版一致，classes3.dex 含 386 个类（含全部旧类与新增 SwipePager），无缺失；已签名并验证。\n\n安装：直接下载 `SilongResource-10.9.1.apk` 覆盖安装，保留原有数据。"
 }
