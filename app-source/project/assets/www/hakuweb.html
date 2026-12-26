@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HakuGen Chat</title>
+<style>
+:root{--fg:#f4f0ff;--bg:#0b0618;--dim:#1a1330;--line:#3b2d63;--acc:#a78bfa;--mut:#8877aa}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif;display:flex;flex-direction:column;background-size:cover;background-position:center}
+header{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:rgba(11,6,24,.85)}
+h1{font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin:0;font-weight:600;color:var(--acc)}
+button,select,input,textarea{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:6px}
+button,select{padding:4px 9px;cursor:pointer}
+button:disabled{opacity:.4}
+.tab.on{background:var(--acc);color:#1b1030}
+.sp{flex:1}
+#banner{padding:7px 12px;font-size:13px;background:#2a1a4d;color:#e6dcff}
+.pane{flex:1;display:none;flex-direction:column;min-height:0}
+.pane.on{display:flex}
+#log{flex:1;overflow:auto;padding:14px 12px 6px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:8px;align-items:flex-start}
+.row.me{flex-direction:row-reverse}
+.av{width:34px;height:34px;border-radius:50%;background:#2a1b52;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;overflow:hidden;flex:none}
+.av img{width:100%;height:100%;object-fit:cover}
+.bub{max-width:80%;background:var(--dim);border:1px solid var(--line);border-radius:12px;padding:8px 11px;word-break:break-word;white-space:normal}
+.row.me .bub{background:#2a1a4d}
+.who{font-size:11px;color:var(--acc);margin-bottom:2px}
+pre{background:#120d24;border:1px solid var(--line);padding:8px;overflow:auto;font-size:13px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+footer{border-top:1px solid var(--line);padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));display:flex;gap:6px;align-items:flex-end;background:rgba(11,6,24,.85)}
+textarea{flex:1;resize:none;max-height:36vh;padding:7px 9px;border-radius:8px;outline:none}
+#termout{flex:1;overflow:auto;margin:0;padding:12px;background:#07040f;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap}
+#termbar{display:flex;gap:8px;padding:8px;border-top:1px solid var(--line)}
+#termcmd{flex:1;padding:7px 9px;font:13px ui-monospace,Menlo,monospace}
+dialog{border:1px solid var(--line);border-radius:10px;padding:14px;width:min(560px,94vw);background:#120c26;color:var(--fg);max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
+dialog input,dialog textarea,dialog select{width:100%;padding:6px 8px;border-radius:6px}
+.muted{font-size:12px;color:var(--mut)}
+.item{border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin-top:6px;background:#1a1330}
+.thumb{max-width:60px;max-height:60px;border-radius:6px;margin-left:6px;vertical-align:middle}
+</style>
+</head>
+<body style="">
+<header>
+  <h1>HakuGen</h1>
+  <button class="tab on" id="tabChat">聊天</button>
+  <button class="tab" id="tabTerm">终端</button>
+  <span class="sp"></span>
+  <button id="btnChar">角色</button>
+  <button id="btnWorld">世界书</button>
+  <button id="btnLook">外观</button>
+  <button id="cfgBtn">设置</button>
+</header>
+<div id="banner" hidden></div>
+
+<div class="pane on" id="paneChat">
+  <main id="log"></main>
+  <footer>
+    <button id="btnFile" title="上传图片/文件">📎</button>
+    <input id="fileIn" type="file" style="display:none">
+    <textarea id="inp" rows="1" placeholder="说点什么…（Enter 发送 / Shift+Enter 换行）"></textarea>
+    <button id="send">发送</button>
+  </footer>
+</div>
+
+<div class="pane" id="paneTerm">
+  <pre id="termout"></pre>
+  <div id="termbar">
+    <input id="termcmd" placeholder="shell 命令，Enter 执行">
+    <button id="termrun">执行</button>
+  </div>
+</div>
+
+<dialog id="cfg">
+  <b>设置</b>
+  <label>全局系统提示词</label><textarea id="sys"></textarea>
+  <label>温度</label><input id="temp" type="range" min="0" max="1.5" step="0.05"><span id="tempv"></span>
+  <label>最大输出 token（0=不限）</label><input id="mtok" type="number" min="0" step="64" value="0">
+  <div style="text-align:right;margin-top:12px"><button id="cfgCancel">取消</button> <button id="cfgSave">保存</button></div>
+</dialog>
+
+<dialog id="dlgChar">
+  <b>角色卡</b>
+  <div id="charList"></div>
+  <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+    <label>名字</label><input id="cName">
+    <label>设定（角色提示词）</label><textarea id="cDesc" style="height:70px"></textarea>
+    <label>开场白（可空）</label><textarea id="cFirst" style="height:50px"></textarea>
+    <label>头像</label><input id="cAvatar" type="file" accept="image/*">
+    <div style="margin-top:8px"><button id="cSave">保存为新角色</button> <button id="cGroup">群聊模式开关</button></div>
+    <div class="muted" id="grpState"></div>
+  </div>
+  <div style="text-align:right;margin-top:10px"><button id="dlgCharClose">关闭</button></div>
+</dialog>
+
+<dialog id="dlgWorld">
+  <b>世界书（World Info）</b>
+  <div id="worldList"></div>
+  <label>关键词（用逗号分隔）</label><input id="wKey">
+  <label>内容</label><textarea id="wText" style="height:60px"></textarea>
+  <div style="margin-top:6px"><button id="wAdd">添加</button></div>
+  <div style="text-align:right;margin-top:10px"><button id="dlgWorldClose">关闭</button></div>
+</dialog>
+
+<dialog id="dlgLook">
+  <b>外观</b>
+  <label>自己的头像</label><input id="meAvatar" type="file" accept="image/*">
+  <label>聊天背景</label><input id="bgFile" type="file" accept="image/*">
+  <label>背景模糊</label><input id="bgBlur" type="range" min="0" max="20" step="1">
+  <div style="margin-top:8px"><button id="lookReset">清除背景/头像</button></div>
+  <div style="text-align:right;margin-top:10px"><button id="dlgLookClose">关闭</button></div>
+</dialog>
+
+<script>
+var $ = function(s){ return document.querySelector(s); };
+var CFG = Object.assign({sys:'', temp:0.7, mtok:0}, JSON.parse(localStorage.getItem('hg-web-cfg')||'{}'));
+var CHARS = JSON.parse(localStorage.getItem('hg_chars')||'null') || [{id:'default',name:'助手',desc:'你是本地运行的 Qwen3.5 助手，用简体中文简洁回答。',first:'',avatar:''}];
+var CURCHAR = localStorage.getItem('hg_curchar') || 'default';
+var WORLD = JSON.parse(localStorage.getItem('hg_world')||'[]');
+var GROUP = JSON.parse(localStorage.getItem('hg_group')||'false');
+var LOOK = JSON.parse(localStorage.getItem('hg_look')||'{}');
+var msgs = []; var busy=false, ctrl=null, healthy=false;
+
+function saveChars(){ localStorage.setItem('hg_chars', JSON.stringify(CHARS)); }
+function saveWorld(){ localStorage.setItem('hg_world', JSON.stringify(WORLD)); }
+function saveLook(){ localStorage.setItem('hg_look', JSON.stringify(LOOK)); }
+function cur(){ for (var i=0;i<CHARS.length;i++) if (CHARS[i].id===CURCHAR) return CHARS[i]; return CHARS[0]; }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function bubble(role, text, who, avatar, img){
+  var row = document.createElement('div'); row.className='row'+(role==='user'?' me':'');
+  var av=document.createElement('div'); av.className='av';
+  av.innerHTML = avatar ? '<img src="'+avatar+'">' : esc((who||' ').slice(0,1));
+  var bub=document.createElement('div'); bub.className='bub';
+  bub.innerHTML = (who?'<div class="who">'+esc(who)+'</div>':'') + esc(text).replace(/\n/g,'<br>');
+  if (img) { var im=document.createElement('div'); im.innerHTML='<img class="thumb" src="'+img+'">'; bub.appendChild(im); }
+  row.appendChild(av); row.appendChild(bub); $('#log').appendChild(row); $('#log').scrollTop=1e9;
+  return bub;
+}
+
+function worldMatch(text){
+  var out='';
+  for (var i=0;i<WORLD.length;i++){ var keys=WORLD[i].key.split(','); for (var k=0;k<keys.length;k++){ var key=keys[k].trim(); if (key && text.indexOf(key)>=0){ out += '\n' + WORLD[i].text; break; } } }
+  return out;
+}
+
+async function callChat(system, userText){
+  var payload = {model:'qwen3.5-4b-abliterated', stream:true, temperature: parseFloat(CFG.temp)||0.7,
+    messages: [{role:'system', content: system},{role:'user', content: userText}]};
+  if (CFG.mtok > 0) payload.max_tokens = CFG.mtok;
+  var res = await fetch('api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  if (!res.ok || !res.body) throw new Error('HTTP '+res.status);
+  var rd = res.body.getReader(), dec = new TextDecoder(), buf='', acc='';
+  for(;;){ var r = await rd.read(); if (r.done) break; buf += dec.decode(r.value,{stream:true});
+    var i; while((i=buf.indexOf('\n'))>=0){ var line=buf.slice(0,i).trim(); buf=buf.slice(i+1);
+      if (line.indexOf('data:')!==0) continue; var d=line.slice(5).trim(); if (d==='[DONE]') continue;
+      try { var j=JSON.parse(d); var c=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content; if(c) acc+=c; } catch(e){}
+    }
+  }
+  return acc;
+}
+
+async function send(){
+  if (busy) return;
+  var text = $('#inp').value.trim(); if (!text) return;
+  $('#inp').value=''; 
+  var me = bubble('user', text, LOOK.meName||'我', LOOK.meAvatar||'', null);
+  msgs.push({role:'user', content:text});
+  busy = true; syncSend();
+  try {
+    var targets = GROUP ? CHARS.filter(function(c){ return c.groupFlag !== false && c.id!==undefined; }) : [cur()];
+    if (!targets.length) targets=[cur()];
+    for (var ti=0; ti<targets.length; ti++){
+      var ch = targets[ti];
+      var system = (ch.desc||'') + worldMatch(text) + (CFG.sys?'\n'+CFG.sys:'');
+      var bub = bubble('assistant', '', GROUP?ch.name:'', ch.avatar||'', null);
+      var acc = await callChat(system, text);
+      bub.innerHTML = (GROUP?'<div class="who">'+esc(ch.name)+'</div>':'') + esc(acc).replace(/\n/g,'<br>');
+      msgs.push({role:'assistant', content:acc});
+    }
+  } catch(e) { bubble('assistant', '出错：'+e.message, '', '', null); }
+  busy=false; ctrl=null; syncSend();
+}
+function syncSend(){ var b=$('#send'); b.textContent = busy?'停止':'发送'; b.disabled = busy?false:!healthy; }
+$('#send').onclick = function(){ if (busy){ if(ctrl) ctrl.abort(); } else send(); };
+$('#inp').addEventListener('keydown', function(e){ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); } });
+
+/* ---- 文件/图片上传 ---- */
+$('#btnFile').onclick = function(){ $('#fileIn').click(); };
+$('#fileIn').onchange = function(e){
+  var f = e.target.files[0]; if (!f) return;
+  var rd = new FileReader();
+  if (/^image\//.test(f.type)) {
+    rd.onload = function(){ var d=rd.result; var b=bubble('user','[图片] '+f.name, LOOK.meName||'我', LOOK.meAvatar||'', null); var img=document.createElement('img'); img.className='thumb'; img.src=d; b.appendChild(img); $('#inp').value += ' [图片:'+f.name+']'; };
+    rd.readAsDataURL(f);
+  } else {
+    rd.onload = function(){ var t=String(rd.result).slice(0, 3000); $('#inp').value += '\n[文件 '+f.name+']\n' + t; };
+    rd.readAsText(f);
+  }
+  e.target.value='';
+};
+
+/* ---- 角色卡 ---- */
+function renderChars(){
+  var box=$('#charList'); box.innerHTML='';
+  CHARS.forEach(function(c){
+    var d=document.createElement('div'); d.className='item';
+    d.innerHTML = '<b>'+esc(c.name)+'</b> <span class="muted">'+(c.id===CURCHAR?'（当前）':'')+'</span><br><span class="muted">'+esc((c.desc||'').slice(0,60))+'</span>';
+    d.onclick=function(){ CURCHAR=c.id; localStorage.setItem('hg_curchar', c.id); renderChars(); $('#cName').value=c.name; $('#cDesc').value=c.desc||''; $('#cFirst').value=c.first||''; };
+    box.appendChild(d);
+  });
+  $('#grpState').textContent = '群聊模式：' + (GROUP ? '开（每个角色都会回复）' : '关（只当前角色）');
+}
+$('#btnChar').onclick=function(){ renderChars(); $('#dlgChar').showModal(); };
+$('#cSave').onclick=function(){
+  var id='c'+Date.now();
+  var ch={id:id,name:$('#cName').value.trim()||'角色',desc:$('#cDesc').value||'',first:$('#cFirst').value||'',avatar:''};
+  var f=$('#cAvatar').files[0];
+  if (f){ var rd=new FileReader(); rd.onload=function(){ ch.avatar=rd.result; CHARS.push(ch); saveChars(); CURCHAR=id; renderChars(); }; rd.readAsDataURL(f); }
+  else { CHARS.push(ch); saveChars(); CURCHAR=id; renderChars(); }
+};
+$('#cGroup').onclick=function(){ GROUP=!GROUP; localStorage.setItem('hg_group', JSON.stringify(GROUP)); $('#grpState').textContent='群聊模式：'+(GROUP?'开':'关'); };
+$('#dlgCharClose').onclick=function(){ $('#dlgChar').close(); };
+
+/* ---- 世界书 ---- */
+function renderWorld(){ var b=$('#worldList'); b.innerHTML=''; WORLD.forEach(function(w,i){ var d=document.createElement('div'); d.className='item'; d.innerHTML='<b>'+esc(w.key)+'</b> — '+esc(w.text.slice(0,80))+' <button>删</button>'; d.querySelector('button').onclick=function(){ WORLD.splice(i,1); saveWorld(); renderWorld(); }; b.appendChild(d); }); }
+$('#btnWorld').onclick=function(){ renderWorld(); $('#dlgWorld').showModal(); };
+$('#wAdd').onclick=function(){ var k=$('#wKey').value.trim(); if(!k) return; WORLD.push({key:k,text:$('#wText').value||''}); saveWorld(); renderWorld(); $('#wKey').value=''; $('#wText').value=''; };
+$('#dlgWorldClose').onclick=function(){ $('#dlgWorld').close(); };
+
+/* ---- 外观 ---- */
+function applyLook(){ if (LOOK.bg) document.body.style.backgroundImage='url('+LOOK.bg+')'; else document.body.style.backgroundImage=''; if (LOOK.blur) document.body.style.filter=''; }
+$('#btnLook').onclick=function(){ $('#dlgLook').showModal(); };
+$('#meAvatar').onchange=function(e){ var f=e.target.files[0]; if(!f) return; var rd=new FileReader(); rd.onload=function(){ LOOK.meAvatar=rd.result; saveLook(); }; rd.readAsDataURL(f); };
+$('#bgFile').onchange=function(e){ var f=e.target.files[0]; if(!f) return; var rd=new FileReader(); rd.onload=function(){ LOOK.bg=rd.result; saveLook(); document.body.style.backgroundImage='url('+rd.result+')'; document.body.style.backgroundSize='cover'; }; rd.readAsDataURL(f); };
+$('#bgBlur').oninput=function(e){ LOOK.blur=e.target.value; saveLook(); };
+$('#lookReset').onclick=function(){ LOOK={}; saveLook(); document.body.style.backgroundImage=''; };
+$('#dlgLookClose').onclick=function(){ $('#dlgLook').close(); };
+
+/* ---- 设置 / 终端 / 状态 ---- */
+$('#cfgBtn').onclick=function(){ $('#sys').value=CFG.sys||''; $('#temp').value=CFG.temp; $('#tempv').textContent=CFG.temp; $('#mtok').value=CFG.mtok; $('#cfg').showModal(); };
+$('#temp').oninput=function(e){ $('#tempv').textContent=e.target.value; };
+$('#cfgCancel').onclick=function(){ $('#cfg').close(); };
+$('#cfgSave').onclick=function(){ CFG.sys=$('#sys').value; CFG.temp=parseFloat($('#temp').value); CFG.mtok=parseInt($('#mtok').value)||0; localStorage.setItem('hg-web-cfg', JSON.stringify(CFG)); $('#cfg').close(); };
+$('#tabChat').onclick=function(){ $('#tabChat').classList.add('on'); $('#tabTerm').classList.remove('on'); $('#paneChat').classList.add('on'); $('#paneTerm').classList.remove('on'); };
+$('#tabTerm').onclick=function(){ $('#tabTerm').classList.add('on'); $('#tabChat').classList.remove('on'); $('#paneTerm').classList.add('on'); $('#paneChat').classList.remove('on'); };
+var THIST=[]; 
+$('#termrun').onclick=texec; $('#termcmd').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); texec(); } });
+function tprint(s){ var o=$('#termout'); o.textContent += s; o.scrollTop=o.scrollHeight; }
+function texec(){ var c=$('#termcmd').value.trim(); if(!c) return; $('#termcmd').value=''; tprint('$ '+c+'\n');
+  fetch('api/exec',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})}).then(function(r){return r.json();}).then(function(j){ if(j.out) tprint(j.out); if(j.err) tprint(j.err); if(j.code!==0) tprint('[exit '+j.code+']\n'); }).catch(function(e){ tprint('[错误] '+e+'\n'); }); }
+
+async function ping(){ try{ var r=await fetch('api/status',{cache:'no-store'}); var j=await r.json(); return !!j.ok; }catch(e){ return false; } }
+(async function(){ healthy=await ping(); syncSend(); setInterval(async function(){ var h=await ping(); if(h!==healthy){ healthy=h; syncSend(); } }, 2000); })();
+applyLook();
+</script>
+</body>
+</html>

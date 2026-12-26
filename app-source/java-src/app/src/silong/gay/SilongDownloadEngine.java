@@ -1,0 +1,548 @@
+package silong.gay;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Environment;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * 巳泷原生下载引擎（10.7.2）：
+ * - HTTP/HTTPS 多线程 Range 分片极速下载，线程数与嗅探/更新共用设置；
+ * - 统一路由：magnet / .torrent 与 ed2k 走原生 BT 引擎或外部下载器；
+ * - 任务列表可被原生设置面板与网页桥读取，支持暂停/继续/删除。
+ */
+public final class SilongDownloadEngine {
+    private static final String TAG = "SilongDownloadEngine";
+    public static final String PREF_ENGINE = "silong_download_engine";
+    public static final String PREF_APP = "app_prefs";
+    public static final String KEY_THREADS = "mt_threads";
+    public static final String KEY_DIR = "slx_dl_dir";
+    private static final String KEY_APP_THREADS = "slx_dl_threads";
+    private static final int DEFAULT_THREADS = 6;
+    private static final Map<String, Task> TASKS = new LinkedHashMap<String, Task>();
+    private static int seq = 0;
+
+    private SilongDownloadEngine() {}
+
+    public static class Task {
+        public String id;
+        public String url;
+        public String name;
+        public String status; // running / paused / done / error / cancelled
+        public volatile long downloaded;
+        public volatile long total;
+        public volatile double speed;
+        public volatile String error = "";
+        public String path = "";
+        public volatile boolean pauseFlag = false;
+        public volatile boolean cancelFlag = false;
+        public final AtomicBoolean failed = new AtomicBoolean(false);
+        public long addedAt = System.currentTimeMillis();
+        public int threads = DEFAULT_THREADS;
+    }
+
+    public static int threads(Context c) {
+        try {
+            SharedPreferences sp = c.getApplicationContext().getSharedPreferences(PREF_ENGINE, Context.MODE_PRIVATE);
+            int n = sp.getInt(KEY_THREADS, -1);
+            if (n < 0) n = c.getApplicationContext().getSharedPreferences(PREF_APP, Context.MODE_PRIVATE).getInt(KEY_APP_THREADS, DEFAULT_THREADS);
+            if (n <= 0) n = DEFAULT_THREADS;
+            return Math.max(2, Math.min(12, n));
+        } catch (Throwable t) { return DEFAULT_THREADS; }
+    }
+
+    public static File defaultDir(Context c) {
+        try {
+            SharedPreferences sp = c.getApplicationContext().getSharedPreferences(PREF_APP, Context.MODE_PRIVATE);
+            String p = sp.getString(KEY_DIR, "");
+            if (p != null && p.trim().length() > 0) {
+                File d = new File(p.trim());
+                if (!d.exists()) d.mkdirs();
+                if (d.isDirectory() && d.canWrite()) return d;
+            }
+        } catch (Throwable t) {}
+        return SilongNative.shareDir(c);
+    }
+
+    public static String configJson(Context c) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("threads", threads(c));
+            o.put("dir", defaultDir(c).getAbsolutePath());
+            o.put("defaultDir", SilongNative.shareDir(c).getAbsolutePath());
+            o.put("btAvailable", SilongTorrentEngine.isAvailable());
+            return o.toString();
+        } catch (Throwable t) { return "{\"ok\":false}"; }
+    }
+
+    public static String setConfig(Context c, int threads, String dir) {
+        try {
+            int n = Math.max(2, Math.min(12, threads));
+            SharedPreferences.Editor e = c.getApplicationContext().getSharedPreferences(PREF_ENGINE, Context.MODE_PRIVATE).edit();
+            e.putInt(KEY_THREADS, n);
+            e.apply();
+            SharedPreferences.Editor a = c.getApplicationContext().getSharedPreferences(PREF_APP, Context.MODE_PRIVATE).edit();
+            a.putInt(KEY_APP_THREADS, n);
+            if (dir != null && dir.trim().length() > 0) {
+                File d = new File(dir.trim());
+                if (!d.exists()) d.mkdirs();
+                if (d.isDirectory() && d.canWrite()) a.putString(KEY_DIR, d.getAbsolutePath());
+            }
+            a.apply();
+            return configJson(c);
+        } catch (Throwable t) { return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(t.getMessage())) + "}"; }
+    }
+
+    private static String safeName(String name, String url) {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty() || n.equals(".") || n.equals("..")) {
+            try {
+                String path = new URL(url).getPath();
+                int i = path.lastIndexOf('/');
+                n = i >= 0 ? path.substring(i + 1) : "";
+            } catch (Throwable t) {}
+        }
+        n = n == null ? "" : n.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").trim();
+        if (n.isEmpty()) n = "silong_" + System.currentTimeMillis();
+        if (n.length() > 140) n = n.substring(n.length() - 140);
+        return n;
+    }
+
+    private static String nextId() {
+        seq = (seq + 1) % 100000;
+        return "n" + System.currentTimeMillis() + "_" + seq;
+    }
+
+    /** 统一入口：magnet/ed2k/thunder/.torrent -> BT 引擎；http/https -> 多线程 HTTP 引擎。 */
+    public static String startAny(Context c, String url, String name) {
+        try {
+            String u = url == null ? "" : url.trim();
+            if (u.isEmpty()) return err("链接为空");
+            String low = u.toLowerCase(Locale.ROOT);
+            if (low.startsWith("magnet:") || low.startsWith("ed2k:") || low.startsWith("thunder:")) {
+                if (low.startsWith("magnet:")) return SilongTorrentEngine.start(c, u, name, null);
+                return SilongTorrentEngine.startExternal(c, u);
+            }
+            if (low.startsWith("http://") || low.startsWith("https://")) {
+                if (low.contains(".torrent") || (name != null && name.toLowerCase(Locale.ROOT).endsWith(".torrent"))) {
+                    return SilongTorrentEngine.start(c, u, name, null);
+                }
+                return startHttp(c, u, name);
+            }
+            if (low.startsWith("ftp://") || low.startsWith("ftps://")) return err("FTP 请用系统/外部下载器打开");
+            return err("不支持的链接类型");
+        } catch (Throwable t) { return err(String.valueOf(t.getMessage())); }
+    }
+
+    public static String startHttp(final Context c, final String url, String name) {
+        return startHttpTo(c, url, name, null);
+    }
+
+    // ---- 10.8.5：把原生引擎下载同步写入主界面「下载管理」使用的 SilongDownloadStore 记录（直接读写同一份 Prefs JSON，避免重复 add bug）
+    private static final String STORE_PREF = "silong_download_store";
+    private static final String STORE_KEY = "records_v1";
+
+    private static synchronized void addStoreRecord(Context c, Task t, boolean done, boolean failed, int progress) {
+        try {
+            SharedPreferences sp = c.getApplicationContext().getSharedPreferences(STORE_PREF, Context.MODE_PRIVATE);
+            JSONArray arr;
+            try { arr = new JSONArray(sp.getString(STORE_KEY, "[]")); } catch (Throwable e) { arr = new JSONArray(); }
+            JSONObject rec = new JSONObject();
+            rec.put("url", t.url == null ? "" : t.url);
+            rec.put("fileName", t.name == null ? "" : t.name);
+            rec.put("mimeType", guessMime(t.name));
+            rec.put("downloadId", -1);
+            rec.put("progress", progress);
+            rec.put("completed", done);
+            rec.put("failed", failed);
+            rec.put("postHandled", true);
+            rec.put("convertPrompted", true);
+            rec.put("localPath", t.path == null ? "" : t.path);
+            rec.put("time", t.addedAt);
+            JSONArray next = new JSONArray();
+            next.put(rec);
+            for (int i = 0; i < arr.length() && next.length() < 300; i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (o.optLong("time", 0) == t.addedAt && t.name != null && t.name.equals(o.optString("fileName", ""))) continue;
+                next.put(o);
+            }
+            sp.edit().putString(STORE_KEY, next.toString()).apply();
+        } catch (Throwable ignore) {}
+    }
+
+    private static String guessMime(String name) {
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (n.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (n.endsWith(".zip")) return "application/zip";
+        if (n.endsWith(".rar")) return "application/vnd.rar";
+        if (n.endsWith(".7z")) return "application/x-7z-compressed";
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".mp4")) return "video/mp4";
+        if (n.endsWith(".mp3")) return "audio/mpeg";
+        if (n.endsWith(".gguf")) return "application/octet-stream";
+        if (n.endsWith(".mobileconfig")) return "application/x-apple-aspen-config";
+        if (n.endsWith(".tar.gz") || n.endsWith(".tgz")) return "application/gzip";
+        return "application/octet-stream";
+    }
+
+    /** 指定保存目录的极速 HTTP 下载（模型下载用），复用多线程 Range 分片与完整性校验。 */
+    public static String startHttpTo(final Context c, final String url, String name, File dirOverride) {
+        try {
+            final Task t = new Task();
+            t.id = nextId();
+            t.url = url;
+            t.name = safeName(name, url);
+            t.status = "running";
+            t.threads = threads(c);
+            final File dir = dirOverride != null ? dirOverride : defaultDir(c);
+            try { if (!dir.exists()) dir.mkdirs(); } catch (Throwable ignore) {}
+            final File out = new File(dir, t.name);
+            final File part = new File(out.getAbsolutePath() + ".part");
+            if (out.exists() && out.length() > 0) {
+                t.status = "done"; t.path = out.getAbsolutePath(); t.total = out.length(); t.downloaded = out.length();
+                synchronized (TASKS) { TASKS.put(t.id, t); }
+                addStoreRecord(c, t, true, false, 100);
+                return ok(t.id);
+            }
+            synchronized (TASKS) { TASKS.put(t.id, t); }
+            addStoreRecord(c, t, false, false, 0);
+            Thread th = new Thread(new Runnable() { @Override public void run() { runHttp(c, t, part, out); } }, "SilongHttp-" + t.id);
+            th.setDaemon(true);
+            th.start();
+            return ok(t.id);
+        } catch (Throwable e) { return err(String.valueOf(e.getMessage())); }
+    }
+
+    private static void runHttp(Context ctx, final Task t, final File part, final File out) {
+        HttpURLConnection probe = null;
+        try {
+            if (part.exists()) part.delete();
+            probe = (HttpURLConnection) new URL(t.url).openConnection();
+            probe.setInstanceFollowRedirects(true);
+            probe.setConnectTimeout(20000);
+            probe.setReadTimeout(30000);
+            probe.setRequestProperty("User-Agent", "Mozilla/5.0 SilongResource/10.8.5");
+            probe.setRequestProperty("Range", "bytes=0-0");
+            probe.setRequestProperty("Accept-Encoding", "identity");
+            int pcode = probe.getResponseCode();
+            String cr = probe.getHeaderField("Content-Range");
+            boolean rangeOk = pcode == 206 && cr != null && cr.contains("/");
+            long total = -1;
+            if (rangeOk) {
+                try { total = Long.parseLong(cr.substring(cr.lastIndexOf('/') + 1).trim()); } catch (Throwable ignore) {}
+            }
+            if (total <= 0) {
+                long cl = probe.getContentLengthLong();
+                if (cl > 0) total = cl;
+            }
+            String finalUrl = probe.getURL().toString();
+            try { probe.disconnect(); } catch (Throwable ignore) {}
+            t.total = total;
+            int threads = t.threads;
+            Log.i(TAG, "http start " + t.name + " total=" + total + " range=" + rangeOk + " threads=" + threads);
+
+            if (rangeOk && total > 512 * 1024) {
+                RandomAccessFile raf = new RandomAccessFile(part, "rw");
+                raf.setLength(total);
+                raf.close();
+                final long totalLen = total;
+                final AtomicLong done = new AtomicLong(0);
+                List<Thread> workers = new ArrayList<Thread>();
+                long chunk = (totalLen + threads - 1) / threads;
+                for (int i = 0; i < threads; i++) {
+                    final long start = i * chunk;
+                    final long end = Math.min(totalLen - 1, start + chunk - 1);
+                    if (start > end) break;
+                    Thread w = new Thread(new Runnable() {
+                        @Override public void run() {
+                            RandomAccessFile f = null;
+                            HttpURLConnection c = null;
+                            try {
+                                f = new RandomAccessFile(part, "rw");
+                                f.seek(start);
+                                c = (HttpURLConnection) new URL(finalUrl).openConnection();
+                                c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                                c.setRequestProperty("Range", "bytes=" + start + "-" + end);
+                                c.setRequestProperty("User-Agent", "Mozilla/5.0 SilongResource/10.8.5");
+                                c.setRequestProperty("Accept-Encoding", "identity");
+                                int code = c.getResponseCode();
+                                if (code != 206 && code != 200) throw new Exception("HTTP " + code);
+                                InputStream in = c.getInputStream();
+                                byte[] buf = new byte[65536];
+                                long remain = end - start + 1;
+                                if (code == 200) {
+                                    if (start != 0) { in.close(); return; }
+                                    f.seek(0);
+                                    int n;
+                                    while ((n = in.read(buf)) > 0) {
+                                        if (t.cancelFlag || t.pauseFlag) break;
+                                        f.write(buf, 0, n);
+                                        done.addAndGet(n);
+                                    }
+                                } else {
+                                    while (remain > 0) {
+                                        if (t.cancelFlag || t.pauseFlag) break;
+                                        int want = (int) Math.min(buf.length, remain);
+                                        int n = in.read(buf, 0, want);
+                                        if (n < 0) throw new Exception("分片提前结束");
+                                        f.write(buf, 0, n);
+                                        remain -= n;
+                                        done.addAndGet(n);
+                                    }
+                                }
+                                in.close();
+                            } catch (Throwable e) {
+                                if (!t.pauseFlag && !t.cancelFlag) {
+                                    t.failed.set(true);
+                                    t.error = String.valueOf(e.getMessage() == null ? e.toString() : e.getMessage());
+                                }
+                            } finally {
+                                try { if (f != null) f.close(); } catch (Throwable ignore) {}
+                                try { if (c != null) c.disconnect(); } catch (Throwable ignore) {}
+                            }
+                        }
+                    }, "SilongHttpPart-" + i);
+                    w.setDaemon(true);
+                    workers.add(w);
+                    w.start();
+                }
+                long lastAt = System.currentTimeMillis(), lastBytes = 0;
+                while (true) {
+                    boolean alive = false;
+                    for (Thread w : workers) if (w.isAlive()) { alive = true; break; }
+                    long now = System.currentTimeMillis();
+                    long got = done.get();
+                    if (now - lastAt >= 300) {
+                        t.speed = (got - lastBytes) * 1000.0 / Math.max(1, now - lastAt);
+                        t.downloaded = got;
+                        lastAt = now; lastBytes = got;
+                    }
+                    if (t.cancelFlag || t.pauseFlag) break;
+                    if (!alive) break;
+                    try { Thread.sleep(100); } catch (InterruptedException ignore) {}
+                }
+                for (Thread w : workers) { try { w.join(2500); } catch (Throwable ignore) {} }
+                if (t.cancelFlag) { t.status = "cancelled"; try { part.delete(); } catch (Throwable ignore) {} return; }
+                if (t.pauseFlag) { t.status = "paused"; t.speed = 0; return; }
+                long got = done.get();
+                t.downloaded = got;
+                if (t.failed.get() || got < totalLen) {
+                    Log.w(TAG, "range incomplete " + got + "/" + totalLen + " fallback single");
+                    singleDownload(t, finalUrl, part, totalLen);
+                }
+            } else {
+                singleDownload(t, finalUrl, part, total);
+            }
+            if (t.cancelFlag) { t.status = "cancelled"; try { part.delete(); } catch (Throwable ignore) {} return; }
+            if (t.pauseFlag) { t.status = "paused"; t.speed = 0; return; }
+            if (t.failed.get()) { t.status = "error"; t.speed = 0; try { addStoreRecord(ctx, t, false, true, 0); } catch (Throwable ignore) {} return; }
+            long fsize = part.length();
+            if (t.total > 0 && fsize != t.total) throw new Exception("文件大小不一致 " + fsize + "/" + t.total);
+            if (out.exists()) out.delete();
+            if (!part.renameTo(out)) throw new Exception("保存失败");
+            t.path = out.getAbsolutePath();
+            t.downloaded = fsize;
+            t.total = fsize;
+            t.status = "done";
+            t.speed = 0;
+            addStoreRecord(ctx, t, true, false, 100);
+            Log.i(TAG, "http done " + t.path + " size=" + fsize);
+        } catch (Throwable e) {
+            if (t.cancelFlag) { t.status = "cancelled"; try { part.delete(); } catch (Throwable ignore) {} }
+            else if (t.pauseFlag) { t.status = "paused"; }
+            else { t.status = "error"; t.error = String.valueOf(e.getMessage() == null ? e.toString() : e.getMessage()); }
+            if (!t.cancelFlag && !t.pauseFlag) {
+                try { int pct = t.total > 0 ? (int) Math.min(99, t.downloaded * 100 / t.total) : 0; addStoreRecord(ctx, t, false, true, pct); } catch (Throwable ignore) {}
+            }
+            t.speed = 0;
+            Log.e(TAG, "http failed", e);
+        } finally { try { if (probe != null) probe.disconnect(); } catch (Throwable ignore) {} }
+    }
+
+    private static void singleDownload(Task t, String url, File part, long total) throws Exception {
+        HttpURLConnection c = null;
+        FileOutputStream fo = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(20000); c.setReadTimeout(60000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 SilongResource/10.8.5");
+            int code = c.getResponseCode();
+            if (code != 200 && code != 206) throw new Exception("HTTP " + code);
+            InputStream in = c.getInputStream();
+            fo = new FileOutputStream(part);
+            byte[] buf = new byte[65536];
+            long got = 0, lastAt = System.currentTimeMillis(), lastBytes = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (t.cancelFlag || t.pauseFlag) break;
+                fo.write(buf, 0, n);
+                got += n;
+                long now = System.currentTimeMillis();
+                if (now - lastAt >= 300) {
+                    t.speed = (got - lastBytes) * 1000.0 / Math.max(1, now - lastAt);
+                    t.downloaded = got;
+                    lastAt = now; lastBytes = got;
+                }
+            }
+            fo.flush();
+            fo.close(); fo = null;
+            in.close();
+            t.downloaded = got;
+        } finally {
+            try { if (fo != null) fo.close(); } catch (Throwable ignore) {}
+            try { if (c != null) c.disconnect(); } catch (Throwable ignore) {}
+        }
+    }
+
+    public static String pause(String id) {
+        synchronized (TASKS) {
+            Task t = TASKS.get(id);
+            if (t == null) return err("任务不存在");
+            if ("running".equals(t.status)) { t.pauseFlag = true; t.status = "paused"; t.speed = 0; }
+            return ok(id);
+        }
+    }
+
+    public static String resume(Context c, String id) {
+        Task t;
+        synchronized (TASKS) {
+            t = TASKS.get(id);
+            if (t == null) return err("任务不存在");
+            if (!"paused".equals(t.status)) return ok(id);
+            t.pauseFlag = false;
+            t.cancelFlag = false;
+            t.failed.set(false);
+            t.error = "";
+            t.status = "running";
+            final Task ft = t;
+            File dir = defaultDir(c);
+            final File out = new File(dir, ft.name);
+            final File part = new File(out.getAbsolutePath() + ".part");
+            Thread th = new Thread(new Runnable() { @Override public void run() { runHttp(null, ft, part, out); } }, "SilongHttp-" + ft.id);
+            th.setDaemon(true);
+            th.start();
+            return ok(id);
+        }
+    }
+
+    public static String remove(String id) {
+        synchronized (TASKS) {
+            Task t = TASKS.remove(id);
+            if (t == null) return err("任务不存在");
+            t.cancelFlag = true;
+            t.status = "cancelled";
+            return ok(id);
+        }
+    }
+
+    public static String listJson() {
+        JSONArray arr = new JSONArray();
+        synchronized (TASKS) {
+            List<Task> list = new ArrayList<Task>(TASKS.values());
+            java.util.Collections.reverse(list);
+            for (Task t : list) arr.put(taskJson(t));
+        }
+        try {
+            JSONArray bt = new JSONArray(SilongTorrentEngine.listJson());
+            for (int i = 0; i < bt.length(); i++) arr.put(bt.get(i));
+        } catch (Throwable ignore) {}
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("tasks", arr);
+            return o.toString();
+        } catch (Throwable e) { return "{\"ok\":true,\"tasks\":[]}"; }
+    }
+
+    public static String getTaskJson(String id) {
+        Task t = TASKS.get(id);
+        if (t == null) return null;
+        return taskJson(t).toString();
+    }
+
+    private static JSONObject taskJson(Task t) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", t.id);
+            o.put("type", "http");
+            o.put("name", t.name);
+            o.put("status", t.status);
+            o.put("downloaded", t.downloaded);
+            o.put("size", t.total);
+            o.put("speed", t.speed);
+            o.put("path", t.path == null ? "" : t.path);
+            o.put("error", t.error == null ? "" : t.error);
+            o.put("addedAt", t.addedAt);
+            int pct = t.total > 0 ? (int) Math.min(100, t.downloaded * 100 / t.total) : ("done".equals(t.status) ? 100 : 0);
+            o.put("percent", pct);
+            o.put("threads", t.threads);
+        } catch (Throwable ignore) {}
+        return o;
+    }
+
+    public static String summaryText(Context c) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            JSONObject o = new JSONObject(listJson());
+            JSONArray arr = o.optJSONArray("tasks");
+            if (arr == null || arr.length() == 0) return "暂无下载任务";
+            int max = Math.min(arr.length(), 6);
+            for (int i = 0; i < max; i++) {
+                JSONObject t = arr.optJSONObject(i);
+                if (t == null) continue;
+                String st = t.optString("status");
+                String label = "running".equals(st) ? "下载中" : "paused".equals(st) ? "已暂停" : "done".equals(st) ? "已完成" : "failed".equals(st) || "error".equals(st) ? "失败" : st;
+                sb.append("[").append(t.optString("type").toUpperCase(Locale.ROOT)).append("] ").append(t.optString("name")).append("\n")
+                  .append("  ").append(label).append(" ").append(t.optInt("percent")).append("%");
+                long size = t.optLong("size"), got = t.optLong("downloaded");
+                if (size > 0) sb.append(" · ").append(fmt(got)).append("/").append(fmt(size));
+                double sp = t.optDouble("speed", 0);
+                if (sp > 0) sb.append(" · ").append(fmt((long) sp)).append("/s");
+                String path = t.optString("path");
+                if (!path.isEmpty()) sb.append("\n  ").append(path);
+                String er = t.optString("error");
+                if (!er.isEmpty()) sb.append("\n  ").append(er);
+                sb.append("\n");
+            }
+            if (arr.length() > max) sb.append("……另有 ").append(arr.length() - max).append(" 个任务");
+        } catch (Throwable ignore) {}
+        return sb.toString().trim();
+    }
+
+    public static String fmt(long b) {
+        if (b >= 1073741824L) return String.format(Locale.ROOT, "%.2fGB", b / 1073741824.0);
+        if (b >= 1048576L) return String.format(Locale.ROOT, "%.1fMB", b / 1048576.0);
+        if (b >= 1024L) return String.format(Locale.ROOT, "%.0fKB", b / 1024.0);
+        return b + "B";
+    }
+
+    private static String ok(String id) {
+        try { JSONObject o = new JSONObject(); o.put("ok", true); o.put("id", id); return o.toString(); } catch (Throwable e) { return "{\"ok\":true}"; }
+    }
+
+    private static String err(String msg) {
+        try { JSONObject o = new JSONObject(); o.put("ok", false); o.put("error", msg == null ? "unknown" : msg); return o.toString(); } catch (Throwable e) { return "{\"ok\":false}"; }
+    }
+}

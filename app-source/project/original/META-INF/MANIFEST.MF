@@ -1,0 +1,1112 @@
+Manifest-Version: 1.0
+
+Name: AndroidManifest.xml
+SHA-256-Digest: fxvJo1GAXaY9+yHuLemeRf0YyQkaRseIjvl6tq4swu8=
+
+Name: META-INF/androidx.annotation_annotation-experimental.version
+SHA-256-Digest: EOLhF7AVI4kconGmFa426dXlI0j9fWQvZnJ2AsG43L4=
+
+Name: META-INF/androidx.arch.core_core-runtime.version
+SHA-256-Digest: yJuHwmLp1f/SDnOqx0oXcq3Mn1ohaCzDOtz1CG5f71w=
+
+Name: META-INF/androidx.core_core.version
+SHA-256-Digest: EYcF0hUGrbjXwGpRFWu1lJdnn2RPtK49FLu/w2ZkMSQ=
+
+Name: META-INF/androidx.exifinterface_exifinterface.version
+SHA-256-Digest: 9OquB8ct0AMCikWD7pPlFG5PsuW6gFZtPnnXPt057jY=
+
+Name: META-INF/androidx.interpolator_interpolator.version
+SHA-256-Digest: WYVJhIUxBN9cNT4vaBoV/HkkdC+aLkaMKa8kjc5FzgM=
+
+Name: META-INF/androidx.lifecycle_lifecycle-runtime.version
+SHA-256-Digest: rYZQvJBX2d/YCZYbadutZAwojYCfpEQ31E2D07EYyCE=
+
+Name: META-INF/androidx.versionedparcelable_versionedparcelable.versio
+ n
+SHA-256-Digest: zFL2eISLgUNzdXtGA4O/YZYOSUPCA3Na3eCjULPlCYk=
+
+Name: META-INF/com/android/build/gradle/app-metadata.properties
+SHA-256-Digest: 4Odu+abOwUZkR1VgF+HNHlEreRwjoTxLXF/F734/+zo=
+
+Name: assets/PublicSuffixDatabase.list
+SHA-256-Digest: x1q4J6/X//9ZpRsUcpwl2/w7RSN+tAzPAr7Ht9RDBKQ=
+
+Name: assets/accel/SOURCE.txt
+SHA-256-Digest: UAC/3T3ccuiCRIpNLOiHzFdvI2OnUQ5qSJStOinmRns=
+
+Name: assets/accel/awesome-sing-box.json
+SHA-256-Digest: lIw3AJUjPmKJ5CZpK7ly+OF4CrWKV4GWaJoOCC7UJZo=
+
+Name: assets/back_class_normal.png
+SHA-256-Digest: X3GlstRGpwMyscTrAD2T81wIp/Xs37DfvUjGus+qsQ4=
+
+Name: assets/close.png
+SHA-256-Digest: M9z2ywY4iPWJTwX7MHciIMPTJr0yMMLfMdvec1NlK7k=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrc.frag
+SHA-256-Digest: VIZ/0ItB8k4FF2MO6KBGJlysKnLV0g86n6Izvux/V3E=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcAlphaBlend.frag
+SHA-256-Digest: K3ePcP1C4ebKxGYNzb43eujyPUnpwIZyq2sDcUdyEfs=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcBlend.frag
+SHA-256-Digest: vMo1BRGeOuPpuA6snCl/M9nzuMO6FbqsJuTkSh2X9GU=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcBlendTegra.frag
+SHA-256-Digest: Gge6MJ/XTqlLrgAFiL9VJlYxBUXkCwRLNkaxl3vCUbM=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcColorBlend.frag
+SHA-256-Digest: 1vQLYY9y5qGdHkN3bejSS9TIAAVcgHeWERJpct3GiNE=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcCopy.frag
+SHA-256-Digest: FrzhER5LWjlI+KA6bfWZVRmixWkc4JaKWciCPPXJXgw=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcCopyTegra.frag
+SHA-256-Digest: 9sFmwL4mn4IDioISk5eLTnf8U0PM2440hA7Y/8qiTnU=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMask.frag
+SHA-256-Digest: c+Cfa9IA2NUy6CWGSSMo87CuWYDt218cIoEjq+t5Rfk=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskBlend.frag
+SHA-256-Digest: 6RtZAr/ZG3oxQi9JfHh624t2yAwr2T0AhzxBSqYjv4A=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskBlendTegra.frag
+SHA-256-Digest: yAY28rwKfUlJk71ovILPz11OP+E5JepwlISc1Cs0tzA=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInverted.frag
+SHA-256-Digest: 3MfY3796+9A1lIPwnGGEZE8ko39ZosPTGqHsS8kV2v8=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedBlend.frag
+SHA-256-Digest: ttWTiZVMnus1YrY4FwDIkskENAECFjDz6QtjVxNHp3g=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedBlendTegra.frag
+SHA-256-Digest: JECl5F45+hji7zZ61L/jwHt3r+n8/tKhVmKQRiIPsHs=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedPremultipliedAlpha.frag
+SHA-256-Digest: llEcMxInuOOwLRDP6IR7kHsYyBUoWrUCOtMlzNiLSTk=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedPremultipliedAlphaBlend.frag
+SHA-256-Digest: rFVixNBbGtkzkeXBNAr9opyFFPXwipyx1LPoVHkGkoo=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedPremultipliedAlphaBlendTegra.frag
+SHA-256-Digest: RUb0asglyH2pHcQPMPk61+Bx8va3eYfDrIds93AZYhI=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedPremultipliedAlphaTegra.frag
+SHA-256-Digest: mEX49OeF0xKixwk8Jj229Fk5EYcDm8sfbRqHM5ddW9Y=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskInvertedTegra.frag
+SHA-256-Digest: IbL9H/BGffoCRA5ZLtjOtLvUUib7PNUwawAlDYZNg+Q=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskPremultipliedAlpha.frag
+SHA-256-Digest: alHcLzAO6GlCFSyX7oHEkfSmWmdSm30JHJqKiTHDAcQ=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskPremultipliedAlphaBlend.frag
+SHA-256-Digest: v4In5bKFjbTMhYgN710CVtW1fBA7d3jFc63l9ICK7p4=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskPremultipliedAlphaBlendTegra.frag
+SHA-256-Digest: mxw+2CUKiDMyl4yZIHNnnYtCoMe3StMEK8YgDmYWWOU=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskPremultipliedAlphaTegra.frag
+SHA-256-Digest: W8UP87pypwDZD305uxCQbXLOLMXchKa0BJujXL6iRgY=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcMaskTegra.frag
+SHA-256-Digest: a3oZTjGwBJlw49Hj9RwmxbUUhqzLlnW7yRxKWzcYlA8=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcPremultipliedAlpha.frag
+SHA-256-Digest: 8QI5ZGI1tAXbHTt3TpbMobbcCRHunnsgFxt3QzeRPYc=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcPremultipliedAlphaBlend.frag
+SHA-256-Digest: P2oIbcHXzxh02WBiSfSVuy8vg+2J8XGEccepDSIm4qw=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcPremultipliedAlphaBlendTegra.frag
+SHA-256-Digest: Jl3/3GnlM2mDMQNt3Y+WxI3q0klbS8k6Z5VF8kz2cJ4=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcPremultipliedAlphaTegra.frag
+SHA-256-Digest: V2kkewWZxWA/irUr/mdj4PX5H1HNUwnUfR7lI2x5DSU=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcSetupMask.frag
+SHA-256-Digest: wanFTGp0sWJu6TDojFnZV1POZGnfcx8rMtBS//ow148=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcSetupMaskTegra.frag
+SHA-256-Digest: unGRfhGJkm74KHqUaZrDj1fBSi0q4A05tKY4IS+T2wU=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/FragSh
+ aderSrcTegra.frag
+SHA-256-Digest: 2A31Tk21iYb4JcpOQYZdfdyqB+edPflxfXl7yufk/DQ=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/VertSh
+ aderSrc.vert
+SHA-256-Digest: 0JX/ORasQ6kGazw3Yp4+UWcHrf6gphiH5usWu9V2ido=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/VertSh
+ aderSrcBlend.vert
+SHA-256-Digest: bAJ61lTqOzg1P96ApA96j9I6dLretvx09UKpi69oKus=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/VertSh
+ aderSrcCopy.vert
+SHA-256-Digest: 1W4BW+I0jx/ULPfMrve7hpxc0glXWdH/yAbd3KQzmnQ=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/VertSh
+ aderSrcMasked.vert
+SHA-256-Digest: qecTLzZCZqNPHtisTBiQeiVh0Bp02wxCTEOm+DkV6Ic=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/VertSh
+ aderSrcMaskedBlend.vert
+SHA-256-Digest: tMlnY23m0ChvY1ZFmnCkzUTevrh8FnvPSGa0o9LKdhg=
+
+Name: assets/com/live2d/sdk/cubism/framework/shaders/standardES/VertSh
+ aderSrcSetupMask.vert
+SHA-256-Digest: cTyd86juHWTWi2mkvfaC/pvRn+PpGFf8Jn0DsLoj31o=
+
+Name: assets/geoip.metadb
+SHA-256-Digest: SHnkkIxpyEwlvWbzrQZtqJN5vvPC8olIODAoqvkWxQc=
+
+Name: assets/icon_gear.png
+SHA-256-Digest: SYJ8m4ov+6T69KHeELaJzssh7Ja6FsaC3c1FkbcaXZM=
+
+Name: assets/ime/pinyin.tsv
+SHA-256-Digest: 69F7CnXU79rTr2h+XFUcg9ciSGLgMsSk/a6MEntmPMo=
+
+Name: assets/ime/stroke.tsv
+SHA-256-Digest: lZrRn68+4UvbXIGVvmao72BNDUQn5RZ/xjeexhwtDFg=
+
+Name: assets/ime/wubi.tsv
+SHA-256-Digest: lHtBkjn7aIZGF8POCh6UkoP+oemEhWrowNjmMagdq9A=
+
+Name: assets/pet/pet_a.gif
+SHA-256-Digest: kpP8XufioW9MMRl8oocp7U6qXDxmy6gf38B6yRNfddk=
+
+Name: assets/pet/pet_a.png
+SHA-256-Digest: tBe9liJo6+4OalSbQTtWBLLqvoNdq6DefkYmpo5VLac=
+
+Name: assets/pet/pet_b.gif
+SHA-256-Digest: 74oIMwiElzGDrjImar91AvGOruqM+crK2h6b7m0U8i0=
+
+Name: assets/pet/pet_b.png
+SHA-256-Digest: LY4RknaHgQdPQZR0msDf7JAGRMLb8nMz5DkuqRMCA1g=
+
+Name: assets/pet/whale_boy.png
+SHA-256-Digest: jLsQjRjJVv1/4p0TyPnlKsOQ4zh9IGQaWaEc11hobdw=
+
+Name: assets/shaders/fragment_shader_alpha_scale_es2.glsl
+SHA-256-Digest: xzZ4TGLLlhlfNluli4p4ZJrU4k+A43g6pacIH21K8I0=
+
+Name: assets/shaders/fragment_shader_copy_es2.glsl
+SHA-256-Digest: pdJ/hafCdM+MGtJLlyOdyVaBJvU4DDPOuDKZhhqob14=
+
+Name: assets/shaders/fragment_shader_hsl_es2.glsl
+SHA-256-Digest: 5PAz8VWXsMmTNG0UR1X0t8YCbNPmqT5RAxWFg0mJJ6M=
+
+Name: assets/shaders/fragment_shader_lut_es2.glsl
+SHA-256-Digest: KI/ojMRDM7DZb6Xu3xnvZ6qJsfmOuDFRGi2tBBATcGU=
+
+Name: assets/shaders/fragment_shader_oetf_es3.glsl
+SHA-256-Digest: OPHDo5EcqJAcz2DYqmAnR8ak1xaAFHmxG22I6J/QqUI=
+
+Name: assets/shaders/fragment_shader_separable_convolution_es2.glsl
+SHA-256-Digest: L/rAwTFUOTFjaOiTRiuNNvcRbwhms+iEyMmklPKDSxQ=
+
+Name: assets/shaders/fragment_shader_transformation_es2.glsl
+SHA-256-Digest: wlkbbebQDVMEQDaMzXz5izTrZjVD6yE+9aaCs0pNJQY=
+
+Name: assets/shaders/fragment_shader_transformation_external_yuv_es3.g
+ lsl
+SHA-256-Digest: B2qr3ni+miETfZRiXnS7nZMh8V7WJHRTHtbzSyo6ZWI=
+
+Name: assets/shaders/fragment_shader_transformation_hdr_internal_es3.g
+ lsl
+SHA-256-Digest: u71U0WN9buLvRrF1GKHRfM/60khdmhT55ArRYQIvmWU=
+
+Name: assets/shaders/fragment_shader_transformation_sdr_external_es2.g
+ lsl
+SHA-256-Digest: 3ygkEHMWsakHmMQvT8iGF0ELGxBdIgZ5bdjotE4rkWc=
+
+Name: assets/shaders/fragment_shader_transformation_sdr_internal_es2.g
+ lsl
+SHA-256-Digest: AKviCa/5+2HM9zfD+RJas0qHZ3/1NrIQZud84OJiRjo=
+
+Name: assets/shaders/fragment_shader_transformation_sdr_oetf_es2.glsl
+SHA-256-Digest: 8/BYPZ18OFUU6DkYEuP3uJCNmSPUfbSg6DN0gUkgnbw=
+
+Name: assets/shaders/fragment_shader_transformation_ultra_hdr_es3.glsl
+SHA-256-Digest: /8zhK6pLJ5vC1bcimAq3Pm2zJiaf5t7PZRfF/Ujajsc=
+
+Name: assets/shaders/insert_overlay_fragment_shader_methods.glsl
+SHA-256-Digest: lD5O/+68Ksp0JXLmwhX2QtbDQNHJY2oSZ5IUtEUky+k=
+
+Name: assets/shaders/insert_ultra_hdr.glsl
+SHA-256-Digest: 45Jf/10V/2HGVtjaAlJwWzq1LUTTuYrkALc2PLSeQiE=
+
+Name: assets/shaders/vertex_shader_thumbnail_strip_es2.glsl
+SHA-256-Digest: z2YtGsJNH4a6kF4BX8qHgOzw4GwFDfN1rq3xs17Ywns=
+
+Name: assets/shaders/vertex_shader_transformation_es2.glsl
+SHA-256-Digest: nzXj4rUSugpGWYes4fl7C3zl9meHLtHAu6C+PFniZA8=
+
+Name: assets/shaders/vertex_shader_transformation_es3.glsl
+SHA-256-Digest: pZEFXis/PUnP8Oo5cpa/5js/mg7OBeO1kUuCHxuQLkc=
+
+Name: assets/sl_block_apply.js
+SHA-256-Digest: tgBWKqjD66VdiwV4fUWNs6rzSd4G/lSOGPKF466n0+Y=
+
+Name: assets/sl_block_picker.js
+SHA-256-Digest: dVhBohUX0350CDC/Xj9JqqOsTd87L1N9TMfhWZ4agxU=
+
+Name: assets/sl_compact.js
+SHA-256-Digest: b9bU8B8Czfz8PTdbSgNHVufTel8q/Du7imX6Mn2aIZQ=
+
+Name: assets/www/hakuweb.html
+SHA-256-Digest: MqH6H5KCVhHiIHskeWVs8A7PxcnSJ1piW+ZqALZSecs=
+
+Name: assets/www/hentaipark.html
+SHA-256-Digest: S2PgY9vki7AYEOYw4EU6XXm1S5kM0HrCx+Li7ggomus=
+
+Name: assets/www/live2d/LICENSE
+SHA-256-Digest: jnb90eHxWfv1A/T7Eicw07W4kwTE7yBDDJUexssZs5U=
+
+Name: assets/www/live2d/README.md
+SHA-256-Digest: 72ywJrZ5cAUMGpEAZLg9AUbJPTscCaDDVvaiUWmUJOc=
+
+Name: assets/www/live2d/Ze_ToDo_List.txt
+SHA-256-Digest: 9v8UMWblLVIsUmC83NNuYRtirCvXK0Cy5hK0hIfxo3w=
+
+Name: assets/www/live2d/assets/demo/Haru.2048/texture_00.png
+SHA-256-Digest: f79k/n/TpDYEr921lD89TbvufQgqc/Fz12r0WChu3Mo=
+
+Name: assets/www/live2d/assets/demo/Haru.2048/texture_01.png
+SHA-256-Digest: KjD+cgW9PQxua+kLI0KuqmO9v75u0XPGXvEY8ku/gq8=
+
+Name: assets/www/live2d/assets/demo/Haru.cdi3.json
+SHA-256-Digest: 8Le2joQE+yoyf3dRU4j58kGNA44+uYp+z/iYGMPdTpc=
+
+Name: assets/www/live2d/assets/demo/Haru.moc3
+SHA-256-Digest: qln3o9w7MLI7XxCv2Rku11Xk0B3JoSRC2ZuXKkGOJUM=
+
+Name: assets/www/live2d/assets/demo/Haru.model3.json
+SHA-256-Digest: WkGWmAK4+QGcpzGwfZGPwTfmph65lDvdP1Mq6qCTb4w=
+
+Name: assets/www/live2d/assets/demo/Haru.physics3.json
+SHA-256-Digest: sJplR1mgoKSZmKJjdXsQ8xA3etq0uKKBrlxwkCqKfR8=
+
+Name: assets/www/live2d/assets/demo/Haru.pose3.json
+SHA-256-Digest: zRweLA+qw78MQv3xpNWgZOvV4fLcQRapp8cjuUiBjvY=
+
+Name: assets/www/live2d/assets/demo/Haru.userdata3.json
+SHA-256-Digest: bQATZZZc2r2fs2z/qVg8nj7/IDMdeRwABkxPkkbKKJM=
+
+Name: assets/www/live2d/assets/demo/expressions/F01.exp3.json
+SHA-256-Digest: sUPTfSSvj6XWGeMz55H6zYfWOWq3Xgn6kFHnYPj/luc=
+
+Name: assets/www/live2d/assets/demo/expressions/F02.exp3.json
+SHA-256-Digest: wL1PkjsS9A+K13h2bPSKJgBU/zRhVqruBi3K14gFMGM=
+
+Name: assets/www/live2d/assets/demo/expressions/F03.exp3.json
+SHA-256-Digest: zepxdzIF5imRVYIMEq/iDBXc9T8Oc9p6MMNk/l0W04w=
+
+Name: assets/www/live2d/assets/demo/expressions/F04.exp3.json
+SHA-256-Digest: NUxYYJtkp02vjX43tNKKNlVIqluhv5QexNjbS9O7Q70=
+
+Name: assets/www/live2d/assets/demo/expressions/F05.exp3.json
+SHA-256-Digest: T0OvVyKUZ0kvqxOoj2ALdB9CiHST6ZO27J9VhojS3Oo=
+
+Name: assets/www/live2d/assets/demo/expressions/F06.exp3.json
+SHA-256-Digest: G/mtamQLgAnUKdiDcYsr8tAJGzgMY8ocZTJr28FxBao=
+
+Name: assets/www/live2d/assets/demo/expressions/F07.exp3.json
+SHA-256-Digest: d+O5QeJSWv8DCO2CmY5rQ1bIlul9lBHFKPmP1KdT1oU=
+
+Name: assets/www/live2d/assets/demo/expressions/F08.exp3.json
+SHA-256-Digest: vmUoMbeUWP0/nVWyjBWw6T1VHdcwxeEFPiPSOP6HmiE=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_idle.motion3.json
+SHA-256-Digest: ik+sRZq/Nd+wSRiOQzDUhan85UrmERYl9P+uTZsDq/s=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m01.motion3.json
+SHA-256-Digest: 7YXAd5X7ouV9dwG3BroEUWuDoLfkRjdSMgwsCovcoDM=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m02.motion3.json
+SHA-256-Digest: ihh6moMN22L1Rx3JdHgq9o9h3+sSsx6zhY01E88sA10=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m03.motion3.json
+SHA-256-Digest: jtujlS4MRc4Lw9IHVbohJSi2RQZB6C3sFi16Mn1IuCs=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m04.motion3.json
+SHA-256-Digest: lTJZnqfFRFLhsqaJZSp25Q+h0mHwpc0K2qoBscVn+98=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m05.motion3.json
+SHA-256-Digest: UBXRT/rZmp60P0jfqm5AAHK2EEZ2Ea1yIhsEoh4yUsY=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m06.motion3.json
+SHA-256-Digest: MRxUTGcoLLxArB4Ch3UbIKf0mkb07qmJtwce/DGIBTw=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m07.motion3.json
+SHA-256-Digest: +qOqfKnAXMOVADpKBy6o0zl8mjSAySIOSG3XC+syvak=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m08.motion3.json
+SHA-256-Digest: iTPi4NuIGAN9uBfV5qpP15XG8+MC/OribytaS4iIlEY=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m09.motion3.json
+SHA-256-Digest: 1sirsB3P7oJGzMvnpDfwJcsxiE+ECPMgfhpuQTmIjkU=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m10.motion3.json
+SHA-256-Digest: J5M7A2Or2lwTpVz+pfKWgpOry8iZUUB3P/K/cYbGMcE=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m11.motion3.json
+SHA-256-Digest: zUr6lkIvZJzfMngvbXlZSlL7wQZxektAVsqt2+x1ONM=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m12.motion3.json
+SHA-256-Digest: pRLPmcQW6tFM2LyJ8uOwIfzivPRvZw8dFR03TZVHarg=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m13.motion3.json
+SHA-256-Digest: y1nK+tZWe03+cfadb8GdF5Avmjl7rcTkADSRIp/nRL4=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m14.motion3.json
+SHA-256-Digest: phdlxIXWEWmy29Okt2DUCZZO3W8nLzribvMGno68dVk=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m15.motion3.json
+SHA-256-Digest: Q4MUe9Yae9LZkFkVEr/inup0P5OGjoZ5/+0W5YhigIg=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m16.motion3.json
+SHA-256-Digest: erRPPj4yWMRmb7PtNkPpR/rwSiwXt3vAsSEh6pg8niM=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m17.motion3.json
+SHA-256-Digest: m+lxdg+5IuPcPViLfsoVxIZV23IcNXjXPlTa9V/IZ30=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m18.motion3.json
+SHA-256-Digest: Tb7Ppg8IHcX/Y6CPu/J4iWY/dmtMRJ31NKkEUo0rfzY=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m19.motion3.json
+SHA-256-Digest: WYxStAaEguzpwdbd8fDw3YsY62Jfo+dYoKy2d7surJ0=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m20.motion3.json
+SHA-256-Digest: U25GfWUzwIg7KtbIkVvGMrTUGI/D06uxnMa09f0S3bk=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m21.motion3.json
+SHA-256-Digest: Au+4/CKW2mUx02Tex5KcFoV2MEa3RLpHAya3lhxxI7M=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m22.motion3.json
+SHA-256-Digest: AvK8oA8iKBlmqG1ohdve5n1yXH3BY+Wyu76xzPn7XsM=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m23.motion3.json
+SHA-256-Digest: JM7wOROM4UyQKAfPGk0kzkjPtIAseIqan7i1psRVZEQ=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m24.motion3.json
+SHA-256-Digest: cMnzQZPz2f0w+ewgSjM7AWm7KQVA51HPogPeZhGpyNc=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m25.motion3.json
+SHA-256-Digest: vvD9zZvEDWHuu3IyNOAKX4e6ANl/MfZd0hW4YsMHQkU=
+
+Name: assets/www/live2d/assets/demo/motions/haru_g_m26.motion3.json
+SHA-256-Digest: KyD7vzFDmleSyAgIXs1MncWt3rYZXG0ROiXnf3rMD08=
+
+Name: assets/www/live2d/assets/demo/sounds/haru_Info_04.wav
+SHA-256-Digest: 35vczuJUkrF4e96Ah3oLu+RCxxOFCDzmOYf/TXq6RW0=
+
+Name: assets/www/live2d/assets/demo/sounds/haru_Info_14.wav
+SHA-256-Digest: oXI/f2p4WIggkdULR2LwY+V3pnFjCw2RC0KcSYBPoMc=
+
+Name: assets/www/live2d/assets/demo/sounds/haru_normal_6.wav
+SHA-256-Digest: fL7lf6Slm/XmRbGUCN8KGGmk0tcjTVv9jghJJi3TnG0=
+
+Name: assets/www/live2d/assets/demo/sounds/haru_talk_13.wav
+SHA-256-Digest: oIkOOb1G5FRp5uo9qWhZlX8WG77xkUZZHIQ37VfQuw8=
+
+Name: assets/www/live2d/assets/icon.svg
+SHA-256-Digest: CZgAHZ+Qb7mfwg/+HYamT/GOvZ5dU42aAEpZNB54mk8=
+
+Name: assets/www/live2d/lpk/i18n/en.json
+SHA-256-Digest: oum9BcgVdp37SW3ikdsfyX+CnQkjNznSJc9ejMRv+Po=
+
+Name: assets/www/live2d/lpk/i18n/ja.json
+SHA-256-Digest: j2oIbcbSQsUzAnMVrGOJQ5+mmzjZzX41RsS3VkmjV1s=
+
+Name: assets/www/live2d/lpk/i18n/zh.json
+SHA-256-Digest: 0FltEHW/2X7XzUWEItSI+0IxefXxRcqt4fUARmFb55Y=
+
+Name: assets/www/live2d/sample/Mark/Mark.2048/texture_00.png
+SHA-256-Digest: LRGQpZbyAkI7AFB14VgWATVEtFb3jgKeGLX95FMpeFw=
+
+Name: assets/www/live2d/sample/Mark/Mark.cdi3.json
+SHA-256-Digest: 9mpSuSt+ms7KCoHiuiG6vOlaVq232GZCuyVvVrceCJk=
+
+Name: assets/www/live2d/sample/Mark/Mark.moc3
+SHA-256-Digest: 9jUUKb091lWsldECfkY65BXpnisbQ0MalmL80xY3Pp4=
+
+Name: assets/www/live2d/sample/Mark/Mark.model3.json
+SHA-256-Digest: FDsj/zOcAf2WPYLFvMECqgtLEb1rr0reuk6E/eBP9rY=
+
+Name: assets/www/live2d/sample/Mark/Mark.physics3.json
+SHA-256-Digest: YyRBQESDVoe4vMNYoa3RluYisAcRUIe4zlEt4o5wUN8=
+
+Name: assets/www/live2d/sample/Mark/Mark.userdata3.json
+SHA-256-Digest: CZnRtzSBj5mQp9Q1wNzx7HY1PbSGT7AHG4/arkePtLk=
+
+Name: assets/www/live2d/sample/Mark/motions/mark_m01.motion3.json
+SHA-256-Digest: Co5ezqLX3lzO3ZaK2OvHARqe853os8rGim8+ATFFh0g=
+
+Name: assets/www/live2d/sample/Mark/motions/mark_m02.motion3.json
+SHA-256-Digest: wpKSdBj7Pxry7Xv8ilz5PSHnPKQlVQxErjgYvBwJXBk=
+
+Name: assets/www/live2d/sample/Mark/motions/mark_m03.motion3.json
+SHA-256-Digest: 3y0YwdDA7DUGjC7GYmZQSOwNm6h5rEIgfouZGvPIjCs=
+
+Name: assets/www/live2d/sample/Mark/motions/mark_m04.motion3.json
+SHA-256-Digest: 4ZEIUXbAUHT4dizkpGw1oh1af+gXavKk3PLgKPs3wBg=
+
+Name: assets/www/live2d/sample/Mark/motions/mark_m05.motion3.json
+SHA-256-Digest: poEhOxxvcuuXzQGdlXHK7A2FIPMveo5FkCwv9kOOXR4=
+
+Name: assets/www/live2d/sample/Mark/motions/mark_m06.motion3.json
+SHA-256-Digest: ERiflv0VBRmahEJnX0U4xAHXOsDGNnnf7W50TmJ4wX0=
+
+Name: assets/www/live2d/sample/Natori/Natori.2048/texture_00.png
+SHA-256-Digest: gPiojJsBxA6x3Pe/UrqKrMQwbvnB8G1jywCmMb7HhYc=
+
+Name: assets/www/live2d/sample/Natori/Natori.cdi3.json
+SHA-256-Digest: smdsEDsXKno3ATlWiPWrCn4rcbQX+4l1A4hoX4Ttu24=
+
+Name: assets/www/live2d/sample/Natori/Natori.moc3
+SHA-256-Digest: jzEi4tO1ow952VB4rHVuRepd90Dz5y9GHN7HkzA7+U8=
+
+Name: assets/www/live2d/sample/Natori/Natori.model3.json
+SHA-256-Digest: 15HQvQqY+BZam4jvaxt4E4m+qBZOUjTOD2gzXv0gz+c=
+
+Name: assets/www/live2d/sample/Natori/Natori.physics3.json
+SHA-256-Digest: 0oCgCIsX303a+PtBe17hFgG9QGhqkVQOqvDl7raeuHQ=
+
+Name: assets/www/live2d/sample/Natori/Natori.pose3.json
+SHA-256-Digest: 4/7tYC2G1Nw3NlYi2xwpUN1nB+E82aKa+n+dyfzr45g=
+
+Name: assets/www/live2d/sample/Natori/exp/Angry.exp3.json
+SHA-256-Digest: /yHdubHb9A9hFOWcjTHwWS5U0BEL4lukzvqsYrgIy7g=
+
+Name: assets/www/live2d/sample/Natori/exp/Blushing.exp3.json
+SHA-256-Digest: 134omxjnzpkU3sGH8PHL+DZpzKqUFvwQNNIa7e2RrZM=
+
+Name: assets/www/live2d/sample/Natori/exp/Normal.exp3.json
+SHA-256-Digest: vD5fTzuz+wx4ORXAuuL7tl+2tMpXeUM5ctwLCuofyjk=
+
+Name: assets/www/live2d/sample/Natori/exp/Sad.exp3.json
+SHA-256-Digest: zQUcl/DBmB5yB878yH0XaWASNOoUKU0VO4nsDUW8cDQ=
+
+Name: assets/www/live2d/sample/Natori/exp/Smile.exp3.json
+SHA-256-Digest: BuWn7tsILiAlKoe9mW+hY8U9k0sG5DomhJS6JfHpS6Y=
+
+Name: assets/www/live2d/sample/Natori/exp/Surprised.exp3.json
+SHA-256-Digest: 59yaxNvqa5qY9SlrbfPilyeh4pVb0ZjE9en0fAvy0+k=
+
+Name: assets/www/live2d/sample/Natori/exp/exp_01.exp3.json
+SHA-256-Digest: +RdfYAvb0aAgYmTAkV0ae6tZWsdJxtoNsBNl+ZuO/aQ=
+
+Name: assets/www/live2d/sample/Natori/exp/exp_02.exp3.json
+SHA-256-Digest: ycCYuXIa7w9cY9mZYDgeiiG7NmpNoU+QKy/+c0vMleE=
+
+Name: assets/www/live2d/sample/Natori/exp/exp_03.exp3.json
+SHA-256-Digest: j0FqL/8KO7r3GUFN5GRY5mdeEJ6Mk89wAZtLupr5Vs0=
+
+Name: assets/www/live2d/sample/Natori/exp/exp_04.exp3.json
+SHA-256-Digest: KOatMKFPSF7aVOi8bqiaAYPfFbChIHKacE0mX6Jlta0=
+
+Name: assets/www/live2d/sample/Natori/exp/exp_05.exp3.json
+SHA-256-Digest: rORa/dm1urBrRaacTPI8pdiklESMMst/zuPx219aH7M=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_00.motion3.json
+SHA-256-Digest: pyRQrXlzkZL8o1DDJ+xFtpnZ+vslMEGApSg8l0buWkQ=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_01.motion3.json
+SHA-256-Digest: 0s0MkxW5BYzOuJi3G45mDBTG5B9Zt7G6LPjZ0ltmmbc=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_02.motion3.json
+SHA-256-Digest: aBR/iMjdnWSxOOw2v8LMbOoOxNKId4KQaEEG7ZdUD/4=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_03.motion3.json
+SHA-256-Digest: ebOSCSlxeOJDhrauvCTiB3f+WO4GtDKckrh4dgZ0KD0=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_04.motion3.json
+SHA-256-Digest: ZWsGyn50jInZAUZCewys6TbvOvmfrjmxXif2RlSMrYs=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_05.motion3.json
+SHA-256-Digest: 9bLIj1DI4eUCV538y+hEUsgP6ckCZwYHalgjQzdJN7A=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_06.motion3.json
+SHA-256-Digest: bc49L+xo8OhYEciGJlJ2asYVdAPkB1UkEMaPsQiN1Ek=
+
+Name: assets/www/live2d/sample/Natori/motions/mtn_07.motion3.json
+SHA-256-Digest: ixICK3vfAeep5vEk8ENFLGxJQyNo2grsyCpVC3nnIYI=
+
+Name: assets/www/live2d/sample/Ren/Ren.2048/texture_00.png
+SHA-256-Digest: 1zq77Y5XPsLfmYnhvEO4ethVRf5w/eWrgkQAH+VF7cY=
+
+Name: assets/www/live2d/sample/Ren/Ren.cdi3.json
+SHA-256-Digest: quQPEb/y0N6+rMPdnFf2BKXlv49SbvJAi8lBd57axCI=
+
+Name: assets/www/live2d/sample/Ren/Ren.moc3
+SHA-256-Digest: qcz31rL08WyLE9opubTzTchlupyK2IoDiFMOfy1sxTM=
+
+Name: assets/www/live2d/sample/Ren/Ren.model3.json
+SHA-256-Digest: bQA8HTTBemDBdVbosnwBfZytCaOBqbNdt0pN9SNj5jA=
+
+Name: assets/www/live2d/sample/Ren/Ren.physics3.json
+SHA-256-Digest: SJCETK/0fXv+0gCtJ7OWiDQ6TRDlgfYwsejNPzJYWGs=
+
+Name: assets/www/live2d/sample/Ren/expressions/exp_01.exp3.json
+SHA-256-Digest: B5iti4kDs4P1039Ly7EVfX+rMEKlsm57GvTop5A9TlY=
+
+Name: assets/www/live2d/sample/Ren/expressions/exp_02.exp3.json
+SHA-256-Digest: NLgYufdMBxurmlLEgiAASaFw6Z34O9ykDNw9sHw5+1c=
+
+Name: assets/www/live2d/sample/Ren/expressions/exp_03.exp3.json
+SHA-256-Digest: IwiUjc6wmCtxGNWeNwNWyTvczoX5MgDVvJsTxWzagMM=
+
+Name: assets/www/live2d/sample/Ren/expressions/exp_04.exp3.json
+SHA-256-Digest: UmIdr7Kt90JnK1r5Q833FYrI1DetTvjVogaS5cYLRm8=
+
+Name: assets/www/live2d/sample/Ren/expressions/exp_05.exp3.json
+SHA-256-Digest: 1knt+rWURxGioxM0VpHu8EQqmHE6XSp2ezIbw/9U5uU=
+
+Name: assets/www/live2d/sample/Ren/motions/mtn_01.motion3.json
+SHA-256-Digest: zR9KVmsjetvRvBOKMQAhUKC37579mVGjliUPruY4k9w=
+
+Name: assets/www/live2d/sample/Ren/motions/mtn_02.motion3.json
+SHA-256-Digest: zusf/fnZ1Q0/PJrhNNMYv9kY/t8ub1MRKKktC2NJ7mk=
+
+Name: assets/www/live2d/sample/Ren/motions/mtn_03.motion3.json
+SHA-256-Digest: QAThfqjylF5aF8brOFVppaRNNr2sIRzNtc8MLmr8SuA=
+
+Name: assets/www/live2d/sample/大肥鱼/Animation/FishBoy.blink.motio
+ n3.json
+SHA-256-Digest: U2pEps3kiDzDptzjd2aIwJNR6LwyJOOLbi00PeVKR7U=
+
+Name: assets/www/live2d/sample/大肥鱼/Animation/FishBoy.body-physic
+ s.motion3.json
+SHA-256-Digest: HbsZBhYHsLFz49FuhMatlcUJKEg3B68NExlW2ndbRkQ=
+
+Name: assets/www/live2d/sample/大肥鱼/Animation/FishBoy.expression-
+ loop.motion3.json
+SHA-256-Digest: 2QV/M+GIbtEWmBmSFQGRR39aTMIcU6JhtnGjKAxCIHc=
+
+Name: assets/www/live2d/sample/大肥鱼/Animation/FishBoy.idle.motion
+ 3.json
+SHA-256-Digest: hWHYs+m+buNQjDKibRBcCNsgBqP4DdsGv7n0zUgiLQU=
+
+Name: assets/www/live2d/sample/大肥鱼/Animation/FishBoy.nod.motion3
+ .json
+SHA-256-Digest: v9miR9XshHkUXC3d/V/b8D4cRt+NdGDwe63RRsHhlBg=
+
+Name: assets/www/live2d/sample/大肥鱼/Animation/FishBoy.shake.motio
+ n3.json
+SHA-256-Digest: +8z0znL4JhgWgSC0F6KGXROT9HqfzEZNnUAxKvuDG84=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/上装款式切换.exp3.
+ json
+SHA-256-Digest: /gGXPAzzPScQMcx3Cq4Ufq8ESmhMVUAgVdj9iGqI2cQ=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/上装脱穿.exp3.json
+SHA-256-Digest: SUjLvhEIgo8ILnzHbq5KUB4vMML93ANPoBS0FXCZcAQ=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/下装款式切换.exp3.
+ json
+SHA-256-Digest: FJz7JBS9mLJjyO3gaSovWPy1ZhoiBbjLZJdUPQGEb/0=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/下装脱穿.exp3.json
+SHA-256-Digest: wxYiHB6eW/N6VIwSiXiT6yOng/KunxnJusLVvScGrcA=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/不满.exp3.json
+SHA-256-Digest: IEUMZt1eNJN9wNU6lUgIFMMn9llGXZdZVfKCZkJFmsk=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/冒汗.exp3.json
+SHA-256-Digest: STWgsqOgpOie34Shzu8Jq8dLIWTBuYDj1wvkXln51bg=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/去高光.exp3.json
+SHA-256-Digest: ECnbiGgYv65sD5/4KrNh1xyHdDzI+y4nuOA8h/4m8dk=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/哭哭眼.exp3.json
+SHA-256-Digest: Gmrxkuuhq/2pIMKIg4Wcm22Fp7hTnNIiioY7t6uFODM=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/圆眼.exp3.json
+SHA-256-Digest: HZSOz1ECVUt1LGls8P346TgoCwvg8JVzQbWVwLHjpeg=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/大笑.exp3.json
+SHA-256-Digest: Hr1lb7Lgmh5SpyhiX6j1xmzy+OSowSfcjS/SlTu4gCY=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/害怕.exp3.json
+SHA-256-Digest: NA98bOfES+oHBF8oCu8+knNxY28or18LaKxQXXcvFAY=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/害羞.exp3.json
+SHA-256-Digest: ISKdZVysOx8AmWdskH/Wp5M7RT4HFWj84nLQqZ6Agtc=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/对话气泡.exp3.json
+SHA-256-Digest: jLgntk2Iqn/2yzVs6unXTwVPMaRpiX1jshkLuKc+3Zs=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/尾巴开关.exp3.json
+SHA-256-Digest: /bhzCympVG4edFULCghhebNZp8rduKUoicqCMGQO2+Y=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/心瞳.exp3.json
+SHA-256-Digest: 4UiNGANCJju7X2DKL7wX1VBsyIojECoeMQak/kLztgA=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/惊讶.exp3.json
+SHA-256-Digest: 1qeOZtITQIZNuq8yJ4XVIEDqJiFhTEZtKKTgqp3cyUw=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/惊讶嘴.exp3.json
+SHA-256-Digest: uS8/680fmQc1Vh2UmbMXknXEx7G0TKjiwdE7rPMBjP0=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/无语.exp3.json
+SHA-256-Digest: Iei/SAdMSagkfa0wPsBvw8tIHuxgMKAbjScfNUNPjrw=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/星瞳.exp3.json
+SHA-256-Digest: s/OHzYB4T1dVYyBlnmoyMXzopOLwV23bzGL9EOOwWO8=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/普通.exp3.json
+SHA-256-Digest: znx+2ix8HjADxs4mgGvDZ23KauNb9zEjal99JpykD3M=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/漫画挤眼.exp3.json
+SHA-256-Digest: 9oTQQncXPvurbxb2cE7o8DTq7SR5FFdmDDILHkPzV7g=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/爱心氛围.exp3.json
+SHA-256-Digest: ialiqxG5nlt5PQWhUHh2FBNL/SzzN18osaX42KwOhJM=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/生气.exp3.json
+SHA-256-Digest: S7m0K2PNFL3YTBPVCVfS68mQdIzMk2FP/mcC+nr5Vp8=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/疑惑.exp3.json
+SHA-256-Digest: meLjvULuaVcqtB5ofEGRlvXYo2/0R43aVtfVcRz0Jds=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/袜子脱穿.exp3.json
+SHA-256-Digest: /ipIy45HQDy+2W+qnCQoxXj5LLLAAdBgRTyZ4b5YwIs=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/阴影.exp3.json
+SHA-256-Digest: MbEXOrrpwWnDOAuZOl/5SnyfefdIzW84/BS5vM9BVz0=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/面条泪.exp3.json
+SHA-256-Digest: 6pPBJO5We18XXgwdxqUfA0J8FKV9h8TsQDHz72atW1Y=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/鞋子脱穿.exp3.json
+SHA-256-Digest: OwCvGmqjiY9DQbNAI0OgtVI5e1q8d1KMR8EBCHQUW8s=
+
+Name: assets/www/live2d/sample/大肥鱼/Exp3/预设嘴型-关闭.exp3
+ .json
+SHA-256-Digest: 39+OinBhJTw27+hPEew4lSew3qTWGfWSkX6DzD1HlT0=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.4096/back-hair-dkshor
+ ts.png
+SHA-256-Digest: wvy99lU8HL5SmFR5Qoho1kV7jFABdpv4lVM+E89TrlI=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.4096/expressions.png
+SHA-256-Digest: yncjf4agqbkerycQFrQJtdbaooWZuPr2WPA7xzqsXps=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.4096/stickers.png
+SHA-256-Digest: gotoFrhtmK2gVOITKSzksQX/9Li85PiZ8CCHe1cK+w8=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.4096/texture_00.png
+SHA-256-Digest: c49ljMojDBMEMsNLpivMCiG72D1iMute5M1m11c5mro=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.cdi3.json
+SHA-256-Digest: 3KD/JrcpcRG3YTGYMBgWaiy24/zAwLmjMwSeawvLFFs=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.moc3
+SHA-256-Digest: X4f7h07ay/TYJ2WDYChZNVBgwe13JyIB0VIf//htMAY=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.model3.json
+SHA-256-Digest: FOT17O703gcOaD5ZofNKpCgTC0MpXpuX3ZOBBN+Suhc=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.physics3.json
+SHA-256-Digest: gxazFeX5pYnVrI5aN5lqyRJ6dNXvItz/WQPYOAigdnc=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.png
+SHA-256-Digest: dacvpzrEd7bAIQBby8YoVMGdnCEDTxwMRCN+FxK6i5k=
+
+Name: assets/www/live2d/sample/大肥鱼/FishBoy.vtube.json
+SHA-256-Digest: L+PanzZ2zd7RYjQa5eFbhWD21yy967fimsHgyW/Bpvw=
+
+Name: assets/www/live2d/sample/大肥鱼/items_pinned_to_model.json
+SHA-256-Digest: ivdhN2WuL+tzoPnArUvdfa+0RyE9s2g1Uv8vh14asx0=
+
+Name: assets/www/live2d/widget/LICENSE
+SHA-256-Digest: OXLcl0T2SZ8Pmy2/dmlvKuetivmyPd5m1q+Gyd+zaYY=
+
+Name: assets/www/plugins/manifest.json
+SHA-256-Digest: rol/H4V+H9JMVz68yAFCqkXNtmk/gJIBkKcunuFVpC0=
+
+Name: assets/www/tavern/app.js
+SHA-256-Digest: QafjPYBrPFEkeLxMN1r6NrVPC2Cnqid2d6vgBdWwJs4=
+
+Name: assets/www/tavern/favicon.svg
+SHA-256-Digest: k+AYQmAysdU0ZmtzV3A6K+jvovqZy/+JtQoNcyN3J5Q=
+
+Name: assets/www/tavern/index.html
+SHA-256-Digest: /MXoTvrR8ob6giDPmwWtksw/yk5zdNEOzUV2wsHULj4=
+
+Name: assets/www/tavern/resource_data.js
+SHA-256-Digest: ZQeLVDch34OcLE9Ajo9U8VwAtDo3nQpvFoYh6gZk9fc=
+
+Name: assets/www/tavern/styles.css
+SHA-256-Digest: PWfjqvJmc9uN+unpFiKywGEcTH5FFZH7KjGyADXIPzs=
+
+Name: assets/www/tavern/tarkh-logo.png
+SHA-256-Digest: sifhDr+wy0PZbLTtypK1OjS4N+i03rT1QcV1ZLym+Do=
+
+Name: assets/www/tavern/tarkh.css
+SHA-256-Digest: qwx2QQJ4TUQdE0x6xLO2zgvoSiAWwKZhKmqTF+Hix3E=
+
+Name: assets/www/tavern/vendor/wllama.js
+SHA-256-Digest: LsviddQ8/PuFPUMdxKmIv7OSUkELTWR/UduGeqfRF8c=
+
+Name: assets/www/tavern/vendor/wllama.wasm
+SHA-256-Digest: RHm7rQDh2ItDTIRjE86sPke0+5YQfmkVRueOo9mfYvU=
+
+Name: classes.dex
+SHA-256-Digest: 63Yk/cCAC9RLpdOO5sxjDozZdTci3/4sCntmK1DPpz8=
+
+Name: classes2.dex
+SHA-256-Digest: 6Ii5k3fxew5nJjLmKakytAWBCRLK3i8BZ04Vc/eV6mE=
+
+Name: classes3.dex
+SHA-256-Digest: C0w21z2ebQw1k2hUEx0+GfuPP8LYUwekLBrRY3o6Jyc=
+
+Name: kotlin-tooling-metadata.json
+SHA-256-Digest: iyRi3LnXUXywA5vCRWvlw0Bp0X5LqOHJBrEt7UJNdac=
+
+Name: kotlin/annotation/annotation.kotlin_builtins
+SHA-256-Digest: 5e7KY/TFY1Zg0wZXek4wkmgzUTy0fiDs6prmu8MSWZU=
+
+Name: kotlin/collections/collections.kotlin_builtins
+SHA-256-Digest: U5uFwkA/bvBjgWGtmd97ESVkEulBEzXtLqOTGj79fHY=
+
+Name: kotlin/coroutines/coroutines.kotlin_builtins
+SHA-256-Digest: WabWMrip9duibyponDhl4ZU1HffDwIqhZp/g35+euIM=
+
+Name: kotlin/internal/internal.kotlin_builtins
+SHA-256-Digest: x2two9sezL5C6pGlNmfXZh7fxhVAnT1uV0tYQ7HioF4=
+
+Name: kotlin/kotlin.kotlin_builtins
+SHA-256-Digest: fyXmgtn4MncRKz25rfwdV33B0By/B2R39BYYD2eUUzw=
+
+Name: kotlin/ranges/ranges.kotlin_builtins
+SHA-256-Digest: K4d14aq9SpXb/EzZwMyf8DBYIC39nNfuWHW6Ppcg8ig=
+
+Name: kotlin/reflect/reflect.kotlin_builtins
+SHA-256-Digest: aoYFzmOjiXSsWVU2x1s4Xk5iyi9h11X+y1P8zYOEevc=
+
+Name: lib/arm64-v8a/libbox.so
+SHA-256-Digest: VLhyWvhDb03NjSB09UhWJ5POy/qffDeVqUmHdCq0+VI=
+
+Name: lib/arm64-v8a/libjlibtorrent-1.2.0.18.so
+SHA-256-Digest: 5Z39/DGQUPv1mgG4qxnIUbWmhXUQS2ry0O8Gt1vGeLk=
+
+Name: lib/arm64-v8a/liblink.so
+SHA-256-Digest: bTlKFyXc6Up5bUComt3ulq67vBvPDb8s2IBUbBlbDHc=
+
+Name: lib/arm64-v8a/libnetcore.so
+SHA-256-Digest: kqmNKkOJ5+7MUywjXYQKzS589TIREgtolNRHq+MQ3t8=
+
+Name: lib/arm64-v8a/libsherpa-onnx-jni.so
+SHA-256-Digest: VUu6am038r3Dbdg0GM3j27lPvj7sHoWflB/lpqa47IY=
+
+Name: lib/arm64-v8a/libsilongllama.so
+SHA-256-Digest: CAdRqAAfL+8MMUvfY3Wx+N/a9bXOWVZqWmc00P+z2J8=
+
+Name: lib/arm64-v8a/libslk1.so
+SHA-256-Digest: S6GBtXQ7ylGlVbME2mqCW9BP6I3k3BeVWTcmx8scDoU=
+
+Name: lib/arm64-v8a/libslk2.so
+SHA-256-Digest: iQqTutIN6aA3n66yymY0LdgJLmlJDXDbcTDNu8HQmeo=
+
+Name: res/drawable-anydpi/ic_call_answer.xml
+SHA-256-Digest: /myTCjF8M49tD85RKXQZ6NzSJA9VRhHv4newYLyiIFo=
+
+Name: res/drawable-anydpi/ic_call_answer_low.xml
+SHA-256-Digest: tmskD9n9oLYJQyhxZXcq5lIIKUaZicYq4yBcLnIyV4s=
+
+Name: res/drawable-anydpi/ic_call_answer_video.xml
+SHA-256-Digest: uGqdzpScO9CylnGYT5s+fHpVfeuuK9HAMgPywW+ywfU=
+
+Name: res/drawable-anydpi/ic_call_answer_video_low.xml
+SHA-256-Digest: p+weeXnFuRpEmPpM6WjoJzrwyVTxZzzLq/lvY3KgPSQ=
+
+Name: res/drawable-anydpi/ic_call_decline.xml
+SHA-256-Digest: O9/cGrpbtVMIzFmKASchxIRYfbqnSifsb4a3P3E5hDE=
+
+Name: res/drawable-anydpi/ic_call_decline_low.xml
+SHA-256-Digest: kelbWAKSb3E/PZsDfaR4AGjsDTUP416W+ilWqXt6Vww=
+
+Name: res/drawable-hdpi/ic_call_answer.png
+SHA-256-Digest: XIDYinuC71gzJVv3D/HCbD77KpKukMrCIvMgD1ngseo=
+
+Name: res/drawable-hdpi/ic_call_answer_low.png
+SHA-256-Digest: XIDYinuC71gzJVv3D/HCbD77KpKukMrCIvMgD1ngseo=
+
+Name: res/drawable-hdpi/ic_call_answer_video.png
+SHA-256-Digest: atz8ndHhuCuYXSI/yKAcjo8N07kFHTgGJnSyOAr3mlA=
+
+Name: res/drawable-hdpi/ic_call_answer_video_low.png
+SHA-256-Digest: atz8ndHhuCuYXSI/yKAcjo8N07kFHTgGJnSyOAr3mlA=
+
+Name: res/drawable-hdpi/ic_call_decline.png
+SHA-256-Digest: EuyfmtX6PX2JcRSvbCKXtm8xywVuQ9r/voDSP29mOW0=
+
+Name: res/drawable-hdpi/ic_call_decline_low.png
+SHA-256-Digest: EuyfmtX6PX2JcRSvbCKXtm8xywVuQ9r/voDSP29mOW0=
+
+Name: res/drawable-hdpi/notification_bg_low_normal.9.png
+SHA-256-Digest: IfC1UoC+ELGHzv+O3vSlpwR2g+bp/PR95BCqODn0EJQ=
+
+Name: res/drawable-hdpi/notification_bg_low_pressed.9.png
+SHA-256-Digest: Qq7gsDiD6U315UM0ijl9EwLBuCIYlYcag7gYmfWpZHs=
+
+Name: res/drawable-hdpi/notification_bg_normal.9.png
+SHA-256-Digest: DGMox7JCBXCn7DizvrO6yaKdiVrBq3I5MVq6cmZBhZM=
+
+Name: res/drawable-hdpi/notification_bg_normal_pressed.9.png
+SHA-256-Digest: GLMo2AF+Z31arT29ZrrjVrXKyXjG8GcJOOpkjlHQ62Y=
+
+Name: res/drawable-hdpi/notify_panel_notification_icon_bg.png
+SHA-256-Digest: hDDsAD4APz8roveNSP0VDiVAdmflMOguh6fUhBwP1nY=
+
+Name: res/drawable-ldpi/ic_call_answer.png
+SHA-256-Digest: bTSouym+JuNDeBYDWIUG8zvRuTcyocG8n9hGeKo2sXg=
+
+Name: res/drawable-ldpi/ic_call_answer_low.png
+SHA-256-Digest: bTSouym+JuNDeBYDWIUG8zvRuTcyocG8n9hGeKo2sXg=
+
+Name: res/drawable-ldpi/ic_call_answer_video.png
+SHA-256-Digest: ZjVvVk8FGlaOJQcfYNoxLEGDCfkSl3Os6yJGdzRYaBw=
+
+Name: res/drawable-ldpi/ic_call_answer_video_low.png
+SHA-256-Digest: ZjVvVk8FGlaOJQcfYNoxLEGDCfkSl3Os6yJGdzRYaBw=
+
+Name: res/drawable-ldpi/ic_call_decline.png
+SHA-256-Digest: oYzarzdCsaPU9IT6FdAPo0r7IUlYhDAar6MhMzhmHtY=
+
+Name: res/drawable-ldpi/ic_call_decline_low.png
+SHA-256-Digest: oYzarzdCsaPU9IT6FdAPo0r7IUlYhDAar6MhMzhmHtY=
+
+Name: res/drawable-mdpi/ic_call_answer.png
+SHA-256-Digest: 8v9i9HPYpeAKi2yBwVvpoFNkccPVqB430EvDNW6oHKA=
+
+Name: res/drawable-mdpi/ic_call_answer_low.png
+SHA-256-Digest: 8v9i9HPYpeAKi2yBwVvpoFNkccPVqB430EvDNW6oHKA=
+
+Name: res/drawable-mdpi/ic_call_answer_video.png
+SHA-256-Digest: YwYEi6X37KQ+e9re76lBIYBQhIb9VD4C3pPSoBPiI/A=
+
+Name: res/drawable-mdpi/ic_call_answer_video_low.png
+SHA-256-Digest: YwYEi6X37KQ+e9re76lBIYBQhIb9VD4C3pPSoBPiI/A=
+
+Name: res/drawable-mdpi/ic_call_decline.png
+SHA-256-Digest: foez4CKRJtw8K9rdzY8zDzu192E6BQJMPNZEXdFh94g=
+
+Name: res/drawable-mdpi/ic_call_decline_low.png
+SHA-256-Digest: foez4CKRJtw8K9rdzY8zDzu192E6BQJMPNZEXdFh94g=
+
+Name: res/drawable-mdpi/notification_bg_low_normal.9.png
+SHA-256-Digest: L3+9oLpuU+mkfi/A4k4yxEfGE6WAjC1ihdxlHoOgetc=
+
+Name: res/drawable-mdpi/notification_bg_low_pressed.9.png
+SHA-256-Digest: 4Xdh7SgO3ZPXFBvVBLcPnp4VqGUiiNnmMzv0zpZO+EQ=
+
+Name: res/drawable-mdpi/notification_bg_normal.9.png
+SHA-256-Digest: qGdqF5OsgxD/sSmGIy32bfCS0pwkKu7cK3NVbAENONw=
+
+Name: res/drawable-mdpi/notification_bg_normal_pressed.9.png
+SHA-256-Digest: mcFNaFW4viltWAF9N1G43IScR7bR2Aq2FP+QdQgORhs=
+
+Name: res/drawable-mdpi/notify_panel_notification_icon_bg.png
+SHA-256-Digest: DXc+YsdWQiMTJihGx4flj2fg7ofkXhrplCAC6BbEy54=
+
+Name: res/drawable-xhdpi/banner.png
+SHA-256-Digest: Jbi7tq0vKUxLcwQHtRcPpQ5aDSST0U9cHuFr9M+vOwk=
+
+Name: res/drawable-xhdpi/ic_call_answer.png
+SHA-256-Digest: 5kwuV2J+JOwe035nNEwr8x0da90tjXFYQMHt8L0UJbY=
+
+Name: res/drawable-xhdpi/ic_call_answer_low.png
+SHA-256-Digest: 5kwuV2J+JOwe035nNEwr8x0da90tjXFYQMHt8L0UJbY=
+
+Name: res/drawable-xhdpi/ic_call_answer_video.png
+SHA-256-Digest: XQKoEQJkRCjKY5rsPfYm7rSoOandx2/CsViwRGHX8A8=
+
+Name: res/drawable-xhdpi/ic_call_answer_video_low.png
+SHA-256-Digest: XQKoEQJkRCjKY5rsPfYm7rSoOandx2/CsViwRGHX8A8=
+
+Name: res/drawable-xhdpi/ic_call_decline.png
+SHA-256-Digest: mpowwwUCKi+OB10u19M/XHcRu6jQ0DhVEf22L4nyCOM=
+
+Name: res/drawable-xhdpi/ic_call_decline_low.png
+SHA-256-Digest: mpowwwUCKi+OB10u19M/XHcRu6jQ0DhVEf22L4nyCOM=
+
+Name: res/drawable-xhdpi/notification_bg_low_normal.9.png
+SHA-256-Digest: PgmvohxFNywDVZjAF8j7QFptZ45suE3IV1gcs7QOSC0=
+
+Name: res/drawable-xhdpi/notification_bg_low_pressed.9.png
+SHA-256-Digest: IDQyIvn3ndVlw6IkhJTUUucIIKwcQ3Fzw4ut1F+WKv0=
+
+Name: res/drawable-xhdpi/notification_bg_normal.9.png
+SHA-256-Digest: VZv3g9dlwCM46XlSvcnGaJx/+ZCQuMmBM2kRjaiwgPA=
+
+Name: res/drawable-xhdpi/notification_bg_normal_pressed.9.png
+SHA-256-Digest: 0nr0NRAcpMvsDIQL0waHkYzTnrg6qxSHQghVYjpFmYs=
+
+Name: res/drawable-xhdpi/notify_panel_notification_icon_bg.png
+SHA-256-Digest: tE7to016Upwv5VcZ6wmPopcHyqkdGN4Gp6d11ua8+XM=
+
+Name: res/drawable-xxhdpi/ic_call_answer.png
+SHA-256-Digest: hnY6MK8qk0x8E7Ejs2RD0dF5GLccYUm8bugBFbhyWT0=
+
+Name: res/drawable-xxhdpi/ic_call_answer_low.png
+SHA-256-Digest: hnY6MK8qk0x8E7Ejs2RD0dF5GLccYUm8bugBFbhyWT0=
+
+Name: res/drawable-xxhdpi/ic_call_answer_video.png
+SHA-256-Digest: ykj2BCYvK074sQDHMTDv4q0z74wqLBs1FvJPUbewRmU=
+
+Name: res/drawable-xxhdpi/ic_call_answer_video_low.png
+SHA-256-Digest: ykj2BCYvK074sQDHMTDv4q0z74wqLBs1FvJPUbewRmU=
+
+Name: res/drawable-xxhdpi/ic_call_decline.png
+SHA-256-Digest: h62tMuDsGcTpIEIL86Bsn5T2Eo7Q2GahiRYorqss7wY=
+
+Name: res/drawable-xxhdpi/ic_call_decline_low.png
+SHA-256-Digest: h62tMuDsGcTpIEIL86Bsn5T2Eo7Q2GahiRYorqss7wY=
+
+Name: res/drawable-xxxhdpi/ic_call_answer.png
+SHA-256-Digest: 7GmKMhe8502LxKRLsAjy29PRrr/xrx6WQYBRQ9v5+oc=
+
+Name: res/drawable-xxxhdpi/ic_call_answer_low.png
+SHA-256-Digest: 7GmKMhe8502LxKRLsAjy29PRrr/xrx6WQYBRQ9v5+oc=
+
+Name: res/drawable-xxxhdpi/ic_call_answer_video.png
+SHA-256-Digest: THF84f+1UcdlmBrdZdGVYTLY9SIzfeKGawRfCmBIVCY=
+
+Name: res/drawable-xxxhdpi/ic_call_answer_video_low.png
+SHA-256-Digest: THF84f+1UcdlmBrdZdGVYTLY9SIzfeKGawRfCmBIVCY=
+
+Name: res/drawable-xxxhdpi/ic_call_decline.png
+SHA-256-Digest: q3O3KbuVh4Ego73I3JFfOqodcHD8ZEoN5k1AlBrVB+0=
+
+Name: res/drawable-xxxhdpi/ic_call_decline_low.png
+SHA-256-Digest: q3O3KbuVh4Ego73I3JFfOqodcHD8ZEoN5k1AlBrVB+0=
+
+Name: res/drawable/ic_launcher_app.png
+SHA-256-Digest: 0JqUCARSRYF7msNSK6y+DLFJy+/RarkPU/825jDefiw=
+
+Name: res/drawable/notification_action_background.xml
+SHA-256-Digest: GiKYVkuYVeuKSRLhLbgDn2+7Dnc/RhpddEJfli2WIl0=
+
+Name: res/drawable/notification_bg.xml
+SHA-256-Digest: +LDqGPs2GxrmdHOG8FMYZPEDPmjD1j4M2AQgEtncxHs=
+
+Name: res/drawable/notification_bg_low.xml
+SHA-256-Digest: 9+1WqnYucbXOQimGcjQt6LuhygK4RQVVI/ChVnAAy+E=
+
+Name: res/drawable/notification_icon_background.xml
+SHA-256-Digest: ZQoQKuBxNZHA2gINzB9NgeKUjN012Qlk1tmIO5NyNY4=
+
+Name: res/drawable/notification_tile_bg.xml
+SHA-256-Digest: +6ZlJDDLcjOxv2T8xq4fMPWUyBAGkqkN/FsJyhf/BgI=
+
+Name: res/layout/custom_dialog.xml
+SHA-256-Digest: wIioGtB3mviEzsBUhhpswn/3F1wXWxsTwrt7TOM9qIU=
+
+Name: res/layout/notification_action.xml
+SHA-256-Digest: Tcg7OpkaHSNwhT3gInT7a5NFLF+/a8w99ImlfZtYSo0=
+
+Name: res/layout/notification_action_tombstone.xml
+SHA-256-Digest: p6ERGFpIIhsTczJt41y0DwYIy0biv5VlVviN7KnaCUM=
+
+Name: res/layout/notification_template_custom_big.xml
+SHA-256-Digest: LZP+ohIY//URPsO5kgvrmJEntsxZLephzwO0CVhNYEU=
+
+Name: res/layout/notification_template_icon_group.xml
+SHA-256-Digest: qQiCRXzQnaqJv/S9dRQz8n63At0+Wn64yby8Pb5NtJE=
+
+Name: res/layout/notification_template_part_chronometer.xml
+SHA-256-Digest: UJ9YSD6zRyJ5SdD/xnB9/I875ifBUY5gjHonp8O8Xrc=
+
+Name: res/layout/notification_template_part_time.xml
+SHA-256-Digest: Hd7cH17wlgYHyKLBoaEBiNUbOP/sg8dw0LJBfUY6yUg=
+
+Name: res/raw/yxao1.mp3
+SHA-256-Digest: SXvgxSpM6GQz5n1mB6IlQV8BuClDWAXQJRh8xc4dNnI=
+
+Name: res/raw/yxao10.mp3
+SHA-256-Digest: GvO2EJ2UiaIlPyMSO75H1qSpx1aBV7ZBdLeR9OIngYw=
+
+Name: res/raw/yxao11.mp3
+SHA-256-Digest: cRTf7XhKu8EArGKEz4PfyCOdxTQa+/RtCpdIf1VPu9Q=
+
+Name: res/raw/yxao12.mp3
+SHA-256-Digest: y6avYm4cXaOcHy4Fmz32tZEo/Aa2car8fkbF03w05Aw=
+
+Name: res/raw/yxao13.mp3
+SHA-256-Digest: jb0txd3De+2bGMZzRx5Ermeo5vSISGOnXUBE7LFllv8=
+
+Name: res/raw/yxao2.mp3
+SHA-256-Digest: xtMkvUsgMvBnmVqSl6NRKjJ7QRihEW9uosQyzVwyq34=
+
+Name: res/raw/yxao4.mp3
+SHA-256-Digest: IGzXjDNuod/SsTcxImTxeatLnjICPu8NOIY8CyC21XQ=
+
+Name: res/raw/yxao5.mp3
+SHA-256-Digest: uwbto8c6Ahnn2Q2K8XBvNxDasmXjQhjt91HJplLavng=
+
+Name: res/raw/yxao6.mp3
+SHA-256-Digest: WvaPCTnkfWNw4avqezWIX2jr3ZCZ3U9T52USATJuIps=
+
+Name: res/raw/yxao7.mp3
+SHA-256-Digest: dcmT6hjo2RAQvdzE9YnVTPcv+2YxdkqvBIBO4xZczU4=
+
+Name: res/raw/yxao8.mp3
+SHA-256-Digest: yWDI7wqffTDa0tbe6MWhlyTi0DBjW2JK8koqPr53BfI=
+
+Name: res/raw/yxao9.mp3
+SHA-256-Digest: mdL57zcWXtkphOtXemi7ZsPMGOfeqkCpd+72iJAwCbk=
+
+Name: res/xml/camera_wallpaper.xml
+SHA-256-Digest: 4xczYjPTfjiNwzckShMXG3yiVzn0mk7mqV0qbCojZmE=
+
+Name: res/xml/device_admin.xml
+SHA-256-Digest: CHzR+6HntW16JpV3rmWUpyvfWxsFV9V5EnmnhOdVSxc=
+
+Name: res/xml/file_paths.xml
+SHA-256-Digest: 8LLM2QPQIm66Dy+dvqlSqm7S5i2QHmxfOEdzVA46OCI=
+
+Name: res/xml/method.xml
+SHA-256-Digest: E5iUo3egqpps6A/rNwU2z1aFNjElIQ9SO/wEQAvQswE=
+
+Name: res/xml/network_security_config.xml
+SHA-256-Digest: kuJpsFXNx5Yrd9sBfmkVEBT9CT59LDSeQW9iZUJviMk=
+
+Name: res/xml/silong_accessibility.xml
+SHA-256-Digest: 5I21CgDtmwwM+Xt6krXkoRtggXDaCrFDpR0KW+BjKXc=
+
+Name: resources.arsc
+SHA-256-Digest: 77muZcvpHsKBsMCYYW2sf/gSV+O4/R0GLMHkugZkOsk=
+

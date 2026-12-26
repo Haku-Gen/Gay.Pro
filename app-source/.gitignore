@@ -1,0 +1,5 @@
+dist/
+*.idsig
+*.apk
+.gradle/
+.DS_Store

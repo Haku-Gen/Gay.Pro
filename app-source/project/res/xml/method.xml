@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method android:settingsActivity="silong.gay.MainActivity" android:supportsSwitchingToNextInputMethod="true"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <subtype android:label="@string/ime_name" android:imeSubtypeLocale="zh_CN" android:imeSubtypeMode="keyboard" android:languageTag="zh-CN" />
+</input-method>

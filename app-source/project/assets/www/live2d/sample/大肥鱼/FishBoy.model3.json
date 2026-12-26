@@ -1,0 +1,192 @@
+{
+  "Version": 3,
+  "FileReferences": {
+    "Moc": "FishBoy.moc3",
+    "Textures": [
+      "FishBoy.4096/texture_00.png",
+      "FishBoy.4096/stickers.png",
+      "FishBoy.4096/expressions.png",
+      "FishBoy.4096/back-hair-dkshorts.png"
+    ],
+    "Physics": "FishBoy.physics3.json",
+    "DisplayInfo": "FishBoy.cdi3.json",
+    "Motions": {
+      "Idle": [
+        {
+          "File": "Animation/FishBoy.idle.motion3.json"
+        }
+      ],
+      "Blink": [
+        {
+          "File": "Animation/FishBoy.blink.motion3.json",
+          "FadeInTime": 0.04,
+          "FadeOutTime": 0.08
+        }
+      ],
+      "Nod": [
+        {
+          "File": "Animation/FishBoy.nod.motion3.json"
+        }
+      ],
+      "Shake": [
+        {
+          "File": "Animation/FishBoy.shake.motion3.json"
+        }
+      ],
+      "BodyPhysics": [
+        {
+          "File": "Animation/FishBoy.body-physics.motion3.json",
+          "FadeInTime": 0.04,
+          "FadeOutTime": 0.08
+        }
+      ],
+      "ExpressionLoop": [
+        {
+          "File": "Animation/FishBoy.expression-loop.motion3.json",
+          "FadeInTime": 0.04,
+          "FadeOutTime": 0.08
+        }
+      ],
+      "EarShake": [
+        {
+          "File": "Animation/FishBoy.shake.motion3.json"
+        }
+      ]
+    },
+    "Expressions": [
+      {
+        "Name": "普通",
+        "File": "Exp3/普通.exp3.json"
+      },
+      {
+        "Name": "星瞳",
+        "File": "Exp3/星瞳.exp3.json"
+      },
+      {
+        "Name": "心瞳",
+        "File": "Exp3/心瞳.exp3.json"
+      },
+      {
+        "Name": "去高光",
+        "File": "Exp3/去高光.exp3.json"
+      },
+      {
+        "Name": "害羞",
+        "File": "Exp3/害羞.exp3.json"
+      },
+      {
+        "Name": "害怕",
+        "File": "Exp3/害怕.exp3.json"
+      },
+      {
+        "Name": "阴影",
+        "File": "Exp3/阴影.exp3.json"
+      },
+      {
+        "Name": "无语",
+        "File": "Exp3/无语.exp3.json"
+      },
+      {
+        "Name": "哭哭眼",
+        "File": "Exp3/哭哭眼.exp3.json"
+      },
+      {
+        "Name": "面条泪",
+        "File": "Exp3/面条泪.exp3.json"
+      },
+      {
+        "Name": "冒汗",
+        "File": "Exp3/冒汗.exp3.json"
+      },
+      {
+        "Name": "生气",
+        "File": "Exp3/生气.exp3.json"
+      },
+      {
+        "Name": "疑惑",
+        "File": "Exp3/疑惑.exp3.json"
+      },
+      {
+        "Name": "惊讶",
+        "File": "Exp3/惊讶.exp3.json"
+      },
+      {
+        "Name": "爱心氛围",
+        "File": "Exp3/爱心氛围.exp3.json"
+      },
+      {
+        "Name": "对话气泡",
+        "File": "Exp3/对话气泡.exp3.json"
+      },
+      {
+        "Name": "漫画挤眼",
+        "File": "Exp3/漫画挤眼.exp3.json"
+      },
+      {
+        "Name": "圆眼",
+        "File": "Exp3/圆眼.exp3.json"
+      },
+      {
+        "Name": "大笑",
+        "File": "Exp3/大笑.exp3.json"
+      },
+      {
+        "Name": "惊讶嘴",
+        "File": "Exp3/惊讶嘴.exp3.json"
+      },
+      {
+        "Name": "不满",
+        "File": "Exp3/不满.exp3.json"
+      },
+      {
+        "Name": "上装款式切换",
+        "File": "Exp3/上装款式切换.exp3.json"
+      },
+      {
+        "Name": "上装脱穿",
+        "File": "Exp3/上装脱穿.exp3.json"
+      },
+      {
+        "Name": "下装款式切换",
+        "File": "Exp3/下装款式切换.exp3.json"
+      },
+      {
+        "Name": "下装脱穿",
+        "File": "Exp3/下装脱穿.exp3.json"
+      },
+      {
+        "Name": "袜子脱穿",
+        "File": "Exp3/袜子脱穿.exp3.json"
+      },
+      {
+        "Name": "鞋子脱穿",
+        "File": "Exp3/鞋子脱穿.exp3.json"
+      },
+      {
+        "Name": "尾巴开关",
+        "File": "Exp3/尾巴开关.exp3.json"
+      },
+      {
+        "Name": "预设嘴型-关闭",
+        "File": "Exp3/预设嘴型-关闭.exp3.json"
+      }
+    ]
+  },
+  "Groups": [
+    {
+      "Target": "Parameter",
+      "Name": "EyeBlink",
+      "Ids": [
+        "ParamEyeLOpen",
+        "ParamEyeROpen"
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Name": "LipSync",
+      "Ids": [
+        "ParamMouthOpenY"
+      ]
+    }
+  ]
+}

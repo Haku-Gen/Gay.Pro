@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">巳泷资源库</string>
+    <string name="btn_genshin_launch">？启动</string>
+    <string name="call_notification_answer_action">Answer</string>
+    <string name="call_notification_answer_video_action">Video</string>
+    <string name="call_notification_decline_action">Decline</string>
+    <string name="call_notification_hang_up_action">Hang Up</string>
+    <string name="call_notification_incoming_text">Incoming call</string>
+    <string name="call_notification_ongoing_text">Ongoing call</string>
+    <string name="call_notification_screening_text">Screening an incoming call</string>
+    <string name="exo_download_completed">Download completed</string>
+    <string name="exo_download_description">Download</string>
+    <string name="exo_download_downloading">Downloading</string>
+    <string name="exo_download_failed">Download failed</string>
+    <string name="exo_download_notification_channel_name">Downloads</string>
+    <string name="exo_download_paused">Downloads paused</string>
+    <string name="exo_download_paused_for_network">Downloads waiting for network</string>
+    <string name="exo_download_paused_for_wifi">Downloads waiting for WiFi</string>
+    <string name="exo_download_removing">Removing downloads</string>
+    <string name="ime_name">巳泷资源库输入法</string>
+    <string name="module_settings">设置</string>
+    <string name="module_system">系统设置</string>
+    <string name="module_tools">工具</string>
+    <string name="status_bar_notification_info_overflow">999+</string>
+    <string name="tip_camera_limited">部分系统限制桌面使用摄像头，将自动降级为静态抓拍壁纸</string>
+    <string name="tip_sound_missing">音效文件缺失时自动静音，不会影响其他功能</string>
+    <string name="tool_group_calc">生活与计算</string>
+    <string name="tool_group_crypto">加解密与文本</string>
+    <string name="tool_group_device">设备与下载</string>
+    <string name="tool_group_game">游戏</string>
+    <string name="tool_group_image">图像与壁纸</string>
+    <string name="tool_group_media">媒体与影音</string>
+    <string name="tool_group_sensor">传感与测量</string>
+    <string name="tool_group_time">时间工具</string>
+    <string name="wallpaper_service_desc">把桌面壁纸变成后置摄像头的实时画面（桌面持续显示摄像头所见内容）</string>
+    <string name="wallpaper_service_label">巳泷资源库 · 摄像头实时壁纸</string>
+</resources>

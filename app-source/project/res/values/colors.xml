@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="androidx_core_ripple_material_light">#1f000000</color>
+    <color name="androidx_core_secondary_text_default_material_light">#8a000000</color>
+    <color name="call_notification_answer_color">#ff1d873b</color>
+    <color name="call_notification_decline_color">#ffd93025</color>
+    <color name="notification_action_color_filter">@color/androidx_core_secondary_text_default_material_light</color>
+    <color name="notification_icon_bg_color">#ff9e9e9e</color>
+    <color name="text_gray">#ffa99bc9</color>
+    <color name="text_subtitle">#ffa99bc9</color>
+    <color name="text_white">#fff1ecff</color>
+    <color name="violet_bg">#ff14111f</color>
+    <color name="violet_bg_dark">#ff0d0a16</color>
+    <color name="violet_card">#ff251d3a</color>
+    <color name="violet_card2">#ff2e2450</color>
+    <color name="violet_dark">#ff1e1730</color>
+    <color name="violet_lavender">#fff1ecff</color>
+    <color name="violet_light">#ffc4b2ff</color>
+    <color name="violet_primary">#ff8b5cf6</color>
+    <color name="violet_section_body">#ff1e1730</color>
+    <color name="violet_section_header">#ff2a2148</color>
+    <color name="violet_soft">#ffa99bc9</color>
+    <color name="violet_surface">#ff251d3a</color>
+</resources>

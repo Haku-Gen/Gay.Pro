@@ -1,0 +1,617 @@
+{
+  "Version": 3,
+  "Parameters": [
+    {
+      "Id": "ParamAngleX",
+      "GroupId": "ParamGroupFace",
+      "Name": "角度 X"
+    },
+    {
+      "Id": "ParamAngleY",
+      "GroupId": "ParamGroupFace",
+      "Name": "角度 Y"
+    },
+    {
+      "Id": "ParamAngleZ",
+      "GroupId": "ParamGroupFace",
+      "Name": "角度 Z"
+    },
+    {
+      "Id": "ParamEyeLOpen",
+      "GroupId": "ParamGroupEyes",
+      "Name": "左眼开合"
+    },
+    {
+      "Id": "ParamEyeROpen",
+      "GroupId": "ParamGroupEyes",
+      "Name": "右眼开合"
+    },
+    {
+      "Id": "ParamEyeBallX",
+      "GroupId": "ParamGroupEyes",
+      "Name": "眼球 X"
+    },
+    {
+      "Id": "ParamEyeBallY",
+      "GroupId": "ParamGroupEyes",
+      "Name": "眼球 Y"
+    },
+    {
+      "Id": "ParamEyeBallForm",
+      "GroupId": "ParamGroupEyes",
+      "Name": "果冻眼"
+    },
+    {
+      "Id": "ParamBrowLY",
+      "GroupId": "ParamGroupBrows",
+      "Name": "左眉 Y"
+    },
+    {
+      "Id": "ParamBrowRY",
+      "GroupId": "ParamGroupBrows",
+      "Name": "右眉 Y"
+    },
+    {
+      "Id": "ParamMouthForm",
+      "GroupId": "ParamGroupMouth",
+      "Name": "嘴型"
+    },
+    {
+      "Id": "ParamMouthOpenY",
+      "GroupId": "ParamGroupMouth",
+      "Name": "嘴巴开合"
+    },
+    {
+      "Id": "ParamBodyAngleX",
+      "GroupId": "ParamGroupBody",
+      "Name": "身体角度 X"
+    },
+    {
+      "Id": "ParamBodyAngleY",
+      "GroupId": "ParamGroupBody",
+      "Name": "身体角度 Y"
+    },
+    {
+      "Id": "ParamBodyAngleZ",
+      "GroupId": "ParamGroupBody",
+      "Name": "身体角度 Z"
+    },
+    {
+      "Id": "ParamBodyLean",
+      "GroupId": "ParamGroupBody",
+      "Name": "身体前后倾"
+    },
+    {
+      "Id": "ParamProportion",
+      "GroupId": "ParamGroupBody",
+      "Name": "大小变（头身比）"
+    },
+    {
+      "Id": "ParamBreath",
+      "GroupId": "ParamGroupBody",
+      "Name": "呼吸"
+    },
+    {
+      "Id": "ParamHairFront",
+      "GroupId": "ParamGroupPhysics",
+      "Name": "前发摆动"
+    },
+    {
+      "Id": "ParamHairBack",
+      "GroupId": "ParamGroupPhysics",
+      "Name": "后发摆动"
+    },
+    {
+      "Id": "ParamOutfitTail",
+      "GroupId": "ParamGroupCustom",
+      "Name": "显示鱼尾"
+    },
+    {
+      "Id": "ParamOutfitSocks",
+      "GroupId": "ParamGroupCustom",
+      "Name": "ParamOutfitSocks"
+    },
+    {
+      "Id": "ParamOutfitShoes",
+      "GroupId": "ParamGroupCustom",
+      "Name": "ParamOutfitShoes"
+    },
+    {
+      "Id": "ParamOutfitBottom",
+      "GroupId": "ParamGroupCustom",
+      "Name": "ParamOutfitBottom"
+    },
+    {
+      "Id": "ParamOutfitTop",
+      "GroupId": "ParamGroupCustom",
+      "Name": "ParamOutfitTop"
+    },
+    {
+      "Id": "ParamBodyFollowZ",
+      "GroupId": "MapleBodyFollow",
+      "Name": "上半身随动"
+    },
+    {
+      "Id": "ParamHeadScale",
+      "GroupId": "",
+      "Name": "头部大小"
+    },
+    {
+      "Id": "ParamEyeIrisSticker",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "瞳孔表情"
+    },
+    {
+      "Id": "ParamExprNoLightL",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "左眼去高光"
+    },
+    {
+      "Id": "ParamExprNoLightR",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "右眼去高光"
+    },
+    {
+      "Id": "ParamExprEye",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "替换眼形"
+    },
+    {
+      "Id": "ParamExprEyeMood",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "表情眼眶与眉形"
+    },
+    {
+      "Id": "ParamExprWet",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "湿润高光"
+    },
+    {
+      "Id": "ParamExprMouth",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "替换口形"
+    },
+    {
+      "Id": "ParamExprBlush",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "脸红"
+    },
+    {
+      "Id": "ParamExprPale",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "脸色发白"
+    },
+    {
+      "Id": "ParamExprShade",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "额头阴影"
+    },
+    {
+      "Id": "ParamExprTears",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "蓄泪与落泪"
+    },
+    {
+      "Id": "ParamExprStream",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "面条泪"
+    },
+    {
+      "Id": "ParamExprSweat",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "汗滴"
+    },
+    {
+      "Id": "ParamExprAnger",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "生气符号"
+    },
+    {
+      "Id": "ParamExprQuestion",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "问号"
+    },
+    {
+      "Id": "ParamExprExclaim",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "叹号"
+    },
+    {
+      "Id": "ParamExprAura",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "爱心氛围"
+    },
+    {
+      "Id": "ParamExprBubble",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "对话气泡"
+    },
+    {
+      "Id": "ParamExprBubbleText",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "气泡内容"
+    },
+    {
+      "Id": "ParamExprFlow",
+      "GroupId": "ParamGroupExpressions",
+      "Name": "特效循环相位"
+    },
+    {
+      "Id": "ParamEyeJellyEnabled",
+      "Name": "果冻眼",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyIrisYR",
+      "Name": "画面左果冻眼眼球上下",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyIrisR",
+      "Name": "画面左果冻眼虹膜挤压",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyPupilR",
+      "Name": "画面左果冻眼瞳孔压缩",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintXR",
+      "Name": "画面左果冻眼高光左右",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintR",
+      "Name": "画面左果冻眼高光上下",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintRotateR",
+      "Name": "画面左果冻眼高光转动",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintScaleR",
+      "Name": "画面左果冻眼高光缩放",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyLidR",
+      "Name": "画面左果冻眼眼缘上下",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyLidXR",
+      "Name": "画面左果冻眼眼缘左右",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyIrisYL",
+      "Name": "画面右果冻眼眼球上下",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyIrisL",
+      "Name": "画面右果冻眼虹膜挤压",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyPupilL",
+      "Name": "画面右果冻眼瞳孔压缩",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintXL",
+      "Name": "画面右果冻眼高光左右",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintL",
+      "Name": "画面右果冻眼高光上下",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintRotateL",
+      "Name": "画面右果冻眼高光转动",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyGlintScaleL",
+      "Name": "画面右果冻眼高光缩放",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyLidL",
+      "Name": "画面右果冻眼眼缘上下",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamEyeJellyLidXL",
+      "Name": "画面右果冻眼眼缘左右",
+      "GroupId": "ParamGroupExpressions"
+    },
+    {
+      "Id": "ParamFishEarBendL",
+      "GroupId": "FishEarPhysics",
+      "Name": "左耳根回摆"
+    },
+    {
+      "Id": "ParamFishEarTipL",
+      "GroupId": "FishEarPhysics",
+      "Name": "左耳梢回摆"
+    },
+    {
+      "Id": "ParamFishEarBendR",
+      "GroupId": "FishEarPhysics",
+      "Name": "右耳根回摆"
+    },
+    {
+      "Id": "ParamFishEarTipR",
+      "GroupId": "FishEarPhysics",
+      "Name": "右耳梢回摆"
+    },
+    {
+      "Id": "ParamFishTailBase",
+      "GroupId": "FishTailPhysics",
+      "Name": "尾根回摆"
+    },
+    {
+      "Id": "ParamFishTailMiddle",
+      "GroupId": "FishTailPhysics",
+      "Name": "尾中回摆"
+    },
+    {
+      "Id": "ParamFishTailTip",
+      "GroupId": "FishTailPhysics",
+      "Name": "尾梢回摆"
+    }
+  ],
+  "ParameterGroups": [
+    {
+      "Id": "ParamGroupFace",
+      "GroupId": "",
+      "Name": "面部"
+    },
+    {
+      "Id": "ParamGroupEyes",
+      "GroupId": "",
+      "Name": "眼睛"
+    },
+    {
+      "Id": "ParamGroupBrows",
+      "GroupId": "",
+      "Name": "眉毛"
+    },
+    {
+      "Id": "ParamGroupMouth",
+      "GroupId": "",
+      "Name": "嘴巴"
+    },
+    {
+      "Id": "ParamGroupBody",
+      "GroupId": "",
+      "Name": "身体"
+    },
+    {
+      "Id": "ParamGroupPhysics",
+      "GroupId": "",
+      "Name": "物理"
+    },
+    {
+      "Id": "ParamGroupCustom",
+      "GroupId": "",
+      "Name": "自定义参数"
+    },
+    {
+      "Id": "MapleBodyFollow",
+      "GroupId": "",
+      "Name": "甜点 1 上身随动"
+    },
+    {
+      "Id": "ParamGroupExpressions",
+      "GroupId": "",
+      "Name": "表情"
+    },
+    {
+      "Id": "FishEarPhysics",
+      "GroupId": "",
+      "Name": "兽耳物理"
+    },
+    {
+      "Id": "FishTailPhysics",
+      "GroupId": "",
+      "Name": "鱼尾物理"
+    }
+  ],
+  "Parts": [
+    {
+      "Id": "PartHead",
+      "Name": "头部"
+    },
+    {
+      "Id": "PartHairBack",
+      "Name": "后发"
+    },
+    {
+      "Id": "PartFace",
+      "Name": "面部"
+    },
+    {
+      "Id": "PartHairFront",
+      "Name": "前发"
+    },
+    {
+      "Id": "PartHeadAccessories",
+      "Name": "头部附件"
+    },
+    {
+      "Id": "PartExtra",
+      "Name": "附加物"
+    },
+    {
+      "Id": "PartBody",
+      "Name": "身体"
+    }
+  ],
+  "CombinedParameters": [
+    [
+      "ParamAngleX",
+      "ParamAngleY"
+    ],
+    [
+      "ParamBodyAngleX",
+      "ParamBodyAngleY"
+    ],
+    [
+      "ParamEyeBallX",
+      "ParamEyeBallY"
+    ]
+  ],
+  "Drawables": [
+    {
+      "Id": "ArtMeshFrontHair",
+      "Name": "front hair"
+    },
+    {
+      "Id": "ArtMeshEyelashR",
+      "Name": "eyelash-r"
+    },
+    {
+      "Id": "ArtMeshEyelashL",
+      "Name": "eyelash-l"
+    },
+    {
+      "Id": "ArtMeshEyebrowL",
+      "Name": "eyebrow-l"
+    },
+    {
+      "Id": "ArtMeshEyebrowR",
+      "Name": "eyebrow-r"
+    },
+    {
+      "Id": "ArtMeshIridesR",
+      "Name": "irides-r"
+    },
+    {
+      "Id": "ArtMeshIridesL",
+      "Name": "irides-l"
+    },
+    {
+      "Id": "ArtMeshEyewhiteL",
+      "Name": "eyewhite-l"
+    },
+    {
+      "Id": "ArtMeshEyewhiteR",
+      "Name": "eyewhite-r"
+    },
+    {
+      "Id": "ArtMeshMouth",
+      "Name": "mouth"
+    },
+    {
+      "Id": "ArtMeshMouth_lip_0",
+      "Name": "mouth / 上唇描边"
+    },
+    {
+      "Id": "ArtMeshMouth_lip_1",
+      "Name": "mouth / 下唇描边"
+    },
+    {
+      "Id": "ArtMeshNose",
+      "Name": "nose"
+    },
+    {
+      "Id": "ArtMeshFace",
+      "Name": "face"
+    },
+    {
+      "Id": "ArtMeshEarsR",
+      "Name": "ears-r"
+    },
+    {
+      "Id": "ArtMeshEarsL",
+      "Name": "ears-l"
+    },
+    {
+      "Id": "ArtMeshHeadwearR",
+      "Name": "headwear-r"
+    },
+    {
+      "Id": "ArtMeshHeadwearL",
+      "Name": "headwear-l"
+    },
+    {
+      "Id": "ArtMeshTopwear",
+      "Name": "topwear-SZ"
+    },
+    {
+      "Id": "ArtMeshHandwearR",
+      "Name": "handwear-SZ-r"
+    },
+    {
+      "Id": "ArtMeshHandwearL",
+      "Name": "handwear-SZ-l"
+    },
+    {
+      "Id": "ArtMeshTopwear2",
+      "Name": "topwear-DK"
+    },
+    {
+      "Id": "ArtMeshHandwearR2",
+      "Name": "handwear-DK-r"
+    },
+    {
+      "Id": "ArtMeshHandwearL2",
+      "Name": "handwear-DK-l"
+    },
+    {
+      "Id": "ArtMeshBottomwear",
+      "Name": "bottomwear-SZ"
+    },
+    {
+      "Id": "ArtMeshBottomwear2",
+      "Name": "bottomwear-DK"
+    },
+    {
+      "Id": "ArtMeshNeck",
+      "Name": "neck"
+    },
+    {
+      "Id": "ArtMeshFootwear",
+      "Name": "footwear-shoes"
+    },
+    {
+      "Id": "ArtMeshLegwear",
+      "Name": "legwear-socks"
+    },
+    {
+      "Id": "ArtMeshLegwear2",
+      "Name": "legwear"
+    },
+    {
+      "Id": "ArtMeshFootwear2",
+      "Name": "footwear-bare"
+    },
+    {
+      "Id": "ArtMeshTopwear3",
+      "Name": "topwear"
+    },
+    {
+      "Id": "ArtMeshHandwearR3",
+      "Name": "handwear-r"
+    },
+    {
+      "Id": "ArtMeshHandwearL3",
+      "Name": "handwear-l"
+    },
+    {
+      "Id": "ArtMeshBackHair",
+      "Name": "back hair"
+    },
+    {
+      "Id": "ArtMeshTail",
+      "Name": "tail"
+    }
+  ]
+}

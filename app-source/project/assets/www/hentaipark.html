@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HentaiPark 聚合</title>
+<style>
+body{margin:0;padding:14px;background:#05040C;color:#eee;font-family:sans-serif}
+h2{font-size:18px;margin:0 0 4px;color:#c4b5fd}
+.sub{color:#8b7ba8;font-size:12px;margin-bottom:10px}
+#q{width:74%;padding:9px;border-radius:8px;border:1px solid #444;background:#1a1330;color:#eee;font-size:14px}
+button.go{padding:9px 12px;border-radius:8px;border:0;background:linear-gradient(90deg,#7c3aed,#a78bfa);color:#fff}
+.cat{margin:12px 0 4px;font-size:13px;color:#a78bfa;font-weight:bold}
+.grid{display:flex;flex-wrap:wrap;gap:6px}
+a.site{display:block;padding:7px 10px;background:#1a1330;border:1px solid #3b2d63;border-radius:8px;color:#eee;text-decoration:none;font-size:13px}
+</style></head><body>
+<h2>HentaiPark 聚合</h2>
+<div class="sub">分类站点导航 + 搜索（在应用内打开，资源来自 HentaiPark 站点清单）</div>
+<input id="q" placeholder="搜索作品 / 标签 / 番号">
+<button class="go" onclick="doSearch()">搜索</button>
+<div id="list"></div>
+<script>
+var DATA = [
+ ["本子 / 漫画", [["E-Hentai","https://e-hentai.org/"],["nhentai","https://nhentai.net/"],["禁漫天堂","https://18comic.vip/"],["绅士漫画","https://www.wnacg.com/"],["哔咔漫画","https://m.picacomic.com/"]]],
+ ["里番", [["Hanime1","https://hanime1.me/"],["Hanime.tv","https://hanime.tv/"],["Rule34Video","https://rule34video.com/"],["Iwara","https://www.iwara.tv/"],["HentaiHaven","https://hentaihaven.xxx/"]]],
+ ["JAV", [["MissAV","https://missav.ws/"],["JableTV","https://jable.tv/"],["123AV","https://123av.com/"],["SupJav","https://supjav.com/"]]],
+ ["成人视频", [["Pornhub","https://www.pornhub.com/"],["XVideos","https://www.xvideos.com/"],["xHamster","https://xhamster.com/"],["SpankBang","https://spankbang.com/"],["Eporner","https://www.eporner.com/"]]],
+ ["二次元美图", [["Danbooru","https://danbooru.donmai.us/"],["yande.re","https://yande.re/"],["Gelbooru","https://gelbooru.com/"]]],
+ ["音声", [["Hentai ASMR","https://hentaiasmr.net/"],["ASMRHoney","https://asmrhoney.com/"],["EroASMR","https://eroasmr.com/"]]],
+ ["短视频", [["RedGifs","https://www.redgifs.com/"],["Tik.porn","https://tik.porn/"]]]
+];
+var L = document.getElementById('list');
+DATA.forEach(function(c){
+  var h = document.createElement('div'); h.className='cat'; h.textContent=c[0]; L.appendChild(h);
+  var g = document.createElement('div'); g.className='grid';
+  c[1].forEach(function(s){ var a=document.createElement('a'); a.className='site'; a.textContent=s[0]; a.href=s[1]; g.appendChild(a); });
+  L.appendChild(g);
+});
+function doSearch(){
+  var q = document.getElementById('q').value.trim(); if(!q) return;
+  location.href = 'https://www.bing.com/search?q=' + encodeURIComponent(q + ' hentai');
+}
+</script></body></html>
