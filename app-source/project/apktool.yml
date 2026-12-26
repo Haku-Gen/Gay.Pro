@@ -12,8 +12,8 @@ packageInfo:
   forcedPackageId: 127
   renameManifestPackage: null
 versionInfo:
-  versionCode: 1051
-  versionName: 10.9.1
+  versionCode: 1052
+  versionName: 10.9.2
 sharedLibrary: false
 sparseResources: false
 compactEntries: false

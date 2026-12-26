@@ -348,6 +348,11 @@ public final class TavernServer {
                 int c = line.indexOf(':');
                 if (c > 0) headers.put(line.substring(0, c).trim().toLowerCase(Locale.US), line.substring(c + 1).trim());
             }
+            // 防 DNS rebinding / 跨站网页调用本地模型接口与上传接口
+            if (!LocalGuard.originOk(headers.get("origin")) || !LocalGuard.hostOk(headers.get("host"))) {
+                send(out, 403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"forbidden\"}".getBytes("UTF-8"));
+                return;
+            }
             if ("OPTIONS".equals(method)) {
                 writeCorsPreflight(out);
                 return;

@@ -36,6 +36,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.CheckedTextView;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -184,44 +185,59 @@ public final class UiV2Helper {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setPadding(0, 0, 0, 0);
         box.setClickable(true);
         box.setFocusable(true);
-        box.setBackground(rippleFlat());
-        box.setElevation(0f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(a, 46), 1f);
-        lp.setMargins(0, 0, 0, 0);
-        box.setLayoutParams(lp);
-        int activeCol = COL_ACCENT_LIGHT;
-        int idleCol = 0xFF9588B8;
-        TextView ic = new TextView(a);
-        ic.setText(iconText);
-        ic.setTextColor(active ? activeCol : idleCol);
-        ic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        ic.setGravity(Gravity.CENTER);
-        ic.setIncludeFontPadding(false);
-        box.addView(ic, new LinearLayout.LayoutParams(-1, -2));
+        box.setContentDescription(labelText);
+        try {
+            box.setBackground(new RippleDrawable(ColorStateList.valueOf(0x337C4DFF), null, new ColorDrawable(0xFFFFFFFF)));
+        } catch (Throwable ignore) { box.setBackground(rippleFlat()); }
+        box.setLayoutParams(new LinearLayout.LayoutParams(0, dp(a, 52), 1f));
+        int col = active ? 0xFFFFFFFF : 0xFFB6A8DA;
+        TextView iconHost = new TextView(a);
+        iconHost.setText("");
+        NavIcon navIcon = new NavIcon(iconText, col, dp(a, 1) * 1.8f);
+        int iconPx = dp(a, 22);
+        navIcon.setBounds(0, 0, iconPx, iconPx);
+        iconHost.setCompoundDrawables(navIcon, null, null, null);
+        iconHost.setGravity(Gravity.CENTER);
+        LinearLayout pill = new LinearLayout(a);
+        pill.setGravity(Gravity.CENTER);
+        if (active) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{COL_ACCENT, 0xFFB25CF0});
+            g.setCornerRadius(dp(a, 15));
+            pill.setBackground(g);
+        }
+        pill.addView(iconHost, new LinearLayout.LayoutParams(iconPx, iconPx));
+        box.addView(pill, new LinearLayout.LayoutParams(dp(a, 50), dp(a, 30)));
         TextView lb = new TextView(a);
         lb.setText(labelText);
-        lb.setTextColor(active ? activeCol : idleCol);
-        lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        lb.setTextColor(active ? COL_ACCENT_LIGHT : 0xFF9C8FC0);
+        lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         lb.setGravity(Gravity.CENTER);
         lb.setSingleLine(true);
         lb.setIncludeFontPadding(false);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
-        llp.topMargin = dp(a, 2);
+        llp.topMargin = dp(a, 3);
         box.addView(lb, llp);
         box.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (action != null) action.run(); }
         });
+        // 保持与旧版相同的子视图索引约定：child(0) 是隐藏的 TextView 锚点
+        TextView anchor = new TextView(a);
+        anchor.setVisibility(View.GONE);
+        box.addView(anchor, 0);
         return box;
     }
 
-    /** 统一底栏容器：整条底栏只有顶部一条 1dp 分割线，无圆角、无外框、无按钮容器。 */
+    /** 统一底栏容器：圆角顶部渐变容器 + 1dp 分割线，无按钮独立外框。 */
     private static LinearLayout buildNavShell(final Activity a) {
         LinearLayout shell = new LinearLayout(a);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(COL_BAR);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF221A3A, 0xFF151022});
+        float r = dp(a, 20);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
+        bg.setStroke(Math.max(1, dp(a, 1)), 0x55806AD8);
+        shell.setBackground(bg);
         shell.setPadding(0, 0, 0, 0);
         shell.setTag("silong_no_gap");
         shell.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
@@ -229,7 +245,8 @@ public final class UiV2Helper {
         shell.setTranslationZ(0f);
         View line = new View(a);
         line.setBackgroundColor(0xFF2A2144);
-        shell.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(a, 1))));
+        line.setVisibility(View.GONE);
+        shell.addView(line, new LinearLayout.LayoutParams(-1, 1));
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
@@ -1503,6 +1520,25 @@ public final class UiV2Helper {
         } catch (Throwable ignore) {}
     }
 
+    /** 弹窗内输入框 / 普通按钮统一 14dp 圆角，避免系统直角控件破坏整体风格。 */
+    private static void roundTree(View v, Context c) {
+        if (v == null) return;
+        boolean edit = v instanceof EditText;
+        if (edit || ((v instanceof Button) && !(v instanceof CompoundButton))) {
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(c, 14));
+            g.setColor(edit ? 0xFF1C1532 : 0xFF2C2150);
+            g.setStroke(Math.max(1, dp(c, 1)), 0x66957BF0);
+            try { v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44C0ADFF), g, null)); }
+            catch (Throwable ignore) { v.setBackground(g); }
+            if (v instanceof TextView) ((TextView) v).setTextColor(COL_TEXT);
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) roundTree(vg.getChildAt(i), c);
+        }
+    }
+
     /** 所有原生 Dialog / AlertDialog show() 后调用：统一深紫罗兰背景、描边与文字配色。 */
     public static void styleVioletDialog(Dialog d) {
         if (d == null) return;
@@ -1543,6 +1579,7 @@ public final class UiV2Helper {
             } catch (Throwable ignore) {}
             recolorTree(decor, c);
             enhanceDialogTree(decor, c);
+            roundTree(decor, c);
         } catch (Throwable ignore) {}
         try { SilongUpdateHelper.afterDialogStyled(d); } catch (Throwable ignore) {}
     }
@@ -1706,74 +1743,131 @@ public final class UiV2Helper {
         return p.equals("/gay.pro/index.html") || p.equals("/gay.pro/") || p.equals("/gay.pro") || p.equals("/gay.pro/index.htm");
     }
 
-    private static WebResourceResponse makeResponse(byte[] data) {
-        WebResourceResponse r = new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(data));
-        if (Build.VERSION.SDK_INT >= 21) {
-            try {
-                java.util.Map<String, String> h = new java.util.HashMap<String, String>();
-                h.put("Access-Control-Allow-Origin", "*");
-                h.put("Cache-Control", "no-cache");
-                r.setResponseHeaders(h);
-            } catch (Throwable ignore) {}
+    /** 计算资源库首页及其内置静态资源对应的相对路径；其它路径返回 null 交还网络/本地服务。 */
+    private static String homeAssetRelativePath(Uri u) {
+        if (u == null) return null;
+        String host = u.getHost();
+        String scheme = u.getScheme();
+        if (host == null || !"haku-gen.github.io".equalsIgnoreCase(host)) return null;
+        if (scheme != null && !"https".equalsIgnoreCase(scheme)) return null;
+        String path = u.getPath();
+        if (path == null) path = "/";
+        String low = path.toLowerCase(Locale.US);
+        if (low.equals("/gay.pro") || low.equals("/gay.pro/") || low.equals("/gay.pro/index.htm") || low.equals("/gay.pro/index.html")) {
+            return "index.html";
         }
+        if (!low.startsWith("/gay.pro/")) return null;
+        String rel = path.substring("/gay.pro/".length());
+        if (rel.isEmpty()) return "index.html";
+        if (rel.indexOf("..") >= 0 || rel.indexOf('\\') >= 0 || rel.charAt(0) == '/' || rel.indexOf((char) 0) >= 0) return null;
+        String rl = rel.toLowerCase(Locale.US);
+        if (rl.equals("index.htm") || rl.equals("index.html")) return "index.html";
+        if (rl.startsWith("js/") || rl.startsWith("assets/") || rl.startsWith("apps/superres/")) return rel;
+        return null;
+    }
+
+    private static final java.util.HashMap<String, byte[]> HOME_ASSET_CACHE = new java.util.HashMap<String, byte[]>();
+    private static volatile Method WS_ENABLED_METHOD;
+    private static volatile Method WS_OVERRIDE_METHOD;
+    private static volatile boolean WS_METHODS_LOADED = false;
+
+    private static void loadWebSyncMethods() {
+        if (WS_METHODS_LOADED) return;
+        synchronized (HOME_LOCK) {
+            if (WS_METHODS_LOADED) return;
+            try {
+                Class<?> wm = Class.forName("silong.gay.WebSyncManager");
+                WS_ENABLED_METHOD = wm.getMethod("enabled", Context.class);
+                WS_OVERRIDE_METHOD = wm.getMethod("overrideFile", Context.class, String.class);
+            } catch (Throwable ignore) {}
+            WS_METHODS_LOADED = true;
+        }
+    }
+
+    /** 优先读取网页热更新目录里的覆盖文件（WebSyncManager.overrideFile），实现"同步刷新即更新"。 */
+    private static byte[] readWebSyncOverride(Context ctx, String rel) {
+        try {
+            loadWebSyncMethods();
+            if (WS_ENABLED_METHOD == null || WS_OVERRIDE_METHOD == null) return null;
+            if (!Boolean.TRUE.equals(WS_ENABLED_METHOD.invoke(null, ctx))) return null;
+            Object f = WS_OVERRIDE_METHOD.invoke(null, ctx, rel);
+            if (!(f instanceof File)) return null;
+            File ff = (File) f;
+            if (!ff.isFile() || ff.length() <= 0 || ff.length() > 16 * 1024 * 1024) return null;
+            return readAll(ff);
+        } catch (Throwable ignore) { return null; }
+    }
+
+    /** 读取 APK assets/home 下内置的首页/超分页面/静态资源（首屏秒开、离线不黑屏）。 */
+    private static byte[] readBundledAsset(Context ctx, String rel) {
+        if (ctx == null || rel == null) return null;
+        synchronized (HOME_LOCK) {
+            byte[] hit = HOME_ASSET_CACHE.get(rel);
+            if (hit != null) return hit;
+        }
+        InputStream in = null;
+        try {
+            in = ctx.getAssets().open("home/" + rel);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 6 * 1024 * 1024) return null;
+                bo.write(buf, 0, n);
+            }
+            byte[] data = bo.toByteArray();
+            if (data.length == 0) return null;
+            synchronized (HOME_LOCK) { HOME_ASSET_CACHE.put(rel, data); }
+            return data;
+        } catch (Throwable ignore) {
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignore) {}
+        }
+    }
+
+    private static String homeMime(String rel) {
+        String r = rel == null ? "" : rel.toLowerCase(Locale.US);
+        if (r.endsWith(".html") || r.endsWith(".htm")) return "text/html";
+        if (r.endsWith(".js") || r.endsWith(".mjs")) return "application/javascript";
+        if (r.endsWith(".css")) return "text/css";
+        if (r.endsWith(".json") || r.endsWith(".webmanifest")) return "application/json";
+        if (r.endsWith(".webp")) return "image/webp";
+        if (r.endsWith(".png")) return "image/png";
+        if (r.endsWith(".jpg") || r.endsWith(".jpeg")) return "image/jpeg";
+        if (r.endsWith(".gif")) return "image/gif";
+        if (r.endsWith(".svg")) return "image/svg+xml";
+        if (r.endsWith(".ico")) return "image/x-icon";
+        if (r.endsWith(".woff2")) return "font/woff2";
+        if (r.endsWith(".woff")) return "font/woff";
+        if (r.endsWith(".ttf")) return "font/ttf";
+        if (r.endsWith(".mp3")) return "audio/mpeg";
+        if (r.endsWith(".wasm")) return "application/wasm";
+        return "application/octet-stream";
+    }
+
+    private static WebResourceResponse makeHomeResponse(byte[] data, String rel) {
+        String mime = homeMime(rel);
+        boolean textual = mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg");
+        WebResourceResponse r = new WebResourceResponse(mime, textual ? "UTF-8" : null, new ByteArrayInputStream(data));
+        try {
+            java.util.Map<String, String> h = new java.util.HashMap<String, String>();
+            h.put("Access-Control-Allow-Origin", "*");
+            h.put("Cache-Control", mime.startsWith("text/html") ? "no-cache" : "public, max-age=86400");
+            h.put("X-Content-Type-Options", "nosniff");
+            r.setResponseHeaders(h);
+        } catch (Throwable ignore) {}
         return r;
     }
 
     private static void startHomeCheck(final Context ctx, final WebView wv, final String url, final File file, final boolean hadCache) {
-        long now = System.currentTimeMillis();
-        if (homeChecking || now - lastHomeCheck < 8000L) return;
-        lastHomeCheck = now;
-        homeChecking = true;
-        Thread t = new Thread(new Runnable() {
-            @Override public void run() {
-                HttpURLConnection conn = null;
-                InputStream in = null;
-                try {
-                    URL u = new URL(url);
-                    conn = (HttpURLConnection) u.openConnection();
-                    conn.setInstanceFollowRedirects(true);
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(18000);
-                    conn.setRequestMethod("GET");
-                    conn.setRequestProperty("Cache-Control", "no-cache");
-                    conn.setRequestProperty("Pragma", "no-cache");
-                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36");
-                    int code = conn.getResponseCode();
-                    if (code != 200) return;
-                    in = conn.getInputStream();
-                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
-                    byte[] buf = new byte[16384];
-                    int r;
-                    while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
-                    final byte[] remote = bo.toByteArray();
-                    if (remote.length < 1024) return;
-                    if (!looksLikeHtml(remote)) return;
-                    boolean changed = false;
-                    synchronized (HOME_LOCK) {
-                        byte[] old = readAll(file);
-                        if (old == null || !Arrays.equals(old, remote)) {
-                            File tmp = new File(file.getParentFile(), "index.html.tmp");
-                            FileOutputStream fo = new FileOutputStream(tmp);
-                            try { fo.write(remote); fo.flush(); } finally { try { fo.close(); } catch (Throwable ignore) {} }
-                            if (old == null || !file.exists()) { if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file); } }
-                            else { if (file.delete() && !tmp.renameTo(file)) { tmp.renameTo(file); } }
-                            changed = true;
-                        }
-                    }
-                    // 静默更新首页缓存：不再自动 reload 当前页面，避免首页反复闪烁/重载；下次进入自然生效。
-                } catch (Throwable ignore) {
-                } finally {
-                    try { if (in != null) in.close(); } catch (Throwable ignore) {}
-                    try { if (conn != null) conn.disconnect(); } catch (Throwable ignore) {}
-                    homeChecking = false;
-                }
-            }
-        }, "silong-home-cache");
-        t.setDaemon(true);
-        t.start();
+        // 首页更新改由 WebSyncManager 的签名/版本机制驱动；这里不再后台偷偷覆盖本地首页，避免卡顿和闪烁。
     }
 
-    /** MainActivity.CustomWebViewClient.shouldInterceptRequest 顶部调用：命中首页主文档时走本地缓存，并后台对比远端。 */
+    /** MainActivity.CustomWebViewClient.shouldInterceptRequest 顶部调用：
+     *  1. 命中网页热更新覆盖目录（WebSyncManager.overrideFile）则用覆盖文件；
+     *  2. 否则用 APK 内置首页/超分/关键 JS/CSS/图片，首屏秒开，离线不黑屏。 */
     public static WebResourceResponse interceptHome(WebView wv, WebResourceRequest req) {
         try {
             if (req == null || wv == null) return null;
@@ -1789,18 +1883,23 @@ public final class UiV2Helper {
     }
 
     private static WebResourceResponse interceptHomeUri(WebView wv, Uri uri) {
-        if (!isHomeDocument(uri)) return null;
-        Context ctx = wv.getContext();
+        String rel = homeAssetRelativePath(uri);
+        if (rel == null) return null;
+        final Context ctx = wv.getContext();
         if (ctx == null) return null;
-        File f = homeCacheFile(ctx);
-        byte[] data;
-        synchronized (HOME_LOCK) { data = readAll(f); }
-        String remoteUrl = uri.toString();
-        if (looksLikeHtml(data)) {
-            startHomeCheck(ctx, wv, remoteUrl, f, true);
-            return makeResponse(data);
+        boolean isHtml = rel.endsWith(".html") || rel.endsWith(".htm");
+        byte[] over = readWebSyncOverride(ctx, rel);
+        if (over != null && (!isHtml || looksLikeHtml(over))) {
+            return makeHomeResponse(over, rel);
         }
-        startHomeCheck(ctx, wv, remoteUrl, f, false);
+        byte[] asset = readBundledAsset(ctx, rel);
+        if (asset != null) return makeHomeResponse(asset, rel);
+        if ("index.html".equals(rel)) {
+            File f = homeCacheFile(ctx);
+            byte[] cached;
+            synchronized (HOME_LOCK) { cached = readAll(f); }
+            if (looksLikeHtml(cached)) return makeHomeResponse(cached, rel);
+        }
         return null;
     }
 

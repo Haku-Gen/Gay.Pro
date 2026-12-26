@@ -73,6 +73,10 @@ if [ -d "$PROJ_SRC/smali" ] && [ -d "$PROJ_SRC/smali_classes2" ]; then
 else
   tar -xzf "$PROJ_SRC/base-runtime.tar.gz" -C "$TMP_PROJ"
 fi
+# 覆盖基础 DEX 的 smali 补丁（安全修复 / 延迟标签页 / Twitter 原图与快速解析插桩）
+if [ -d "$PROJ_SRC/base-overrides" ]; then
+  cp -a "$PROJ_SRC/base-overrides/." "$TMP_PROJ/"
+fi
 # 如果仓库里也放了旧 smali_classes3，先移除，稍后注入新编译的 classes3.dex
 rm -rf "$TMP_PROJ/smali_classes3"
 sed -i "s/^apkFileName:.*/apkFileName: SilongResource-${VER_NAME}.apk/" "$TMP_PROJ/apktool.yml"

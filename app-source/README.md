@@ -165,3 +165,11 @@ java -jar tools/apksigner.jar verify --verbose dist/SilongResource-10.9.1.apk
 
 ## 工具来源与许可
 `tools/` 中文件为对应上游构建工具的原始分发版本：Apktool（Apache-2.0）、Android SDK Platform 35 `android.jar`（Android SDK License）、R8/D8（Google R8，BSD 风格许可）、apksigner（Android SDK Build Tools）、zipalign 与 `libc++.so`（Android SDK Build Tools）。`java-src/libs/jlt.jar` 为 jlibtorrent 1.2.0.18 的 Java 类库（MIT/Apache-2.0 等上游许可，详见 jlibtorrent 项目）；`libbox.aar` 为 sing-box libbox（GPL-3.0-or-later）。仅用于离线重建本 APP。
+
+## 10.9.2 热修复（2026-12-27）
+
+- `project/base-overrides/smali_classes2/`：对基础 DEX 的 smali 补丁（关闭 WebView 调试、标签页延迟加载 LazyTabs、本地服务 LocalGuard 校验、Twitter 快速解析与原图升级插桩）。`build-apk.sh` 解压 `base-runtime.tar.gz` 后会自动覆盖，再把 `java-src` 编译为 `classes3.dex` 注入。
+- `project/assets/home/`：APK 内置优化后的首页 `index.html`、超分页 `apps/superres/index.html` 及首页关键 JS/CSS/图片；`UiV2Helper.interceptHome` 优先读取 `WebSyncManager.overrideFile` 的网页热更覆盖文件，没有覆盖才用内置资源，实现首屏秒开/离线不黑屏，同时支持设置里的网页同步热更新。
+- `web_update.json`：补全 WebSyncManager 需要的 `version` / `note` / `files` 字段；网页版更新后点「设置 → 网页同步」即可拉取 `index.html` 与 `apps/superres/index.html`，下次刷新生效。
+- 版本号 10.9.2 / 1052，包名保持 `silong.gay.pro`，使用官方 keystore 签名（覆盖安装保留数据）。
+

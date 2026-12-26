@@ -57,6 +57,8 @@ public class SilongNative {
     private static final String TAG = "SilongNative";
     private static volatile boolean sHubStarted = false;
     private static volatile String sPairCode = null;
+    private static int sBadCode = 0;
+    private static long sLockUntil = 0L;
     private static volatile String sDeviceName = "巳泷设备";
     private static volatile ServerSocket sServer = null;
     private static volatile DatagramSocket sUdp = null;
@@ -667,11 +669,26 @@ public class SilongNative {
         } catch (Throwable t) { return ""; }
     }
 
-    private boolean auth(URI2 u) {
+    private synchronized boolean auth(URI2 u) {
+        if (System.currentTimeMillis() < sLockUntil) return false;
+        boolean ok = codeOk(u);
+        if (ok) {
+            sBadCode = 0;
+        } else {
+            sBadCode++;
+            if (sBadCode >= 5) {
+                sBadCode = 0;
+                sLockUntil = System.currentTimeMillis() + 600000L; // 连续 5 次错误锁定 10 分钟
+            }
+        }
+        return ok;
+    }
+
+    private boolean codeOk(URI2 u) {
         ensurePairCode(ctx());
         String t = u.q.get("token");
         if (t == null) t = u.q.get("code");
-        return t != null && t.equals(sPairCode);
+        return t != null && sPairCode != null && t.equals(sPairCode);
     }
 
     private static float f(String s) { try { return Float.parseFloat(s); } catch (Throwable t) { return 0f; } }

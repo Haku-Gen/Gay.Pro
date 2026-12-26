@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -183,11 +184,47 @@ public final class SilongDawnUi {
     }
 
     public static void updateLoading(final Activity a, final int progress) {
-        // 10.8.5：不显示任何人为加载进度页面
+        if (a == null || a.isFinishing()) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            try { a.runOnUiThread(new Runnable() { @Override public void run() { updateLoading(a, progress); } }); } catch (Throwable ignore) {}
+            return;
+        }
+        try {
+            View decor = a.getWindow() != null ? a.getWindow().getDecorView() : null;
+            View content = decor != null ? decor.findViewById(android.R.id.content) : null;
+            if (!(content instanceof ViewGroup)) return;
+            ViewGroup root = (ViewGroup) content;
+            ProgressBar bar = null;
+            try { View f = root.findViewWithTag("sl_load_bar"); if (f instanceof ProgressBar) bar = (ProgressBar) f; } catch (Throwable ignore) {}
+            if (bar == null) {
+                ProgressBar pb = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+                pb.setTag("sl_load_bar");
+                pb.setMax(100);
+                pb.setProgress(0);
+                try { pb.setProgressTintList(ColorStateList.valueOf(0xFF9D6CFF)); } catch (Throwable ignore) {}
+                try { pb.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF)); } catch (Throwable ignore) {}
+                try { pb.setIndeterminate(false); } catch (Throwable ignore) {}
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(a, 3)));
+                lp.gravity = Gravity.TOP;
+                root.addView(pb, lp);
+                bar = pb;
+            }
+            int p = Math.max(0, Math.min(100, progress));
+            bar.setProgress(p);
+            bar.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
+        } catch (Throwable ignore) {}
     }
 
     public static void hideLoading(final Activity a) {
         if (a == null) return;
+        try {
+            View decor = a.getWindow() != null ? a.getWindow().getDecorView() : null;
+            View f = decor != null ? decor.findViewById(android.R.id.content) : null;
+            if (f instanceof ViewGroup) {
+                View bar = ((ViewGroup) f).findViewWithTag("sl_load_bar");
+                if (bar != null) bar.setVisibility(View.GONE);
+            }
+        } catch (Throwable ignore) {}
         final LoadState s = STATES.get(a);
         if (s == null || s.overlay == null) return;
         cancelTimers(s);

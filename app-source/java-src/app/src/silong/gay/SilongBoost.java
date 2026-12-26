@@ -40,6 +40,8 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 10.3.0 网络增强核心：
@@ -253,6 +255,7 @@ public final class SilongBoost {
     public static String buildCorsShimJs() {
         return "(function(){\n" +
                 "try{\n" +
+                "var H=location.hostname,P=location.protocol;if(!((P==='https:'&&H==='haku-gen.github.io')||H==='127.0.0.1'||H==='localhost'))return;\n" +
                 "if(window.__silongCorsInstalled)return;window.__silongCorsInstalled=true;\n" +
                 "var pending={},seq=0;\n" +
                 "function parseR(x){if(typeof x==='string'){try{return JSON.parse(x);}catch(e){return {ok:false,error:'bad json'};}}return x||{ok:false,error:'empty'};}\n" +
@@ -383,7 +386,7 @@ public final class SilongBoost {
             if (PREPARED.add(wv)) {
                 wv.addJavascriptInterface(new CorsBridge(wv), "SilongCors");
             }
-            WebView.setWebContentsDebuggingEnabled(true);
+            WebView.setWebContentsDebuggingEnabled(false);
         } catch (Throwable ignore) {}
     }
 
@@ -560,6 +563,8 @@ public final class SilongBoost {
             if (isAdBlockEnabled(wv.getContext())) {
                 wv.evaluateJavascript(buildAdBlockPlusJs(), null);
             }
+            // 记录 blob 下载时页面给出的文件名，避免原生下载保存成随机 blob 名
+            wv.evaluateJavascript("(function(){if(window.__slDlName)return;window.__slDlName=1;var names={};function wrap(){var f=window.__slMediaFetch;if(!f||f.__w)return;var g=function(u,n,m){return f(u,names[u]||n,m)};g.__w=1;window.__slMediaFetch=g}function note(a){if(a&&a.download&&String(a.href).indexOf('blob:')===0){names[a.href]=a.download;wrap()}}document.addEventListener('click',function(e){var t=e.target;note(t&&t.closest?t.closest('a[download]'):null)},true);var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){note(this);return c.apply(this,arguments)}})()", null);
         } catch (Throwable ignore) {}
     }
 
@@ -585,25 +590,69 @@ public final class SilongBoost {
         return false;
     }
 
+    private static boolean isTrustedUrl(String s) {
+        if (s == null) return false;
+        try {
+            Uri u = Uri.parse(s);
+            String scheme = u.getScheme();
+            String host = u.getHost();
+            if (scheme == null || host == null) return false;
+            if ("file".equalsIgnoreCase(scheme)) return true;
+            if ("https".equalsIgnoreCase(scheme) && "haku-gen.github.io".equalsIgnoreCase(host)) return true;
+            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && ("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host));
+        } catch (Throwable ignore) { return false; }
+    }
+
+    /** 取 WebView 当前 URL 并判断是否可信；注意不能在主线程上等待 post 回来的结果。 */
+    public static boolean trustedPage(final WebView wv) {
+        if (wv == null) return false;
+        try {
+            if (Looper.myLooper() == Looper.getMainLooper()) return isTrustedUrl(wv.getUrl());
+            final String[] holder = new String[1];
+            final CountDownLatch latch = new CountDownLatch(1);
+            boolean posted = wv.post(new Runnable() {
+                @Override public void run() {
+                    try { holder[0] = wv.getUrl(); } catch (Throwable ignore) {}
+                    latch.countDown();
+                }
+            });
+            if (!posted) return false;
+            latch.await(1500L, TimeUnit.MILLISECONDS);
+            return isTrustedUrl(holder[0]);
+        } catch (Throwable ignore) { return false; }
+    }
+
     /** 原生 CORS 桥：Java 线程发请求，无 CORS 校验，共享 WebView Cookie。 */
     public static final class CorsBridge {
         private final WeakReference<WebView> wvRef;
         public CorsBridge(WebView wv) { wvRef = new WeakReference<WebView>(wv); }
 
+        private void deliver(WebView wv, final String id, final String out) {
+            if (wv == null) return;
+            final String js = "window.__silongCorsDone(" + jsQuote(id) + "," + out + ")";
+            wv.post(new Runnable() {
+                @Override public void run() {
+                    try { wv.evaluateJavascript(js, null); } catch (Throwable ignore) {}
+                }
+            });
+        }
+
         @JavascriptInterface
         public void request(final String id, final String method, final String url, final String headersJson, final String body) {
             try {
+                final WebView wv = wvRef.get();
+                if (wv == null) return;
+                // 安全底线：只有本地/资源库可信页面才允许走无 CORS 的原生请求；不可信页面返回失败而不是静默挂起
+                if (!trustedPage(wv)) {
+                    deliver(wv, id, "{\"ok\":false,\"error\":\"blocked: untrusted page\"}");
+                    return;
+                }
                 EXEC.execute(new Runnable() {
                     @Override public void run() {
                         String out = doRequest(id, method, url, headersJson, body);
-                        final WebView wv = wvRef.get();
-                        if (wv == null) return;
-                        final String js = "window.__silongCorsDone(" + jsQuote(id) + "," + out + ")";
-                        wv.post(new Runnable() {
-                            @Override public void run() {
-                                try { wv.evaluateJavascript(js, null); } catch (Throwable ignore) {}
-                            }
-                        });
+                        final WebView w2 = wvRef.get();
+                        deliver(w2, id, out);
                     }
                 });
             } catch (Throwable t) {
