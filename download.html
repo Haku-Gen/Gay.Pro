@@ -148,7 +148,7 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
   <section class="notice">
     <b>安装前请留意</b>
     <ul>
-      <li>Android / Android TV：同一份 10.8.5 内容，直接安装即可；覆盖安装会保留聊天、收藏与全部设置。</li>
+      <li>Android / Android TV：同一份 10.9.0 内容，直接安装即可；覆盖安装会保留聊天、收藏与全部设置。</li>
       <li>Windows / macOS / Linux：桌面端实时加载线上最新版资源库与 巳泷酒馆，保持与安卓端内容一致。</li>
       <li>iOS：提供免越狱的 WebClip 描述文件（添加到主屏幕）与 Xcode 源码包；IPA 需在 macOS 上用 Xcode 自签。</li>
       <li>安装包均托管在 GitHub Releases，下载慢时可复制链接到浏览器或下载工具。</li>
@@ -186,7 +186,7 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
   };
   var PLATFORMS=[
     {id:"android",name:"Android / HarmonyOS",sub:"通用安装包 · arm64-v8a · Android 7.0+",icon:"android",desc:"与网页版、桌面端同源的最新版内容，支持覆盖安装并保留全部本地数据。",match:function(n){return /\.apk$/i.test(n)&&!/tv/i.test(n)}},
-    {id:"tv",name:"Android TV",sub:"电视 / 投影 / 盒子 · 遥控器可用",icon:"tv",desc:"适用于 Android TV 与安卓投影设备，同一份 10.8.5 内容与大屏布局。",match:function(n){return /(android[-_ ]?)?tv/i.test(n)&&/\.apk$/i.test(n)}},
+    {id:"tv",name:"Android TV",sub:"电视 / 投影 / 盒子 · 遥控器可用",icon:"tv",desc:"适用于 Android TV 与安卓投影设备，同一份 10.9.0 内容与大屏布局。",match:function(n){return /(android[-_ ]?)?tv/i.test(n)&&/\.apk$/i.test(n)}},
     {id:"windows",name:"Windows 电脑版",sub:"Windows 10 / 11 · x64 便携版",icon:"windows",desc:"解压即用，实时加载线上最新版资源库、巳泷酒馆与酒馆。",match:function(n){return /(windows|win32|win64|win[-_ ]?x64)/i.test(n)&&/\.(zip|exe|msi)$/i.test(n)}},
     {id:"mac-arm",name:"macOS · Apple Silicon",sub:"M1 / M2 / M3 / M4 芯片",icon:"mac",desc:"适用于 Apple 芯片 Mac，首次打开需在「隐私与安全性」中允许。",match:function(n){return /(mac|darwin|osx)/i.test(n)&&/(arm64|aarch64|apple)/i.test(n)&&/\.(zip|dmg|pkg)$/i.test(n)}},
     {id:"mac-x64",name:"macOS · Intel",sub:"Intel 芯片 Mac",icon:"mac",desc:"适用于 Intel 芯片 Mac，首次打开需在「隐私与安全性」中允许。",match:function(n){return /(mac|darwin|osx)/i.test(n)&&/(x64|x86_64|intel)/i.test(n)&&/\.(zip|dmg|pkg)$/i.test(n)}},

@@ -660,12 +660,9 @@ function updateTarkhChips() {
   if (codeBtn) { codeBtn.textContent = `⌘ 编程：${mode === 'code' ? '开' : '关'}`; codeBtn.classList.toggle('is-active', mode === 'code'); }
   const tip = document.getElementById('modeTip');
   const studio = document.getElementById('studioPanel');
-  if (tip) {
-    if (mode === 'novel') { tip.hidden = false; tip.innerHTML = '<b>小说创作模式</b>：所有续写都在同一个小说气泡里追加；点击时间戳可单选/多选片段，再发指令就会只局部改写选中片段，其余内容不重写。'; }
-    else if (mode === 'code') { tip.hidden = false; tip.innerHTML = '<b>编程模式</b>：回复自动拆成「代码区 + 正文区」，代码支持复制/预览/下载 TXT；下方创作工坊可生图、生视频、润色文字、上传 HTML 修改。'; }
-    else tip.hidden = true;
-  }
-  if (studio) studio.hidden = mode !== 'code' || !!state._studioCollapsed;
+  if (tip) tip.hidden = true;
+  if (studio) studio.hidden = true;
+  if (typeof sl1090UpdateChips === 'function') sl1090UpdateChips();
 }
 
 function updateTarkhContext() {
@@ -2480,9 +2477,11 @@ function normalizeMessage(m) {
     swipeIndex: swipes && swipes.length > 1 ? swipeIndex : undefined,
     isGreeting: m.isGreeting === true ? true : undefined,
     favorite: m.favorite === true ? true : undefined,
-    kind: (m.kind === 'novel' || m.kind === 'code' || m.kind === 'media') ? m.kind : undefined,
+    kind: (['novel', 'code', 'media', 'agent'].includes(m.kind)) ? m.kind : undefined,
+    agentMode: typeof m.agentMode === 'string' ? m.agentMode : undefined,
+    steps: Array.isArray(m.steps) ? m.steps.map(st => ({ tool: String(st.tool || ''), brief: String(st.brief || '').slice(0, 300), result: String(st.result || '').slice(0, 2400), ok: st.ok !== false })) : undefined,
     segments: Array.isArray(m.segments) ? m.segments.filter(Boolean).map(sg => ({ id: String(sg.id || ''), ts: Number(sg.ts) || Date.now(), content: String(sg.content || '') })) : undefined,
-    mediaType: m.mediaType === 'video' ? 'video' : (m.mediaType === 'image' ? 'image' : undefined),
+    mediaType: ['video', 'image', 'audio'].includes(m.mediaType) ? m.mediaType : undefined,
     mediaUrl: typeof m.mediaUrl === 'string' ? m.mediaUrl : undefined,
     mediaPrompt: typeof m.mediaPrompt === 'string' ? m.mediaPrompt : undefined,
     mediaModel: typeof m.mediaModel === 'string' ? m.mediaModel : undefined,
@@ -2545,6 +2544,8 @@ function trimMessagesForStorage(messages) {
       if (m.isGreeting) out.isGreeting = true;
       if (m.favorite) out.favorite = true;
       if (m.kind) out.kind = m.kind;
+      if (m.agentMode) out.agentMode = m.agentMode;
+      if (Array.isArray(m.steps) && m.steps.length) out.steps = m.steps.map(st => ({ tool: String(st.tool || ''), brief: String(st.brief || '').slice(0, 300), result: String(st.result || '').slice(0, 2400), ok: st.ok !== false }));
       if (Array.isArray(m.segments)) out.segments = m.segments.map(sg => ({ id: String(sg.id || ''), ts: Number(sg.ts) || Date.now(), content: String(sg.content || '') }));
       if (m.mediaType) out.mediaType = m.mediaType;
       if (m.mediaUrl) out.mediaUrl = m.mediaUrl;
@@ -3250,6 +3251,7 @@ function messageRow(msg, index, opts = {}) {
   if (msg.kind === 'media') return renderMediaBubble(msg, index, char, opts);
   if (msg.kind === 'novel') return renderNovelBubble(msg, index, char, opts);
   if (msg.kind === 'code') return renderCodeBubble(msg, index, char, opts);
+  if (msg.kind === 'agent') return renderAgentBubble(msg, index, char, opts);
   const isStreaming = state.generating && index === state.messages.length - 1 && msg.role === 'assistant';
   const stat = msg.stats ? `<span class="msg-stat">${escapeHtml(msg.stats)}</span>` : '';
   const swipes = msg.swipes && msg.swipes.length > 1;
@@ -3319,7 +3321,7 @@ function updateStreamingNode(index) {
   const msg = state.messages[index];
   const node = els.messages.querySelector(`.msg[data-index="${index}"]`);
   if (!msg || !node) return;
-  if (msg.role === 'assistant' && (msg.kind === 'novel' || msg.kind === 'code' || msg.kind === 'media')) {
+  if (msg.role === 'assistant' && (msg.kind === 'novel' || msg.kind === 'code' || msg.kind === 'media' || msg.kind === 'agent')) {
     try {
       node.insertAdjacentHTML('afterend', messageRow(msg, index, { forgotten: false }));
       node.remove();
@@ -4449,7 +4451,9 @@ async function disposeSlotEngine(role) {
 function renderSlotBoard() {
   if (!els.slotBoard) return;
   const rows = [];
-  for (const role of ['chat', ...EXTRA_ROLES]) {
+  // 10.9.0：10 个模型存储位（聊天 / 视觉 / 生图 / 生视频 / 音乐 / 语音 + 4 个扩展位）
+  const slRoles = ['chat', 'vision', 'image', 'video', 'music', 'voice', 'extra_1', 'extra_2', 'extra_3', 'extra_4'];
+  for (const role of slRoles) {
     let name = '未分配';
     let status = '空';
     let loaded = false;
@@ -4471,6 +4475,9 @@ function renderSlotBoard() {
     );
   }
   els.slotBoard.innerHTML = rows.join('');
+  try {
+    if (typeof sl1090SyncSlotSummary === 'function') sl1090SyncSlotSummary();
+  } catch (e) {}
 }
 
 async function restoreLastLoadedChat() {
@@ -5272,15 +5279,46 @@ function syncRecTabsUI() {
 function filteredRecommendedModels() {
   const q = String(state.recQuery || '').trim().toLowerCase();
   const cat = state.recCategory === 'all' ? 'all' : state.recCategory;
+  const tier = state.recTier || 'all';
+  const roleCats = ['llm', 'vision', 'image', 'video', 'music', 'voice'];
   return RECOMMENDED_MODELS.filter(item => {
-    if (cat !== 'all' && !(item.cats || []).includes(cat)) return false;
+    if (roleCats.includes(cat)) {
+      const roles = item.roles || [item.role || 'llm'];
+      if (!roles.includes(cat)) return false;
+    } else if (cat !== 'all' && !(item.cats || []).includes(cat)) return false;
+    if (tier !== 'all') {
+      const tiers = item.tiers || [item.tier || 'mid'];
+      if (!tiers.includes(tier)) return false;
+    }
     if (!q) return true;
-    const hay = [item.name, item.desc, item.badge, item.quant, item.fit, item.repo, (item.cats || []).join(' ')].join(' ').toLowerCase();
+    const hay = [item.name, item.desc, item.badge, item.quant, item.fit, item.repo, item.defaultModel, (item.cats || []).join(' '), (item.roles || []).join(' ')].join(' ').toLowerCase();
     return q.split(/\s+/).filter(Boolean).every(word => hay.includes(word));
   });
 }
 
 function recommendedCardHtml(item, busy) {
+  if (item.action === 'configure') {
+    const role = item.role;
+    const assigned = state.slotAssignments && state.slotAssignments[role];
+    const configured = !!(assigned && assigned.kind === 'api' && assigned.endpoint) || !!(assigned && assigned.name && assigned.name !== '未分配');
+    return `<div class="rec-item sl-rec-config${configured ? ' is-configured' : ''}" data-rec-id="${escapeAttr(item.id)}">
+      <div class="rec-icon">${escapeHtml(item.icon || 'AI')}</div>
+      <div class="rec-info">
+        <span class="rec-name" title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</span>
+        <div class="rec-meta">
+          <span class="rec-badge hot">${escapeHtml(item.badge)}</span>
+          <span class="rec-badge">${escapeHtml(item.quant)}</span>
+          <span class="rec-badge">${escapeHtml(item.fit)}</span>
+          <span class="rec-badge">${escapeHtml(item.sizeLabel || '自备/接口')}</span>
+        </div>
+        <span class="rec-desc">${escapeHtml(item.desc)}</span>
+      </div>
+      <div class="rec-actions">
+        <button class="btn btn--sm ${configured ? '' : 'btn--primary'}" type="button" data-sl-config="${escapeAttr(item.id)}">${configured ? '修改配置' : '配置模型'}</button>
+        <span class="rec-status">${configured ? '已装入：' + escapeHtml(String(assigned.name || '已配置').slice(0, 22)) : '点击填写本地/兼容接口'}</span>
+      </div>
+    </div>`;
+  }
   const loaded = state.loaded && state.loaded.recommendId === item.id;
   const record = state.downloaded[item.id] || null;
   const dl = state.downloads.get(item.id) || null;
@@ -7206,6 +7244,7 @@ async function runSingleGenerationAt(index, previousAssistantText, opts = {}) {
 }
 
 async function sendMessage() {
+  if (typeof sl1090InterceptSend === 'function' && await sl1090InterceptSend()) return;
   if (state.generating || state.loading) return;
   if (!hasConnection()) {
     if (state.settings.connectionMode === 'api') {
@@ -7693,7 +7732,7 @@ function updateModelCurrentUI() {
  * ============================================================ */
 
 function switchSettingsTab(tab) {
-  const allowed = ['connection', 'params', 'appearance', 'voice', 'plugins', 'tavern', 'backup'];
+  const allowed = ['connection', 'params', 'appearance', 'voice', 'plugins', 'agent', 'tavern', 'backup'];
   const next = allowed.includes(tab) ? tab : 'connection';
   state.settingsTab = next;
   els.settingsTabs.querySelectorAll('.seg-tab').forEach(btn => {
@@ -11306,26 +11345,38 @@ function openSilongFeature(id) {
 const SL_WORK_MODE_KEY = 'sl_work_mode_v1';
 const SL_MEDIA_CFG_KEY = 'sl_media_cfg_v1';
 var slWorkMode = 'chat';
-try { const m = localStorage.getItem('sl_work_mode_v1'); if (m === 'novel' || m === 'code') slWorkMode = m; } catch (e) {}
+try { const m = localStorage.getItem('sl_work_mode_v1'); if (['novel', 'code', 'skyphone', 'agent', 'image', 'video', 'music', 'call', 'screen'].includes(m)) slWorkMode = m; } catch (e) {}
 if (!(state._novelSelected instanceof Set)) state._novelSelected = new Set();
 
-function currentWorkMode() { return (slWorkMode === 'novel' || slWorkMode === 'code') ? slWorkMode : 'chat'; }
+const SL_MODES_1090 = ['chat', 'novel', 'code', 'skyphone', 'agent', 'image', 'video', 'music', 'call', 'screen'];
+function currentWorkMode() { return SL_MODES_1090.includes(slWorkMode) ? slWorkMode : 'chat'; }
 function fmtNovelTime(ts) {
   const d = new Date(Number(ts) || Date.now());
   const p = n => String(n).padStart(2, '0');
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 function setWorkMode(mode) {
-  const next = (mode === 'novel' || mode === 'code') ? mode : 'chat';
+  const next = SL_MODES_1090.includes(mode) ? mode : 'chat';
   slWorkMode = next;
   state._novelSelected = new Set();
   state._studioCollapsed = false;
   try { localStorage.setItem(SL_WORK_MODE_KEY, next); } catch (e) {}
   updateTarkhChips();
   try { updateComposerState(); } catch (e) {}
-  if (next === 'novel') showToast('已进入小说创作模式：同一气泡续写，点击时间戳可局部调整', 3200);
-  else if (next === 'code') showToast('已进入编程模式：代码区 + 正文区，已展开创作工坊', 3200);
-  else showToast('已回到普通聊天模式', 1800);
+  if (typeof sl1090SyncUI === 'function') sl1090SyncUI();
+  const tipMap = {
+    novel: '已进入小说创作模式：同一气泡续写，点击时间戳可局部调整',
+    code: '已进入编程模式：代码区 + 正文区，可上传 HTML 让 AI 修改',
+    skyphone: '已进入手机接管（SkyPhone）：一句话指令，AI 看屏并操作手机界面',
+    agent: '已进入智能体模式：可读写文件、执行命令、改酒馆界面，敏感操作先确认',
+    image: '已进入生图模式：支持文生图 / 图生图，缺模型会提示安装',
+    video: '已进入生视频模式：支持文生视频 / 图生视频，缺模型会提示安装',
+    music: '已进入音乐生成模式：缺模型会提示安装',
+    call: '已进入通话模式：语音模型实时对话，可隐藏文字',
+    screen: '已进入共享屏幕模式：需要视觉模型识别画面',
+  };
+  if (tipMap[next]) showToast(tipMap[next], 2800);
+  else showToast('已回到普通聊天模式', 1600);
   try { renderMessages(); } catch (e) {}
 }
 
@@ -11425,17 +11476,36 @@ function renderMediaBubble(msg, index, char, opts) {
   const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
   const url = String(msg.mediaUrl || '');
   const isVideo = msg.mediaType === 'video';
+  const isAudio = msg.mediaType === 'audio';
   const media = isVideo
     ? `<video controls playsinline preload="metadata" src="${escapeAttr(url)}"></video>`
-    : `<img src="${escapeAttr(url)}" alt="${escapeAttr(msg.mediaPrompt || 'AI 生成图片')}" loading="lazy">`;
+    : isAudio
+      ? `<audio controls preload="metadata" src="${escapeAttr(url)}"></audio><div class="audio-wave">♫ 音乐生成</div>`
+      : `<img src="${escapeAttr(url)}" alt="${escapeAttr(msg.mediaPrompt || 'AI 生成图片')}" loading="lazy">`;
   return `<div class="msg msg--assistant msg--media${forgottenClass}" data-index="${index}">
     <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
     <div class="msg-bubble">
-      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${isVideo ? '▶ 生视频' : '▣ 生图'}</span></div>
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${isVideo ? '▶ 生视频' : isAudio ? '♫ 音乐' : '▣ 生图'}</span></div>
       <div class="media-msg">${media}
         ${msg.mediaPrompt ? `<div class="media-caption">${escapeHtml(msg.mediaPrompt)}${msg.mediaModel ? ` · ${escapeHtml(msg.mediaModel)}` : ''}</div>` : ''}
-        <button class="media-download" type="button" data-download-media-index="${index}">下载保存${isVideo ? '视频' : '图片'}</button>
+        <button class="media-download" type="button" data-download-media-index="${index}">下载保存${isVideo ? '视频' : isAudio ? '音乐' : '图片'}</button>
       </div>
+      <div class="msg-footer">${messageActionButtons(msg, index)}</div>
+    </div>
+  </div>`;
+}
+function renderAgentBubble(msg, index, char, opts) {
+  const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
+  const steps = Array.isArray(msg.steps) ? msg.steps : [];
+  const stepsHtml = steps.length ? `<details class="agent-steps" open><summary>执行轨迹 · ${steps.length} 步</summary>${steps.map((st, i) => `<div class="agent-step ${st.ok ? 'ok' : 'err'}"><b>${i + 1}. ${escapeHtml(st.tool || '工具')}</b><code>${escapeHtml(st.brief || '')}</code>${st.result ? `<pre>${escapeHtml(String(st.result).slice(0, 1200))}</pre>` : ''}</div>`).join('')}</details>` : '';
+  const badge = msg.agentMode === 'skyphone' ? '📱 手机接管' : msg.agentMode === 'screen' ? '🖥 共享屏幕' : '🤖 智能体';
+  return `<div class="msg msg--assistant msg--agent${forgottenClass}" data-index="${index}">
+    <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
+    <div class="msg-bubble">
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${badge}</span></div>
+      ${stepsHtml}
+      <div class="msg-content">${msg.content ? renderMarkdown(msg.content) : '<span class="muted">正在自主执行…</span>'}</div>
+      ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
   </div>`;
@@ -11728,7 +11798,8 @@ async function downloadMediaByIndex(index) {
   const msg = state.messages[index];
   if (!msg || !msg.mediaUrl) return;
   const isVideo = msg.mediaType === 'video';
-  const name = `silong-${isVideo ? 'video' : 'image'}-${Date.now()}.${isVideo ? 'mp4' : 'png'}`;
+  const isAudio = msg.mediaType === 'audio';
+  const name = `silong-${isVideo ? 'video' : isAudio ? 'music' : 'image'}-${Date.now()}.${isVideo ? 'mp4' : isAudio ? 'mp3' : 'png'}`;
   try {
     if (/^data:/i.test(msg.mediaUrl)) {
       const blob = await (await fetch(msg.mediaUrl)).blob();
@@ -11827,3 +11898,1227 @@ async function downloadMediaByIndex(index) {
 })();
 
 try { window.__SL_1085__ = { currentWorkMode, setWorkMode, dynamicOutputBudget, nextTurnMaxTokens, chooseMediaEndpoint: mediaEndpointUrl }; } catch (e) {}
+
+/* ============================================================================
+ * 10.9.0：SkyPhone 手机接管 / 独立生图·生视频·音乐模式 / 通话 / 共享屏幕 /
+ * 智能体工具循环 + 权限风险确认（5 秒锁定）/ 10 个模型槽 / 模型商店 / 酒馆 UI 插件
+ * ============================================================================ */
+var sl1090Booted = false;
+const SL_MODES_META = [
+  ['think', '✦ 思考'], ['novel', '✎ 小说'], ['code', '⌘ 编程'], ['skyphone', '📱 手机接管'],
+  ['image', '▣ 生图'], ['video', '▶ 生视频'], ['music', '♫ 音乐'], ['call', '☎ 通话'],
+  ['screen', '🖥 共享屏幕'], ['agent', '🤖 Agent'], ['web', '◎ Web'],
+];
+const SL_PERM_KEY = 'sl_agent_perms_v1';
+const SL_PLUGINS_KEY = 'sl_tavern_plugins_v1';
+const SL_THEME_KEY = 'sl_tavern_theme_v1';
+const SL_MEDIA_DB_KEY = 'sl_media_db_v1';
+const SL_PERM_META = {
+  accessibility: { label: '手机接管（无障碍）', risk: '开启后，AI 可以读取当前屏幕界面文字、点击、滑动、输入文字和打开应用，相当于把手机操作权交给 AI。只在你盯着它执行时开启，遇到支付、删除、发消息等操作请亲自确认。' },
+  autoApprove: { label: '无需确认（自动批准）', risk: '开启后，AI 调用已授权的文件和设备工具时不再逐次询问你，会直接执行。方便但风险更高，建议只在你信任的模型和任务下使用，随时可以关掉。' },
+  fileRead: { label: '读取文件', risk: '允许 AI 查看酒馆工作区和下载目录里的文件名与内容。可能读到你的私人文档，请只让它读取需要的文件。' },
+  fileWrite: { label: '写入 / 改写文件', risk: '允许 AI 在工作区或下载目录新建、覆盖、追加和修改文件。写错可能改坏原文件，重要文件请先备份。' },
+  fileDelete: { label: '删除文件', risk: '允许 AI 删除工作区或下载目录里的文件，删除后通常无法恢复。请确认它只删你指定要删的文件。' },
+  shell: { label: '执行终端命令', risk: '允许 AI 在本机运行 shell 命令，权限较大，可能修改文件、安装组件或访问网络。请只在明确知道要做什么时开启。' },
+  installApk: { label: '安装 APK 应用', risk: '允许 AI 调用系统安装器安装安装包。系统仍会弹出安装确认，但请确认安装包来源可靠，避免装到恶意应用。' },
+  tavernUI: { label: '修改酒馆界面与组件', risk: '允许 AI 在巳泷酒馆里自行调整布局、主题和添加功能小组件。它只会改酒馆界面，不会动资源库主页，也可以随时在设置里一键清除。' },
+};
+let slPerms = (() => { try { return Object.assign({ accessibility: false, autoApprove: false, fileRead: false, fileWrite: false, fileDelete: false, shell: false, installApk: false, tavernUI: false }, JSON.parse(localStorage.getItem(SL_PERM_KEY) || '{}')); } catch (e) { return {}; } })();
+function slSavePerms() { try { localStorage.setItem(SL_PERM_KEY, JSON.stringify(slPerms)); } catch (e) {} }
+const slMediaDyn = (() => { try { return JSON.parse(localStorage.getItem(SL_MEDIA_DB_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+const slState = {
+  imageMode: 't2i', videoMode: 't2v', imageRef: '', videoRef: '',
+  screenActive: false, screenBusy: false, screenStream: null, screenTimer: null, screenVideo: null, screenLast: '',
+  callActive: false, callBusy: false, callRecog: null, callShowText: true, callAudio: null, callResolveTts: null,
+  configRole: '', configItem: null, riskResolve: null, riskTimer: null, missingResolve: null,
+};
+
+function sl1090UpdateChips() {
+  if (!sl1090Booted) return;
+  const mode = currentWorkMode();
+  const thinkOn = !!state.settings.thinkMode;
+  let webOn = false; try { webOn = isPluginInstalled('web_search'); } catch (e) {}
+  document.querySelectorAll('#slModeScroll [data-sl-chip]').forEach(btn => {
+    const key = btn.getAttribute('data-sl-chip');
+    if (key === 'think') { btn.classList.toggle('is-active', thinkOn); btn.textContent = `✦ 思考：${thinkOn ? '开' : '关'}`; return; }
+    if (key === 'web') { btn.classList.toggle('is-active', webOn); btn.textContent = webOn ? '◎ Web：开' : '◎ Web'; return; }
+    const on = mode === key || (key === 'novel' && mode === 'novel') || (key === 'code' && mode === 'code');
+    btn.classList.toggle('is-active', on);
+    const meta = SL_MODES_META.find(m => m[0] === key);
+    if (meta) {
+      const base = meta[1];
+      if (['novel', 'code'].includes(key)) btn.textContent = on ? `${base.split(' ')[0]} ${base.split(' ')[1]}：开` : base;
+      else btn.textContent = on ? `${base} · 开` : base;
+    }
+  });
+}
+
+function sl1090SyncSlotSummary() {
+  const el = document.getElementById('slSlotSummary');
+  if (!el) return;
+  let n = 0;
+  const roles = ['chat', 'vision', 'image', 'video', 'music', 'voice', 'extra_1', 'extra_2', 'extra_3', 'extra_4'];
+  for (const r of roles) {
+    if (r === 'chat' && (state.loaded || (state.settings.connectionMode === 'api' && state.settings.apiModel))) n++;
+    else if (state.slotAssignments && state.slotAssignments[r]) n++;
+  }
+  el.textContent = `已装入 ${n}/10 · 默认收起，点一下展开`;
+}
+
+function sl1090SyncUI() {
+  if (sl1090Booted) sl1090UpdateChips();
+  const mode = currentWorkMode();
+  const panel = document.getElementById('slModePanel');
+  if (panel) {
+    panel.hidden = !['code', 'skyphone', 'agent', 'image', 'video', 'music', 'call', 'screen'].includes(mode);
+    panel.querySelectorAll('[data-sl-panel]').forEach(p => { p.hidden = p.getAttribute('data-sl-panel') !== mode; });
+  }
+  if (mode !== 'call' && slState.callActive) slCallStop();
+  if (mode !== 'screen' && slState.screenActive) slScreenStop();
+  if (mode === 'call') slCallRenderStatus();
+  if (mode === 'screen') slScreenRenderStatus();
+  if (mode === 'image' || mode === 'video' || mode === 'music') slRenderMediaNeed(mode);
+}
+
+function slEscape(s) { return escapeHtml(String(s == null ? '' : s)); }
+
+/* ---------- 模态：缺模型提示 / 风险确认 5 秒锁定 / 模型配置 ---------- */
+function slEnsureModals() {
+  if (!document.getElementById('slMissingModal')) {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<div class="modal sl-modal" id="slMissingModal" hidden><div class="modal-backdrop" data-sl-close="missing"></div><section class="modal-card sl-dialog" role="dialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">MODEL REQUIRED</span><h2 id="slMissingTitle">请安装模型</h2></div><button class="icon-btn" type="button" data-sl-close="missing" aria-label="关闭">×</button></header><div class="modal-body"><p id="slMissingDesc" class="sl-dialog-desc"></p><div class="sl-dialog-actions"><button class="tk-primary-pill" id="slMissingGo" type="button">前往下载模型</button><button class="btn" type="button" data-sl-close="missing">取消</button></div></div></section></div>
+    <div class="modal sl-modal" id="slRiskModal" hidden><div class="modal-backdrop"></div><section class="modal-card sl-dialog sl-risk" role="alertdialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">风险提示 · 请仔细阅读</span><h2 id="slRiskTitle">确认开启</h2></div></header><div class="modal-body"><p id="slRiskDesc" class="sl-dialog-desc"></p><div class="sl-risk-note">为了避免误触，<b>取消</b>和<b>确认</b>按钮会在 <b>5 秒</b>后才可点击；你可以慢慢看完再决定。</div><div class="sl-dialog-actions"><button class="btn" id="slRiskCancel" type="button">取消</button><button class="btn btn--primary" id="slRiskConfirm" type="button">确认开启</button></div></div></section></div>
+    <div class="modal sl-modal" id="slConfigModal" hidden><div class="modal-backdrop" data-sl-close="config"></div><section class="modal-card sl-dialog" role="dialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">MODEL SLOT</span><h2 id="slConfigTitle">配置模型</h2></div><button class="icon-btn" type="button" data-sl-close="config" aria-label="关闭">×</button></header><div class="modal-body"><p class="sl-dialog-desc" id="slConfigHint"></p><div class="field"><label for="slConfigModel">模型名称</label><input class="text-input" id="slConfigModel" type="text" autocomplete="off" spellcheck="false"></div><div class="field"><label for="slConfigEndpoint">接口地址（OpenAI 兼容 / 本地推理服务，如 http://127.0.0.1:7860/v1）</label><input class="text-input" id="slConfigEndpoint" type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:7860/v1"></div><div class="field"><label for="slConfigExtra">附加参数（可选：语音名 / 尺寸 / 步数等）</label><input class="text-input" id="slConfigExtra" type="text" autocomplete="off" spellcheck="false"></div><div class="sl-dialog-actions"><button class="btn btn--primary" id="slConfigSave" type="button">保存并装入槽位</button><button class="btn" type="button" data-sl-close="config">取消</button></div></div></section></div>`;
+    while (wrap.firstElementChild) document.body.appendChild(wrap.firstElementChild);
+  }
+  if (!document.getElementById('slRiskCancel').__bound) {
+    document.getElementById('slRiskCancel').__bound = true;
+    document.getElementById('slRiskCancel').addEventListener('click', () => slCloseRisk(false));
+    document.getElementById('slRiskConfirm').addEventListener('click', () => slCloseRisk(true));
+    document.getElementById('slConfigSave').addEventListener('click', slSaveConfigModal);
+    document.addEventListener('click', (e) => {
+      const c = e.target.closest('[data-sl-close]');
+      if (!c) return;
+      const k = c.getAttribute('data-sl-close');
+      if (k === 'missing') { document.getElementById('slMissingModal').hidden = true; if (slState.missingResolve) { const r = slState.missingResolve; slState.missingResolve = null; r(false); } }
+      if (k === 'config') document.getElementById('slConfigModal').hidden = true;
+      if (k === 'missing') { const m = document.getElementById('slMissingModal'); m.hidden = true; m.classList.remove('is-open'); }
+      if (k === 'config') { const m = document.getElementById('slConfigModal'); m.classList.remove('is-open'); }
+    });
+    document.getElementById('slMissingGo').addEventListener('click', () => {
+      const role = document.getElementById('slMissingGo').getAttribute('data-role') || 'image';
+      document.getElementById('slMissingModal').hidden = true; document.getElementById('slMissingModal').classList.remove('is-open');
+      slOpenModelFor(role);
+    });
+  }
+}
+
+function slMissingModel(role, extraText) {
+  slEnsureModals();
+  const meta = { image: ['生图模型', 'image'], video: ['生视频模型', 'video'], music: ['音乐生成模型', 'music'], voice: ['语音模型', 'voice'], vision: ['视觉模型', 'vision'], chat: ['大语言模型', 'chat'] }[role] || ['模型', role];
+  const modal = document.getElementById('slMissingModal');
+  document.getElementById('slMissingTitle').textContent = `请安装${meta[0]}`;
+  document.getElementById('slMissingDesc').textContent = extraText || `当前还没有装上${meta[0]}。点「前往下载模型」会打开常用模型列表，里面有${meta[0]}分类、低中高端手机推荐，以及可直接填写的本地/兼容接口。装好后回到这里就能直接使用。`;
+  document.getElementById('slMissingGo').setAttribute('data-role', meta[1]);
+  modal.hidden = false; modal.classList.add('is-open');
+}
+
+function slOpenModelFor(role) {
+  try {
+    state.recCategory = ['llm', 'vision', 'image', 'video', 'music', 'voice'].includes(role) ? role : 'all';
+    state.recTier = 'all';
+    state.recQuery = '';
+    const q = document.getElementById('recSearchInput'); if (q) q.value = '';
+    openModelModal();
+    const tabLocal = document.querySelector('[data-tk-mtab="local"]'); if (tabLocal) tabLocal.click();
+    renderRecommended(); slSyncTierUI();
+    setTimeout(() => { try { document.getElementById('recommendSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 220);
+  } catch (e) { showToast('打开模型列表失败：' + e.message, 3000); }
+}
+
+function slEnsureRiskModal() {
+  slEnsureModals();
+  const modal = document.getElementById('slRiskModal');
+  if (slState.riskResolve) return;
+  return modal;
+}
+function slRiskConfirm(title, desc, confirmLabel) {
+  return new Promise(resolve => {
+    slEnsureModals();
+    if (slState.riskResolve) { try { slState.riskResolve(false); } catch (e) {} slState.riskResolve = null; }
+    if (slState.riskTimer) clearInterval(slState.riskTimer);
+    slState.riskResolve = resolve;
+    const modal = document.getElementById('slRiskModal');
+    document.getElementById('slRiskTitle').textContent = title || '风险提示';
+    document.getElementById('slRiskDesc').textContent = desc || '';
+    const cancel = document.getElementById('slRiskCancel');
+    const ok = document.getElementById('slRiskConfirm');
+    const baseLabel = confirmLabel || '确认开启';
+    ok.textContent = baseLabel;
+    cancel.disabled = true; ok.disabled = true;
+    let left = 5;
+    const tick = () => {
+      if (left > 0) { ok.textContent = `${baseLabel}（${left}s 后可点）`; cancel.textContent = `取消（${left}s）`; left--; }
+      else {
+        clearInterval(slState.riskTimer); slState.riskTimer = null;
+        cancel.disabled = false; ok.disabled = false; cancel.textContent = '取消'; ok.textContent = baseLabel;
+      }
+    };
+    tick();
+    slState.riskTimer = setInterval(tick, 1000);
+    modal.hidden = false; modal.classList.add('is-open');
+  });
+}
+function slCloseRisk(ok) {
+  if (slState.riskTimer) { clearInterval(slState.riskTimer); slState.riskTimer = null; }
+  const modal = document.getElementById('slRiskModal'); if (modal) { modal.hidden = true; modal.classList.remove('is-open'); }
+  const r = slState.riskResolve; slState.riskResolve = null;
+  if (r) r(!!ok);
+}
+async function slRequirePerm(key, customTitle) {
+  if (slPerms.autoApprove && key !== 'autoApprove') return true;
+  if (slPerms[key]) return true;
+  const meta = SL_PERM_META[key] || { label: key, risk: '该操作需要你的授权。' };
+  const ok = await slRiskConfirm(customTitle || `开启「${meta.label}」`, meta.risk, '确认开启');
+  if (!ok) return false;
+  slPerms[key] = true; slSavePerms(); slRenderAgentPermPanel();
+  if (key === 'accessibility' && window.Android && typeof window.Android.openAccessibilitySettings === 'function') {
+    showToast('授权已记录：接着请在系统无障碍页面打开「巳泷资源库」服务', 3600);
+    try { window.Android.openAccessibilitySettings(); } catch (e) {}
+  }
+  return true;
+}
+
+/* ---------- 模型槽 10 个 + 模型商店 ---------- */
+try { MODEL_ROLES.voice = '语音模型'; MODEL_ROLES.music = '音乐模型'; MODEL_ROLES.extra_1 = '扩展位 1'; MODEL_ROLES.extra_2 = '扩展位 2'; MODEL_ROLES.extra_3 = '扩展位 3'; MODEL_ROLES.extra_4 = '扩展位 4'; } catch (e) {}
+for (const r of ['voice', 'music', 'extra_1', 'extra_2', 'extra_3', 'extra_4']) { if (!EXTRA_ROLES.includes(r)) EXTRA_ROLES.push(r); }
+
+const SL_NEW_MODELS = [
+  { id: 'cfg-sdxl-turbo', name: 'SDXL-Turbo · 生图', icon: 'SD', role: 'image', roles: ['image'], tier: 'low', tiers: ['low', 'mid'], cats: ['image'], badge: '文生图 / 图生图', quant: 'ONNX / API', fit: '低中端手机可跑', sizeLabel: '约 6GB 服务或接口', desc: '速度快、带文字辅助的图生图也支持；可接本地 SD.cpp / ComfyUI / 任意 OpenAI 兼容生图接口。', action: 'configure', defaultModel: 'sdxl-turbo', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-sd15', name: 'SD 1.5 · 轻量生图', icon: 'SD', role: 'image', roles: ['image'], tier: 'low', cats: ['image'], badge: '低配首选', quant: 'ONNX / API', fit: '低端设备 / 云接口', sizeLabel: '约 2GB 服务或接口', desc: '体积小、低端手机或电脑都容易带动的生图模型，支持文生图与图片+文字参考的图生图。', action: 'configure', defaultModel: 'sd15', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-flux-schnell', name: 'FLUX.1 schnell · 生图', icon: 'FX', role: 'image', roles: ['image'], tier: 'high', cats: ['image'], badge: '高质量', quant: 'FP8 / API', fit: '高端手机 / 电脑', sizeLabel: '约 12GB 服务或接口', desc: '画面细节和文字理解更好，适合高配电脑或云端接口；手机建议只作为远程接口配置。', action: 'configure', defaultModel: 'flux-schnell', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-sd35', name: 'SD 3.5 Medium · 生图', icon: '35', role: 'image', roles: ['image'], tier: 'high', cats: ['image'], badge: '文字辅助图生图', quant: 'FP8 / API', fit: '高端 / 电脑', sizeLabel: '约 9GB 服务或接口', desc: '支持文生图和参考图+文字辅助的图生图，适合需要精细调整画面的创作。', action: 'configure', defaultModel: 'sd3.5-medium', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-wan13b', name: 'Wan 2.1 1.3B · 生视频', icon: 'W1', role: 'video', roles: ['video'], tier: 'low', tiers: ['low', 'mid'], cats: ['video'], badge: '低中端首选', quant: 'GGUF / API', fit: '中端手机可接服务', sizeLabel: '约 4GB 服务或接口', desc: '轻量文生视频 / 图生视频模型，支持上传首帧图片再配合文字描述镜头运动。', action: 'configure', defaultModel: 'wan2.1-t2v-1.3b', endpointHint: 'http://127.0.0.1:8000/v1' },
+  { id: 'cfg-ltx2b', name: 'LTX-Video 2B · 生视频', icon: 'LT', role: 'video', roles: ['video'], tier: 'mid', cats: ['video'], badge: '中端推荐', quant: 'FP8 / API', fit: '中端手机 / 电脑', sizeLabel: '约 6GB 服务或接口', desc: '生成速度快，支持文生视频与图生视频（图片+文字辅助），适合手机连接本地服务。', action: 'configure', defaultModel: 'ltx-video-2b', endpointHint: 'http://127.0.0.1:8000/v1' },
+  { id: 'cfg-wan14b', name: 'Wan 2.1 14B · 生视频', icon: 'W14', role: 'video', roles: ['video'], tier: 'high', cats: ['video'], badge: '高质量', quant: 'FP8 / API', fit: '高端电脑 / 云', sizeLabel: '约 16GB 服务或接口', desc: '画质和动作连续性更强，适合云端接口或高配电脑；支持图生视频与文字辅助。', action: 'configure', defaultModel: 'wan2.1-14b', endpointHint: 'http://127.0.0.1:8000/v1' },
+  { id: 'cfg-musicgen', name: 'MusicGen Small 300M · 音乐', icon: '♪', role: 'music', roles: ['music'], tier: 'low', tiers: ['low', 'mid'], cats: ['music'], badge: '轻量音乐', quant: 'ONNX / API', fit: '低中端手机 / 电脑', sizeLabel: '约 1GB 服务或接口', desc: '按描述或歌词生成纯音乐 / 短曲，适合低中端设备连接本地服务。', action: 'configure', defaultModel: 'musicgen-small', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-ace-step', name: 'ACE-Step 3.5B · 音乐', icon: 'AC', role: 'music', roles: ['music'], tier: 'mid', tiers: ['mid', 'high'], cats: ['music'], badge: '中高端推荐', quant: 'FP8 / API', fit: '高端手机 / 电脑', sizeLabel: '约 4GB 服务或接口', desc: '支持完整歌曲、中文歌词与风格标签，适合生成带歌词的原创音乐。', action: 'configure', defaultModel: 'ace-step', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-kokoro', name: 'Kokoro 82M · 语音合成', icon: '🔊', role: 'voice', roles: ['voice'], tier: 'low', tiers: ['low', 'mid'], cats: ['voice'], badge: '通话语音', quant: 'ONNX / API', fit: '低中端手机 / 电脑', sizeLabel: '约 300MB 服务或接口', desc: '轻量语音模型，用于电话通话时的语音播报；可配置兼容 /audio/speech 接口，或直接使用系统语音。', action: 'configure', defaultModel: 'kokoro', endpointHint: 'http://127.0.0.1:8880/v1' },
+  { id: 'cfg-cosyvoice', name: 'CosyVoice2 0.5B · 语音合成', icon: '🎙', role: 'voice', roles: ['voice'], tier: 'mid', tiers: ['mid', 'high'], cats: ['voice'], badge: '自然中文', quant: 'FP8 / API', fit: '中高端手机 / 电脑', sizeLabel: '约 2GB 服务或接口', desc: '中文语音自然、情感表现更好，用于电话通话播报；配置兼容 /audio/speech 接口即可。', action: 'configure', defaultModel: 'cosyvoice2', endpointHint: 'http://127.0.0.1:8880/v1' },
+  { id: 'cfg-minicpmv', name: 'MiniCPM-V 2.6 · 视觉模型', icon: '👁', role: 'vision', roles: ['vision'], tier: 'mid', tiers: ['low', 'mid'], cats: ['vision'], badge: '屏幕识别 / 识图', quant: 'GGUF / API', fit: '中端手机 / 电脑', sizeLabel: '约 5GB 服务或接口', desc: '用于共享屏幕、看屏操作和图片理解；可配置本地视觉服务接口，或选用上方多模态聊天模型。', action: 'configure', defaultModel: 'minicpm-v-2.6', endpointHint: 'http://127.0.0.1:8080/v1' },
+  { id: 'cfg-qwen25vl', name: 'Qwen2.5-VL 7B · 视觉模型', icon: '👁', role: 'vision', roles: ['vision'], tier: 'high', cats: ['vision'], badge: '高精度视觉', quant: 'GGUF / API', fit: '高端手机 / 电脑', sizeLabel: '约 8GB 服务或接口', desc: '复杂界面理解、OCR 与屏幕操作判断更准确，建议高配设备或远程接口。', action: 'configure', defaultModel: 'qwen2.5-vl-7b', endpointHint: 'http://127.0.0.1:8080/v1' },
+];
+function sl1090ExtendModels() {
+  try {
+    if (!Array.isArray(RECOMMENDED_MODELS)) return;
+    for (const m of RECOMMENDED_MODELS) {
+      if (!m.role) m.role = 'llm';
+      if (!m.roles) m.roles = (m.cats || []).includes('multimodal') ? ['llm', 'vision'] : ['llm'];
+      if (!m.tier) m.tier = (m.cats || []).includes('desktop') ? 'high' : ((m.cats || []).includes('lite') || (m.cats || []).includes('mobile') ? 'low' : 'mid');
+      if (!m.tiers) m.tiers = m.tier === 'low' ? ['low', 'mid'] : [m.tier];
+    }
+    for (const nm of SL_NEW_MODELS) if (!RECOMMENDED_MODELS.some(x => x.id === nm.id)) RECOMMENDED_MODELS.push(nm);
+  } catch (e) {}
+}
+function sl1090BuildModelStoreUI() {
+  const tabs = document.getElementById('recTabs');
+  if (tabs && !tabs.__sl1090) {
+    tabs.__sl1090 = true;
+    tabs.innerHTML = [
+      ['all', '全部'], ['llm', '大语言'], ['vision', '视觉'], ['image', '生图'], ['video', '生视频'], ['music', '音乐'], ['voice', '语音'],
+      ['uncensored', '无审查'], ['multimodal', '多模态'], ['mobile', '手机可跑'], ['desktop', '电脑推荐'], ['hf', '联网搜索'],
+    ].map(([k, label], i) => `<button class="rec-tab${i === 0 ? ' is-active' : ''}" type="button" role="tab" aria-selected="${i === 0}" data-rec-cat="${k}">${label}</button>`).join('');
+  }
+  const rec = document.getElementById('recommendSection');
+  if (rec && !document.getElementById('slTierBar')) {
+    const bar = document.createElement('div');
+    bar.id = 'slTierBar'; bar.className = 'sl-tier-bar';
+    bar.innerHTML = `<span class="muted">手机档位：</span><button type="button" class="is-active" data-sl-tier="all">全部</button><button type="button" data-sl-tier="low">低端机</button><button type="button" data-sl-tier="mid">中端机</button><button type="button" data-sl-tier="high">高端机 / 电脑</button><span class="sl-store-note">生图/视频/音乐/语音条目点「配置模型」填本地服务或兼容接口</span>`;
+    const list = document.getElementById('recommendList');
+    rec.insertBefore(bar, list || null);
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sl-tier]'); if (!b) return;
+      state.recTier = b.getAttribute('data-sl-tier') || 'all'; slSyncTierUI(); renderRecommended();
+    });
+  }
+}
+function slSyncTierUI() {
+  const tier = state.recTier || 'all';
+  document.querySelectorAll('#slTierBar [data-sl-tier]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-sl-tier') === tier));
+  const tabs = document.getElementById('recTabs');
+  if (tabs) tabs.querySelectorAll('[data-rec-cat]').forEach(b => { const on = b.getAttribute('data-rec-cat') === (state.recCategory || 'all'); b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+}
+
+/* ---------- 模型配置弹窗 ---------- */
+function slConfigureModelById(id) {
+  const item = RECOMMENDED_MODELS.find(x => x.id === id);
+  if (!item) return;
+  slConfigureModel(item.role, item);
+}
+function slConfigureModel(role, item) {
+  slEnsureModals();
+  slState.configRole = role;
+  slState.configItem = item || null;
+  const assigned = (state.slotAssignments && state.slotAssignments[role]) || {};
+  const labels = { chat: '聊天模型', vision: '视觉模型', image: '生图模型', video: '生视频模型', music: '音乐生成模型', voice: '语音合成模型', extra_1: '扩展位 1', extra_2: '扩展位 2', extra_3: '扩展位 3', extra_4: '扩展位 4' };
+  document.getElementById('slConfigTitle').textContent = `配置${labels[role] || '模型'}`;
+  document.getElementById('slConfigHint').textContent = `填写你本机或云端的兼容接口。手机可直接连电脑上的 SD.cpp / ComfyUI / llama.cpp / ACE-Step 等服务，也可以填 OpenAI 兼容中转地址。保存后会装入「${labels[role] || role}」槽位，并在对应模式自动调用。`;
+  document.getElementById('slConfigModel').value = (assigned.model || assigned.name || (item && item.defaultModel) || '');
+  document.getElementById('slConfigEndpoint').value = assigned.endpoint || (item && item.endpointHint) || '';
+  document.getElementById('slConfigExtra').value = assigned.extra || '';
+  document.getElementById('slConfigModel').placeholder = (item && item.defaultModel) || ({ image: 'gpt-image-1 / sdxl-turbo', video: 'sora-2 / wan2.1-t2v-1.3b', music: 'ace-step / musicgen-small', voice: 'kokoro / cosyvoice2', vision: 'minicpm-v-2.6' }[role] || '模型名称');
+  const m = document.getElementById('slConfigModal'); m.hidden = false; m.classList.add('is-open');
+}
+function slSaveConfigModal() {
+  const role = slState.configRole || 'image';
+  const model = document.getElementById('slConfigModel').value.trim();
+  const endpoint = document.getElementById('slConfigEndpoint').value.trim();
+  const extra = document.getElementById('slConfigExtra').value.trim();
+  if (!endpoint && !model) { showToast('至少填写模型名称或接口地址', 2400); return; }
+  const desc = { kind: 'api', name: model || `${role}-model`, model: model || 'default', endpoint, extra, role };
+  if (!state.slotAssignments) state.slotAssignments = {};
+  state.slotAssignments[role] = desc;
+  saveSlotAssignments(); renderSlotBoard();
+  if (role === 'image') { slMediaCfg.imageModel = model; if (endpoint) slMediaCfg.imageEndpoint = endpoint; saveMediaCfg(); }
+  if (role === 'video') { slMediaCfg.videoModel = model; if (endpoint) slMediaCfg.videoEndpoint = endpoint; saveMediaCfg(); }
+  if (role === 'music') { slMediaCfg.musicModel = model; if (endpoint) slMediaCfg.musicEndpoint = endpoint; saveMediaCfg(); }
+  if (role === 'voice') { try { localStorage.setItem('sl_voice_cfg_v1', JSON.stringify(desc)); } catch (e) {} }
+  document.getElementById('slConfigModal').hidden = true; document.getElementById('slConfigModal').classList.remove('is-open');
+  renderRecommended();
+  const input = document.getElementById('slImageModel') || document.getElementById('slVideoModel') || document.getElementById('slMusicModel');
+  if (input && role === 'image') input.value = model;
+  slRenderMediaNeed(role);
+  showToast(`已装入${MODEL_ROLES[role] || role}：${model || endpoint}`, 2600);
+}
+
+/* ---------- 模式面板 / 横向滑动条 ---------- */
+function sl1090BuildModeUI() {
+  const wrap = document.querySelector('.composer-wrap');
+  if (!wrap || !els.composer) return;
+  if (!document.getElementById('slModeScroll')) {
+    const bar = document.createElement('div');
+    bar.id = 'slModeScroll'; bar.className = 'tk-mode-scroll';
+    bar.setAttribute('role', 'tablist');
+    bar.innerHTML = SL_MODES_META.map(([k, label]) => `<button type="button" class="tk-chip sl-mode-chip" data-sl-chip="${k}">${label}</button>`).join('');
+    wrap.insertBefore(bar, els.composer);
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sl-chip]'); if (!b) return;
+      const k = b.getAttribute('data-sl-chip');
+      if (k === 'think') { const tb = document.getElementById('thinkBtn'); if (tb) tb.click(); sl1090UpdateChips(); return; }
+      if (k === 'web') { const wb = document.getElementById('webBtn'); if (wb) wb.click(); sl1090UpdateChips(); return; }
+      setWorkMode(currentWorkMode() === k ? 'chat' : k);
+    });
+    ['thinkBtn', 'novelBtn', 'codeBtn', 'webBtn'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+  }
+  if (!document.getElementById('slModePanel')) {
+    const panel = document.createElement('div');
+    panel.id = 'slModePanel'; panel.hidden = true;
+    panel.innerHTML = `
+      <div class="sl-panel" data-sl-panel="code" hidden>
+        <div class="sl-panel-head"><b>⌘ 编程模式</b><span class="sl-need" id="slCodeNeed">代码区 + 正文区 · 单文件默认 TXT 下载</span></div>
+        <div class="sl-actions"><button type="button" id="slCodeHtmlBtn" class="btn btn--sm">上传 HTML / 代码文件让 AI 修改</button><button type="button" id="slCodePluginsBtn" class="btn btn--sm">插件与 Skill</button></div>
+        <div class="sl-status">直接在下方的输入框说需求；回复会分成代码区和正文区，代码块带「复制 / 预览 / 下载TXT」三个按钮。</div>
+      </div>
+      <div class="sl-panel" data-sl-panel="image" hidden>
+        <div class="sl-panel-head"><b>▣ 生图模式</b><span class="sl-need" id="slImageNeed">需要生图模型</span></div>
+        <div class="sl-subtabs"><button type="button" data-sl-sub="image" data-val="t2i" class="is-active">文生图</button><button type="button" data-sl-sub="image" data-val="i2i">图生图（参考图 + 文字辅助）</button></div>
+        <div class="sl-ref-row"><button type="button" class="btn btn--sm" id="slImageRefBtn">＋ 上传参考图</button><span id="slImageRefName" class="sl-ref-name">未选择参考图</span><input type="file" id="slImageRefInput" accept="image/*" hidden><img id="slImageRefPrev" alt="参考图预览" hidden></div>
+        <textarea id="slImagePrompt" class="sl-prompt" rows="2" placeholder="描述要生成的画面；图生图时可写「保持人物姿势，把背景换成…」"></textarea>
+        <div class="sl-row"><input id="slImageModel" type="text" placeholder="生图模型名（未填时读取槽位）"><input id="slImageEndpoint" type="text" placeholder="生图接口地址（留空用槽位 / 当前 API）"></div>
+        <div class="sl-actions"><button type="button" id="slImagePolish" class="btn btn--sm">✦ 润色文字</button><button type="button" id="slImageGen" class="tk-primary-pill">生成并发送到聊天</button></div>
+        <div class="sl-status" id="slImageStatus"></div>
+      </div>
+      <div class="sl-panel" data-sl-panel="video" hidden>
+        <div class="sl-panel-head"><b>▶ 生视频模式</b><span class="sl-need" id="slVideoNeed">需要生视频模型</span></div>
+        <div class="sl-subtabs"><button type="button" data-sl-sub="video" data-val="t2v" class="is-active">文生视频</button><button type="button" data-sl-sub="video" data-val="i2v">图生视频（首帧图 + 文字辅助）</button></div>
+        <div class="sl-ref-row"><button type="button" class="btn btn--sm" id="slVideoRefBtn">＋ 上传首帧图</button><span id="slVideoRefName" class="sl-ref-name">未选择参考图</span><input type="file" id="slVideoRefInput" accept="image/*" hidden><img id="slVideoRefPrev" alt="参考图预览" hidden></div>
+        <textarea id="slVideoPrompt" class="sl-prompt" rows="2" placeholder="描述视频画面、镜头运动、时长与风格；图生视频时可写「让画面里的角色回头微笑」"></textarea>
+        <div class="sl-row"><input id="slVideoModel" type="text" placeholder="生视频模型名（如 wan2.1、sora-2）"><input id="slVideoEndpoint" type="text" placeholder="生视频接口地址（留空用槽位 / 当前 API）"></div>
+        <div class="sl-actions"><button type="button" id="slVideoPolish" class="btn btn--sm">✦ 润色文字</button><button type="button" id="slVideoGen" class="tk-primary-pill">生成并发送到聊天</button></div>
+        <div class="sl-status" id="slVideoStatus"></div>
+      </div>
+      <div class="sl-panel" data-sl-panel="music" hidden>
+        <div class="sl-panel-head"><b>♫ 音乐生成模式</b><span class="sl-need" id="slMusicNeed">需要音乐生成模型</span></div>
+        <textarea id="slMusicPrompt" class="sl-prompt" rows="2" placeholder="描述歌曲主题、情绪或直接粘贴歌词…"></textarea>
+        <div class="sl-row"><input id="slMusicStyle" type="text" placeholder="风格标签：流行 / 古风 / 电子 / 民谣…"><input id="slMusicModel" type="text" placeholder="音乐模型名（如 ace-step / musicgen-small）"></div>
+        <div class="sl-row"><input id="slMusicEndpoint" type="text" placeholder="音乐生成接口地址（留空用槽位 / 当前 API）"><label class="sl-check"><input type="checkbox" id="slMusicInstrumental"> 纯音乐</label></div>
+        <div class="sl-actions"><button type="button" id="slMusicPolish" class="btn btn--sm">✦ 润色描述</button><button type="button" id="slMusicGen" class="tk-primary-pill">生成音乐并发送到聊天</button></div>
+        <div class="sl-status" id="slMusicStatus"></div>
+      </div>
+      <div class="sl-panel" data-sl-panel="call" hidden>
+        <div class="sl-panel-head"><b>☎ 通话模式</b><span class="sl-need" id="slCallNeed">需要大语言模型 + 语音模型</span></div>
+        <div class="sl-call-status" id="slCallStatus">未开始通话。开始后可以用语音和 AI 实时对话，AI 会朗读回复。</div>
+        <div class="sl-call-live" id="slCallLive" hidden></div>
+        <div class="sl-actions"><button type="button" id="slCallStartBtn" class="tk-primary-pill">开始通话</button><button type="button" id="slCallStopBtn" class="btn btn--sm" hidden>挂断</button><label class="sl-check"><input type="checkbox" id="slCallShowText" checked> 实时显示聊天文字</label></div>
+        <div class="sl-status" id="slCallPermHint">通话会使用麦克风，并在聊天界面实时显示你和 AI 的文字（可取消勾选不显示）。</div>
+      </div>
+      <div class="sl-panel" data-sl-panel="screen" hidden>
+        <div class="sl-panel-head"><b>🖥 共享屏幕模式</b><span class="sl-need" id="slScreenNeed">需要视觉模型</span></div>
+        <div class="sl-call-status" id="slScreenStatus">未开始共享屏幕。开始后 AI 会通过视觉模型识别屏幕画面，你可以直接打字问它屏幕上的内容。</div>
+        <div class="sl-row"><img id="slScreenPrev" alt="屏幕预览" hidden class="sl-screen-prev"></div>
+        <div class="sl-actions"><button type="button" id="slScreenStartBtn" class="tk-primary-pill">开始共享屏幕</button><button type="button" id="slScreenCaptureBtn" class="btn btn--sm" hidden>立即识别</button><button type="button" id="slScreenStopBtn" class="btn btn--sm" hidden>停止共享</button><label class="sl-check"><input type="checkbox" id="slScreenAuto" checked> 自动识别画面变化</label></div>
+        <div class="sl-status" id="slScreenResult"></div>
+      </div>
+      <div class="sl-panel" data-sl-panel="skyphone" hidden>
+        <div class="sl-panel-head"><b>📱 手机接管 · SkyPhone</b><span class="sl-need" id="slSkyNeed">无障碍服务未开启</span></div>
+        <div class="sl-actions"><button type="button" id="slSkyPermBtn" class="btn btn--sm">开启无障碍服务</button><button type="button" id="slSkyAutoBtn" class="btn btn--sm">无需确认：关</button><button type="button" id="slSkyModelBtn" class="btn btn--sm">检查大语言模型</button></div>
+        <div class="sl-status">用一句话告诉 AI 要接管手机做什么，例如「打开设置看看当前电量」「在浏览器搜索一下今天的天气」。AI 会先看屏幕界面，再一步步点击、滑动、输入；涉及敏感操作都会先弹风险确认（5 秒后可点）。</div>
+      </div>
+      <div class="sl-panel" data-sl-panel="agent" hidden>
+        <div class="sl-panel-head"><b>🤖 智能体模式</b><span class="sl-need" id="slAgentNeed">装上本地大模型即可自主使用工具</span></div>
+        <div class="sl-actions"><button type="button" id="slAgentPermBtn" class="btn btn--sm">权限与风险设置</button><button type="button" id="slAgentModelBtn" class="btn btn--sm">检查模型</button></div>
+        <div class="sl-status">AI 可以自主规划并调用手机接管、文件读写/改写/删除、终端命令、APK 安装和酒馆界面组件工具。敏感权限默认关闭，首次使用会弹出白话风险说明，确认按钮锁定 5 秒防误触；AI 改酒馆界面不会影响资源库主页。</div>
+      </div>`;
+    wrap.insertBefore(panel, els.composer);
+  }
+  // 原版 studioPanel 不再使用，但保留节点供旧代码引用
+  const oldStudio = document.getElementById('studioPanel'); if (oldStudio) oldStudio.hidden = true;
+  // 10 个槽位折叠：默认收起
+  const sb = document.getElementById('slotBoard');
+  if (sb && !document.getElementById('slSlotDetails')) {
+    const details = document.createElement('details');
+    details.id = 'slSlotDetails'; details.className = 'sl-slot-details';
+    details.innerHTML = `<summary><span>🗂 模型存储位（10 个）</span><em id="slSlotSummary">已装入 0/10 · 默认收起，点一下展开</em></summary><div class="sl-slot-body" id="slSlotBody"></div>`;
+    sb.parentNode.insertBefore(details, sb);
+    const body = details.querySelector('.sl-slot-body');
+    body.appendChild(sb);
+    const roleRow = document.querySelector('.role-load-row');
+    if (roleRow) body.appendChild(roleRow);
+    const sel = document.getElementById('loadRoleSelect');
+    if (sel) {
+      sel.innerHTML = [['chat', '聊天模型（主模型）'], ['vision', '视觉识别模型'], ['voice', '语音模型'], ['image', '生图模型'], ['video', '生视频模型'], ['music', '音乐模型'], ['extra_1', '扩展位 1'], ['extra_2', '扩展位 2'], ['extra_3', '扩展位 3'], ['extra_4', '扩展位 4']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+      sel.value = state.loadRole || 'chat';
+    }
+  }
+  sl1090BindPanels();
+}
+
+function slRenderMediaNeed(role) {
+  const ids = { image: 'slImageNeed', video: 'slVideoNeed', music: 'slMusicNeed', voice: 'slCallNeed', vision: 'slScreenNeed' };
+  const el = document.getElementById(ids[role]); if (!el) return;
+  let ok = false;
+  if (role === 'image' || role === 'video' || role === 'music') ok = !!slRoute(role).endpoint || !!slRoute(role).model;
+  else if (role === 'voice') ok = !!(state.slotAssignments && state.slotAssignments.voice && (state.slotAssignments.voice.endpoint || state.slotAssignments.voice.model));
+  else if (role === 'vision') ok = slVisionReady();
+  el.textContent = ok ? '✓ 模型已就绪' : `未安装${MODEL_ROLES[role] || role} · 生成时会提示安装`;
+  el.classList.toggle('is-ok', ok); el.classList.toggle('is-missing', !ok);
+}
+
+function slRoute(kind) {
+  const slot = (state.slotAssignments && state.slotAssignments[kind]) || {};
+  const panelInput = document.getElementById({ image: 'slImageEndpoint', video: 'slVideoEndpoint', music: 'slMusicEndpoint' }[kind]);
+  const panelModel = document.getElementById({ image: 'slImageModel', video: 'slVideoModel', music: 'slMusicModel' }[kind]);
+  let endpoint = String(slot.endpoint || (panelInput && panelInput.value.trim()) || slMediaCfg[kind + 'Endpoint'] || '').trim();
+  let model = String(slot.model || slot.name || (panelModel && panelModel.value.trim()) || slMediaCfg[kind + 'Model'] || '').trim();
+  // 10.9.0：生图/生视频/音乐必须有自己槽位或面板里配置的模型/接口；未安装会提示「请安装 XX 模型」
+  return { endpoint, model, slot };
+}
+function slEndpointFor(kind, endpoint) {
+  let base = String(endpoint || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  if (/\/(images|videos|music|audio)\/(generations|edits|speech)$/i.test(base)) return base;
+  if (/\/chat\/completions$/i.test(base)) base = base.replace(/\/chat\/completions$/i, '');
+  if (kind === 'image') return base + '/images/generations';
+  if (kind === 'video') return base + '/videos/generations';
+  if (kind === 'music') return base + '/music/generations';
+  return base;
+}
+function slApiHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  const key = String((state.settings && state.settings.apiKey) || '').trim();
+  if (key) h.Authorization = `Bearer ${key}`;
+  return h;
+}
+async function slReadFileDataUrl(file) {
+  return new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result || '')); fr.onerror = () => reject(new Error('读取文件失败')); fr.readAsDataURL(file); });
+}
+
+async function slGenerateMedia(kind, textFromComposer) {
+  const panelText = document.getElementById({ image: 'slImagePrompt', video: 'slVideoPrompt', music: 'slMusicPrompt' }[kind]);
+  const statusEl = document.getElementById({ image: 'slImageStatus', video: 'slVideoStatus', music: 'slMusicStatus' }[kind]);
+  let prompt = String((textFromComposer || (panelText && panelText.value) || '').trim());
+  if (!prompt) { showToast(kind === 'music' ? '先写歌曲主题或歌词再生成' : '先写画面描述再生成', 2200); return; }
+  if (panelText) panelText.value = prompt;
+  const route = slRoute(kind);
+  if (!route.endpoint) {
+    slMissingModel(kind, kind === 'music' ? '请安装音乐生成模型：点「前往下载模型」选择 ACE-Step / MusicGen 等条目，填写本地服务或兼容接口，保存后即可生成音乐。' : kind === 'image' ? '请安装生图模型：点「前往下载模型」选择 SDXL-Turbo / SD 1.5 / FLUX 等条目，填写本地 SD.cpp / ComfyUI 或兼容接口，保存后即可文生图或图生图。' : '请安装生视频模型：点「前往下载模型」选择 Wan 2.1 / LTX-Video 等条目，填写本地服务或兼容接口，保存后即可文生视频或图生视频。');
+    return;
+  }
+  if (panelText) { if (kind === 'image') slMediaCfg.imageModel = route.model; if (kind === 'video') slMediaCfg.videoModel = route.model; if (kind === 'music') slMediaCfg.musicModel = route.model; saveMediaCfg(); }
+  if (statusEl) { statusEl.textContent = kind === 'video' ? '正在生成视频…' : kind === 'music' ? '正在生成音乐…' : '正在生成图片…'; statusEl.classList.remove('is-error'); }
+  try {
+    let url = '';
+    if (kind === 'music') {
+      const style = (document.getElementById('slMusicStyle') && document.getElementById('slMusicStyle').value.trim()) || '';
+      const inst = !!(document.getElementById('slMusicInstrumental') && document.getElementById('slMusicInstrumental').checked);
+      const ep = slEndpointFor('music', route.endpoint);
+      const res = await fetch(ep, { method: 'POST', headers: slApiHeaders(), body: JSON.stringify({ model: route.model, prompt, lyrics: prompt, style, instrumental: inst, n: 1 }) });
+      const txt = await res.text(); let data; try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = { raw: txt }; }
+      if (!res.ok) throw new Error((data.error && (data.error.message || data.error)) || data.message || data.raw || `HTTP ${res.status}`);
+      url = pickMediaUrl(data) || (data.data && data.data[0] && (data.data[0].url || data.data[0].audio_url || data.data[0].b64_json)) || data.url || data.audio_url || '';
+      if (url && /^[A-Za-z0-9+/=]{200,}$/.test(url)) url = 'data:audio/mpeg;base64,' + url;
+      if (!url && data.data && data.data[0] && data.data[0].b64_json) url = 'data:audio/mpeg;base64,' + data.data[0].b64_json;
+      if (!url && (data.id || data.task_id || data.job_id)) {
+        const id = data.id || data.task_id || data.job_id; let base = ep.replace(/\/music\/generations$/i, '/music');
+        for (let i = 0; i < 60 && !url; i++) {
+          await sleep(3000);
+          if (statusEl) statusEl.textContent = `音乐生成中… 已等待 ${(i + 1) * 3}s`;
+          for (const u of [`${base}/${encodeURIComponent(id)}`, `${ep}/${encodeURIComponent(id)}`]) {
+            try { const r = await fetch(u, { headers: slApiHeaders() }); if (!r.ok) continue; const d = await r.json(); url = pickMediaUrl(d) || d.audio_url || d.url || (d.data && d.data[0] && (d.data[0].url || d.data[0].audio_url)) || ''; if (url) break; if (d && /fail|error|cancel/i.test(String(d.status || ''))) throw new Error('音乐生成失败'); } catch (e) { if (/生成失败/.test(String(e.message))) throw e; }
+          }
+        }
+      }
+      if (!url) throw new Error('接口已返回，但响应里没有音乐地址（支持 url、audio_url、b64_json）');
+      kind = 'audio';
+    } else {
+      const ref = kind === 'image' ? slState.imageRef : slState.videoRef;
+      const sub = kind === 'image' ? slState.imageMode : slState.videoMode;
+      const ep = slEndpointFor(kind, route.endpoint);
+      const body = { model: route.model, prompt, n: 1 };
+      if (kind === 'image') body.size = '1024x1024';
+      if (ref) { body.image = ref; body.ref_image = ref; body.init_image = ref; }
+      if (kind === 'image' && sub === 'i2i') body.mode = 'image_edit';
+      if (kind === 'video' && sub === 'i2v') body.mode = 'image_to_video';
+      const tryFetch = async (u, payload) => { const r = await fetch(u, { method: 'POST', headers: slApiHeaders(), body: JSON.stringify(payload) }); const t = await r.text(); let d; try { d = t ? JSON.parse(t) : {}; } catch (e) { d = { raw: t }; } if (!r.ok) throw new Error((d.error && (d.error.message || d.error)) || d.message || d.raw || `HTTP ${r.status}`); return d; };
+      let data;
+      try { data = await tryFetch(ep, body); }
+      catch (e) {
+        if (ref && kind === 'image' && !/\/images\/edits$/i.test(ep)) { body.image = ref; data = await tryFetch(ep.replace(/\/images\/generations$/i, '/images/edits'), body); }
+        else throw e;
+      }
+      url = pickMediaUrl(data) || (data.data && data.data[0] && (data.data[0].url || data.data[0].image_url || data.data[0].video_url || (data.data[0].b64_json ? `data:image/png;base64,${data.data[0].b64_json}` : ''))) || data.audio_url || '';
+      if (!url && kind === 'video' && data && (data.id || data.task_id || data.job_id)) {
+        const id = data.id || data.task_id || data.job_id; const base = ep.replace(/\/videos\/generations$/i, '/videos');
+        for (let i = 0; i < 80 && !url; i++) {
+          await sleep(3000);
+          if (statusEl) statusEl.textContent = `视频生成中… 已等待 ${(i + 1) * 3}s（任务 ${id}）`;
+          for (const u of [`${base}/${encodeURIComponent(id)}`, `${ep}/${encodeURIComponent(id)}`]) {
+            try { const r = await fetch(u, { headers: slApiHeaders() }); if (!r.ok) continue; const d = await r.json(); url = pickMediaUrl(d); if (url) break; if (d && /fail|error|cancel/i.test(String(d.status || ''))) throw new Error('视频生成失败'); } catch (e) { if (/视频生成失败/.test(String(e.message))) throw e; }
+          }
+        }
+      }
+      if (!url) throw new Error('接口已返回，但响应里没有找到生成结果地址（支持 data[0].url、url、video_url、b64_json）');
+    }
+    if (!/^(data:|https?:|blob:)/i.test(url)) { try { url = new URL(url, route.endpoint).href; } catch (e) {} }
+    const msg = { role: 'assistant', kind: 'media', mediaType: kind, mediaUrl: url, mediaPrompt: prompt, mediaModel: route.model, content: `[AI 生成${kind === 'audio' ? '音乐' : kind === 'video' ? '视频' : '图片'}] ${prompt}`, ts: Date.now() };
+    state.messages.push(msg); saveMessages(); renderMessages(); scrollToBottom(false);
+    if (statusEl) statusEl.textContent = '已生成并发送到聊天，可在聊天气泡里播放 / 保存下载。';
+    showToast(kind === 'audio' ? '音乐已生成并发送到聊天' : kind === 'video' ? '视频已生成并发送到聊天' : '图片已生成并发送到聊天', 2400);
+    slRenderMediaNeed(kind === 'audio' ? 'music' : kind);
+  } catch (e) {
+    const m = String(e && e.message ? e.message : e);
+    if (statusEl) { statusEl.textContent = `生成失败：${m}`; statusEl.classList.add('is-error'); }
+    showToast(`生成失败：${m}`, 4200);
+  }
+}
+
+async function slPolishPrompt(kind, taId, btnId) {
+  const ta = document.getElementById(taId); const btn = document.getElementById(btnId);
+  if (!ta || !btn) return;
+  const raw = ta.value.trim(); if (!raw) { showToast('先写一点想法再润色', 2000); return; }
+  if (!hasConnection()) { showToast('请先连接本地大模型或填写 API 才能润色', 2600); return; }
+  const old = btn.textContent; btn.disabled = true; btn.textContent = '润色中…';
+  try {
+    const kindLabel = kind === 'video' ? '视频生成提示词（镜头、景别、运动、光线、风格、时长感）' : kind === 'music' ? '音乐创作描述（主题、情绪、曲风、节奏、歌词结构）' : '生图提示词（主体、构图、光线、材质、风格、画质）';
+    const res = await runCompletion({ messages: [{ role: 'system', content: `你是专业${kindLabel}润色师，把用户想法改写成完整具体、可直接用于模型的中文提示词，只输出正文。` }, { role: 'user', content: raw }], maxTokens: 768, temperature: 0.45 });
+    const out = String(res && res.content || '').trim(); if (!out) throw new Error('模型没有返回内容');
+    ta.value = out; showToast('文字已润色', 1800);
+  } catch (e) { showToast('润色失败：' + (e && e.message ? e.message : e), 3200); }
+  finally { btn.disabled = false; btn.textContent = old; }
+}
+
+/* ---------- SkyPhone / Agent 工具循环 ---------- */
+const SL_TOOL_DOCS = {
+  phone_screenshot: '截取当前手机屏幕（返回截图，用于观察界面）',
+  phone_ui: '读取当前屏幕界面树（文字、控件、坐标 0-1000）',
+  phone_tap: '{"x":0-1000,"y":0-1000} 点击屏幕坐标',
+  phone_longpress: '{"x":0-1000,"y":0-1000,"duration":650} 长按',
+  phone_swipe: '{"direction":"up|down|left|right"} 或 {"x1":..,"y1":..,"x2":..,"y2":..} 滑动',
+  phone_tap_text: '{"text":"按钮或文字"} 按文字点击控件',
+  phone_input_text: '{"text":"要输入的文字"} 给当前焦点输入框输入文字（先点一下输入框）',
+  phone_key: '{"name":"back|home|recents|notifications"} 系统按键',
+  phone_launch_app: '{"name":"应用中文名或包名"} 打开应用',
+  phone_open_url: '{"url":"https://..."} 用浏览器打开链接',
+  file_roots: '查看可读写目录',
+  file_list: '{"path":"相对路径或downloads/..."} 列目录',
+  file_read: '{"path":"..."} 读取文本文件',
+  file_write: '{"path":"...","content":"..."} 写入/覆盖文件',
+  file_append: '{"path":"...","content":"..."} 追加文件',
+  file_edit: '{"path":"...","find":"旧文本","replace":"新文本","all":false} 局部替换文件内容',
+  file_delete: '{"path":"..."} 删除文件或目录',
+  file_mkdir: '{"path":"..."} 创建目录',
+  shell_run: '{"command":"shell 命令","timeoutMs":12000} 执行终端命令',
+  apk_install: '{"path":"apk 文件路径"} 调起系统安装器安装 APK',
+  tavern_ui: '{"action":"add_component|remove_component|list_components|set_theme|layout","name":"名称","html":"组件HTML","css":"样式","position":"top|bottom|panel","accent":"#a78bfa","bg":"#08080a","compact":true} 只修改巳泷酒馆界面的组件/主题/布局',
+};
+function slToolListFor(mode) {
+  const phone = ['phone_status', 'phone_screenshot', 'phone_ui', 'phone_tap', 'phone_longpress', 'phone_swipe', 'phone_tap_text', 'phone_input_text', 'phone_key', 'phone_launch_app', 'phone_open_url', 'phone_apps'];
+  const file = ['file_roots', 'file_list', 'file_read', 'file_write', 'file_append', 'file_edit', 'file_delete', 'file_mkdir', 'shell_run', 'apk_install', 'tavern_ui'];
+  if (mode === 'skyphone') return ['phone_status', ...phone.slice(1), 'tavern_ui'];
+  return [...phone, ...file];
+}
+function slToolBrief(name, args) {
+  try { const s = JSON.stringify(args || {}); return s.length > 160 ? s.slice(0, 160) + '…' : s; } catch (e) { return ''; }
+}
+function slTavernPlugins() { try { const a = JSON.parse(localStorage.getItem(SL_PLUGINS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function slSaveTavernPlugins(a) { try { localStorage.setItem(SL_PLUGINS_KEY, JSON.stringify(a || [])); } catch (e) {} }
+function slApplyTavernUI() {
+  // 10.9.0：AI 自定义的酒馆组件只注入到酒馆内，不触碰资源库主页面/原 DOM 结构
+  let st = document.getElementById('slTavernPluginStyle');
+  if (!st) { st = document.createElement('style'); st.id = 'slTavernPluginStyle'; document.head.appendChild(st); }
+  let layer = document.getElementById('slTavernCustomLayer');
+  if (!layer) { layer = document.createElement('div'); layer.id = 'slTavernCustomLayer'; layer.className = 'sl-tavern-custom-layer'; document.body.appendChild(layer); }
+  const plugins = slTavernPlugins();
+  let css = '', topHtml = '', bottomHtml = '', panelHtml = '';
+  for (const p of plugins) {
+    if (!p) continue;
+    css += `\n/* ${p.name || p.id} */\n` + (p.css || '');
+    const h = p.html || '';
+    if (p.position === 'top') topHtml += h; else if (p.position === 'panel') panelHtml += h; else bottomHtml += h;
+  }
+  st.textContent = css;
+  layer.innerHTML = `${topHtml ? `<div class="sl-tp-top">${topHtml}</div>` : ''}${bottomHtml ? `<div class="sl-tp-bottom">${bottomHtml}</div>` : ''}${panelHtml}`;
+  try {
+    const th = JSON.parse(localStorage.getItem(SL_THEME_KEY) || '{}');
+    if (th.accent) document.documentElement.style.setProperty('--tk-accent', th.accent);
+    if (th.bg) { document.documentElement.style.setProperty('--tk-bg', th.bg); document.body.style.background = th.bg; }
+    document.body.classList.toggle('sl-tavern-compact', th.compact === true);
+  } catch (e) {}
+}
+function slToolTavernUI(args) {
+  const act = String(args.action || '').toLowerCase();
+  const list = slTavernPlugins();
+  if (act === 'list_components') return { ok: true, components: list.map(p => ({ id: p.id, name: p.name, position: p.position })) };
+  if (act === 'remove_component') { const id = String(args.id || ''); const next = list.filter(p => p.id !== id); slSaveTavernPlugins(next); slApplyTavernUI(); return { ok: true, removed: id, count: next.length }; }
+  if (act === 'add_component') {
+    if (!args.html && !args.css) return { ok: false, error: '缺少组件 html 或 css' };
+    const p = { id: uid('tp'), name: String(args.name || 'AI 组件'), html: String(args.html || ''), css: String(args.css || ''), position: ['top', 'bottom', 'panel'].includes(args.position) ? args.position : 'bottom', ts: Date.now() };
+    list.push(p); slSaveTavernPlugins(list); slApplyTavernUI(); return { ok: true, id: p.id, note: '已添加到酒馆界面（不影响资源库主页）' };
+  }
+  if (act === 'set_theme') {
+    let th = {}; try { th = JSON.parse(localStorage.getItem(SL_THEME_KEY) || '{}'); } catch (e) {}
+    if (args.accent) th.accent = String(args.accent); if (args.bg) th.bg = String(args.bg); if (typeof args.compact === 'boolean') th.compact = args.compact;
+    try { localStorage.setItem(SL_THEME_KEY, JSON.stringify(th)); } catch (e) {}
+    slApplyTavernUI(); return { ok: true, theme: th };
+  }
+  if (act === 'layout') {
+    let th = {}; try { th = JSON.parse(localStorage.getItem(SL_THEME_KEY) || '{}'); } catch (e) {}
+    if (typeof args.compact === 'boolean') th.compact = args.compact;
+    try { localStorage.setItem(SL_THEME_KEY, JSON.stringify(th)); } catch (e) {}
+    slApplyTavernUI(); return { ok: true, compact: th.compact };
+  }
+  return { ok: false, error: 'tavern_ui action 仅支持 add_component/remove_component/list_components/set_theme/layout' };
+}
+async function slExecTool(name, args) {
+  args = args && typeof args === 'object' ? args : {};
+  if (name === 'tavern_ui') {
+    if (!(await slRequirePerm('tavernUI'))) return { ok: false, error: '用户拒绝了酒馆 UI 修改权限', denied: true };
+    return slToolTavernUI(args);
+  }
+  if (name === 'file_roots') {
+    if (!window.Android || typeof window.Android.fileAction !== 'function') return { ok: false, error: '文件工具需要在巳泷资源库 APP 内使用' };
+    try { return JSON.parse(window.Android.fileAction(JSON.stringify({ action: 'roots' }))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  if (name.startsWith('phone_')) {
+    if (name === 'phone_status') {
+      const acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
+      return { ok: true, inApp: !!window.Android, accessibility: acc, note: acc ? '无障碍已开启' : '无障碍未开启，需要用户授权并开启系统无障碍服务' };
+    }
+    if (!(await slRequirePerm('accessibility'))) return { ok: false, error: '用户拒绝了手机接管（无障碍）授权', denied: true };
+    if (!window.Android || typeof window.Android.deviceAction !== 'function') return { ok: false, error: '手机接管需要在巳泷资源库 APP 内使用（网页版没有系统无障碍权限）' };
+    const map = { phone_screenshot: { action: 'screenshot' }, phone_ui: { action: 'ui', limit: args.limit || 130 }, phone_tap: { action: 'tap', x: args.x, y: args.y }, phone_longpress: { action: 'longpress', x: args.x, y: args.y, duration: args.duration || 650 }, phone_swipe: { action: 'swipe', direction: args.direction, x1: args.x1, y1: args.y1, x2: args.x2, y2: args.y2 }, phone_tap_text: { action: 'tap_text', text: args.text, contains: args.contains !== false }, phone_input_text: { action: 'input_text', text: args.text }, phone_key: { action: 'key', name: args.name }, phone_launch_app: { action: 'launch_app', name: args.name, package: args.package }, phone_open_url: { action: 'open_url', url: args.url }, phone_apps: { action: 'apps' } };
+    const payload = map[name]; if (!payload) return { ok: false, error: '未知手机工具 ' + name };
+    try { return JSON.parse(window.Android.deviceAction(JSON.stringify(payload))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  if (name.startsWith('file_')) {
+    const perm = name === 'file_list' || name === 'file_read' ? 'fileRead' : name === 'file_delete' ? 'fileDelete' : 'fileWrite';
+    if (!(await slRequirePerm(perm))) return { ok: false, error: '用户拒绝了文件权限', denied: true };
+    if (!window.Android || typeof window.Android.fileAction !== 'function') return { ok: false, error: '文件工具需要在巳泷资源库 APP 内使用' };
+    const action = name.slice(5);
+    try { return JSON.parse(window.Android.fileAction(JSON.stringify(Object.assign({ action }, args)))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  if (name === 'shell_run') {
+    if (!(await slRequirePerm('shell'))) return { ok: false, error: '用户拒绝了终端命令权限', denied: true };
+    if (!window.Android || typeof window.Android.fileAction !== 'function') return { ok: false, error: '终端命令需要在巳泷资源库 APP 内使用' };
+    try { return JSON.parse(window.Android.fileAction(JSON.stringify({ action: 'run', command: args.command || args.cmd || '', timeoutMs: args.timeoutMs || 12000 }))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  if (name === 'apk_install') {
+    if (!(await slRequirePerm('installApk'))) return { ok: false, error: '用户拒绝了 APK 安装权限', denied: true };
+    if (!window.Android || typeof window.Android.fileAction !== 'function') return { ok: false, error: 'APK 安装需要在巳泷资源库 APP 内使用' };
+    try { return JSON.parse(window.Android.fileAction(JSON.stringify({ action: 'install', path: args.path || '' }))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  return { ok: false, error: '未知工具 ' + name };
+}
+function slExtractJson(text) {
+  const raw = String(text || '').trim();
+  const tryParse = s => { try { const o = JSON.parse(s); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
+  let o = tryParse(raw); if (o) return o;
+  const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i); if (fence) { o = tryParse(fence[1].trim()); if (o) return o; }
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] !== '{') continue;
+    let depth = 0, inStr = false, esc = false;
+    for (let j = i; j < raw.length; j++) {
+      const c = raw[j];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; }
+      else { if (c === '"') inStr = true; else if (c === '{') depth++; else if (c === '}') { depth--; if (depth === 0) { o = tryParse(raw.slice(i, j + 1)); if (o) return o; break; } } }
+    }
+  }
+  return null;
+}
+async function slRunAgent(userText, opts = {}) {
+  const mode = opts.mode || 'agent';
+  if (!hasConnection()) {
+    showToast('请先连上大语言模型，智能体才能自主工作', 2600);
+    slMissingModel('chat', '智能体/手机接管需要先装上大语言模型。点「前往下载模型」下载并加载聊天模型，或填写自定义 API；模型就绪后回到这里直接下指令即可。');
+    return;
+  }
+  const userMsg = { role: 'user', content: userText, ts: Date.now() };
+  const agentMsg = { role: 'assistant', kind: 'agent', agentMode: mode, content: '', steps: [], ts: Date.now() };
+  state.messages.push(userMsg, agentMsg); saveMessages(); renderMessages(); scrollToBottom(false);
+  beginGeneratingState();
+  let lastShot = '';
+  try {
+    const names = slToolListFor(mode);
+    const docs = names.map(n => `- ${n}: ${SL_TOOL_DOCS[n] || ''}`).join('\n');
+    const sys = mode === 'skyphone'
+      ? `你是巳泷酒馆的 SkyPhone 手机接管智能体（融合开源 skyphone 的看屏-操作循环思路）。你可以通过无障碍服务观察并操作这台安卓手机。可用工具：\n${docs}\n规则：1) 先调用 phone_ui 或 phone_screenshot 看当前屏幕，再决定动作；坐标统一 0-1000。2) 每次只做一个动作，等工具结果后再继续。3) 打开应用前可用 phone_apps 查包名，或直接 phone_launch_app 用中文名。4) 找不到元素时先滑动或返回，不要瞎点。5) 涉及支付、删除、发送消息给陌生人、修改密码等敏感动作时先停下来向用户说明并请求确认。6) 最多 8 步。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成任务后输出 {"final":"给用户的最终答复"}。`
+      : `你是巳泷酒馆的智能体（参考 DSHgo / deepseek-harness 的工具循环与权限审批思路），能自主规划并调用本机工具完成任务。可用工具：\n${docs}\n规则：1) 先想清楚步骤，每一步只调用一个工具。2) 文件默认写入酒馆工作区（相对路径）；可使用 downloads/ 读写公共下载目录。3) 你还可以用 tavern_ui 给酒馆加组件/改主题，但这只影响酒馆界面，绝不影响资源库主页。4) 敏感权限会自动弹出风险提示让用户确认；被拒绝就停止并说明。5) 最多 8 步。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成后输出 {"final":"给用户的最终答复"}。`;
+    const scratch = [];
+    const appendShotMaybe = (msgs) => {
+      if (!lastShot) return;
+      const url = lastShot; lastShot = '';
+      if (state.settings.connectionMode === 'api') msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image_url', image_url: { url } }] });
+      else { try { const buf = typeof dataUrlToArrayBuffer === 'function' ? dataUrlToArrayBuffer(url) : null; if (buf) msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image', data: buf }] }); } catch (e) {} }
+    };
+    for (let step = 0; step < 8; step++) {
+      const msgs = [{ role: 'system', content: sys }, { role: 'user', content: `用户任务：${userText}\n\n已执行记录：\n${scratch.length ? scratch.join('\n') : '（还没有执行任何工具）'}\n\n请输出下一步 JSON。` }];
+      appendShotMaybe(msgs);
+      const res = await runCompletion({ messages: msgs, maxTokens: 900, temperature: 0.2, signal: state.abortController ? state.abortController.signal : undefined });
+      const raw = String((res && res.content) || '').trim();
+      const obj = slExtractJson(raw);
+      if (!obj || obj.final) { agentMsg.content = String((obj && obj.final) || raw || '已完成。').trim(); break; }
+      const tool = String(obj.tool || obj.name || '').trim();
+      const args = (obj.args && typeof obj.args === 'object') ? obj.args : (obj.arguments || {});
+      if (!tool || !names.includes(tool)) {
+        scratch.push(`第 ${step + 1} 步：模型尝试了不可用工具「${tool || '空'}」`);
+        agentMsg.steps.push({ tool: tool || '无', brief: JSON.stringify(args).slice(0, 160), result: '工具不可用，请从列表选择', ok: false });
+        saveMessages(); renderMessages();
+        continue;
+      }
+      agentMsg.steps.push({ tool, brief: slToolBrief(tool, args), result: '执行中…', ok: true });
+      renderMessages(); scrollToBottom(false);
+      let out;
+      try { out = await slExecTool(tool, args); } catch (e) { out = { ok: false, error: String(e && e.message ? e.message : e) }; }
+      const st = agentMsg.steps[agentMsg.steps.length - 1];
+      st.ok = !(out && out.ok === false);
+      const clean = Object.assign({}, out); let shot = ''; if (clean.dataUrl) { shot = clean.dataUrl; lastShot = shot; delete clean.dataUrl; }
+      st.result = JSON.stringify(clean).slice(0, 1800);
+      scratch.push(`${step + 1}. ${tool}(${st.brief}) => ${JSON.stringify(clean).slice(0, 700)}`);
+      if (out && out.needAccessibility) {
+        agentMsg.content = '需要先开启无障碍服务才能继续接管手机。请点上方「开启无障碍服务」，在系统页面打开「巳泷资源库」后再发指令。';
+        agentMsg.error = String(out.error || '');
+        saveMessages(); renderMessages();
+        break;
+      }
+      if (out && out.denied) { agentMsg.content = '你取消了这项授权，AI 已停止当前操作。'; break; }
+      if (step === 7 && !agentMsg.content) agentMsg.content = '已经执行 8 步，先停在这里。可以继续发「继续」让我接着做。';
+      saveMessages(); renderMessages(); scrollToBottom(false);
+    }
+    if (!agentMsg.content) agentMsg.content = '任务已处理完成。';
+  } catch (e) {
+    agentMsg.error = '智能体执行出错：' + (e && e.message ? e.message : e);
+    if (!agentMsg.content) agentMsg.content = '执行中断，请检查模型连接或权限后重试。';
+  } finally {
+    finishGeneratingState();
+  }
+}
+
+/* ---------- 视觉模型 / 共享屏幕 ---------- */
+function slSlotEndpoint(role) {
+  const s = state.slotAssignments && state.slotAssignments[role];
+  if (s && s.kind === 'api' && s.endpoint) return { endpoint: s.endpoint, model: s.model || s.name || '', extra: s.extra || '' };
+  return null;
+}
+function slVisionReady() {
+  if (slSlotEndpoint('vision')) return true;
+  if (state.slotAssignments && state.slotAssignments.vision) return true;
+  if (state.slotLoaded && state.slotLoaded.vision) return true;
+  if (state.loaded && state.loaded.multimodal) return true;
+  if (state.settings.connectionMode === 'api' && state.settings.apiBase && state.settings.apiModel) return true;
+  return false;
+}
+async function slVisionAsk(prompt, imageDataUrl, uiTreeText) {
+  const slot = slSlotEndpoint('vision');
+  let endpoint = '', model = '', key = String(state.settings.apiKey || '').trim();
+  if (slot) { endpoint = slot.endpoint; model = slot.model || 'vision'; }
+  else if (state.settings.connectionMode === 'api' && state.settings.apiBase && state.settings.apiModel) { endpoint = state.settings.apiBase; model = state.settings.apiModel; key = state.settings.apiKey || ''; }
+  const headers = { 'Content-Type': 'application/json' }; if (key) headers.Authorization = 'Bearer ' + key;
+  const content = [{ type: 'text', text: `${prompt}\n${uiTreeText ? '\n【当前界面控件文字与位置】\n' + uiTreeText.slice(0, 6000) : ''}` }];
+  if (imageDataUrl) content.push({ type: 'image_url', image_url: { url: imageDataUrl } });
+  if (endpoint) {
+    let base = String(endpoint).trim().replace(/\/+$/, '');
+    if (!/\/chat\/completions$/i.test(base)) base += '/chat/completions';
+    const r = await fetch(base, { method: 'POST', headers, body: JSON.stringify({ model: model || 'vision', messages: [{ role: 'user', content }], max_tokens: 900, temperature: 0.3 }) });
+    const t = await r.text(); let d; try { d = t ? JSON.parse(t) : {}; } catch (e) { d = { raw: t }; }
+    if (!r.ok) throw new Error((d.error && (d.error.message || d.error)) || d.message || d.raw || `HTTP ${r.status}`);
+    return String((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || d.content || '').trim();
+  }
+  // 本地多模态模型通过统一补全接口
+  const dataUrl = imageDataUrl || '';
+  let buf = null; try { buf = dataUrlToArrayBuffer(dataUrl); } catch (e) {}
+  const msgs = [{ role: 'user', content: [{ type: 'text', text: prompt + (uiTreeText ? '\n【界面控件】\n' + uiTreeText.slice(0, 4000) : '') }, ...(buf ? [{ type: 'image', data: buf }] : [])] }];
+  const res = await runCompletion({ messages: msgs, maxTokens: 900, temperature: 0.3 });
+  return String((res && res.content) || '').trim();
+}
+async function slScreenCapture() {
+  if (window.Android && typeof window.Android.deviceAction === 'function') {
+    const out = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'screenshot' })));
+    if (!out || !out.ok || !out.dataUrl) throw new Error((out && out.error) || '截屏失败，请确认无障碍服务已开启');
+    return out.dataUrl;
+  }
+  if (slState.screenStream) {
+    const v = slState.screenVideo;
+    if (v && v.videoWidth) { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); return c.toDataURL('image/jpeg', 0.82); }
+    throw new Error('屏幕预览还没就绪，请稍等一秒再试');
+  }
+  throw new Error('网页版请点「开始共享屏幕」并允许浏览器捕获当前屏幕/标签页');
+}
+async function slScreenStart() {
+  if (!slVisionReady()) {
+    slMissingModel('vision', '共享屏幕需要视觉模型来识别画面。点「前往下载模型」选择视觉模型（如 MiniCPM-V / Qwen2.5-VL）配置接口，或装入一个多模态聊天模型；装好后再回来开启共享屏幕。');
+    return;
+  }
+  const ok = await slRiskConfirm('开启共享屏幕', '共享屏幕会读取当前屏幕画面并交给视觉模型识别，画面里可能有聊天记录、验证码等隐私内容。请只在需要时开启，用完及时停止；AI 只做识别和回答，不会擅自操作其他应用。', '确认开启');
+  if (!ok) return;
+  try {
+    if (window.Android && typeof window.Android.deviceAction === 'function') {
+      slState.screenActive = true; slState.screenStream = null;
+    } else {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('当前浏览器不支持共享屏幕');
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      slState.screenStream = stream;
+      const v = document.createElement('video'); v.srcObject = stream; v.muted = true; v.playsInline = true; await v.play(); slState.screenVideo = v;
+      stream.getVideoTracks()[0].addEventListener('ended', () => slScreenStop());
+      slState.screenActive = true;
+    }
+    document.getElementById('slScreenStartBtn').hidden = true;
+    document.getElementById('slScreenCaptureBtn').hidden = false;
+    document.getElementById('slScreenStopBtn').hidden = false;
+    slScreenRenderStatus();
+    showToast('共享屏幕已开启，可打字问屏幕内容或点「立即识别」', 2600);
+    await slScreenAnalyze('请先简要描述当前屏幕画面，并告诉我有哪些可以操作的按钮或内容。', true);
+    if (slState.screenTimer) clearInterval(slState.screenTimer);
+    slState.screenTimer = setInterval(async () => {
+      const auto = document.getElementById('slScreenAuto');
+      if (!slState.screenActive || slState.screenBusy || !auto || !auto.checked || state.generating) return;
+      try { await slScreenAnalyze('请简洁描述屏幕当前画面有没有变化，并指出最值得注意的内容。', true); } catch (e) {}
+    }, 12000);
+  } catch (e) {
+    slState.screenActive = false;
+    showToast('开启共享屏幕失败：' + (e && e.message ? e.message : e), 3600);
+    slScreenRenderStatus();
+  }
+}
+function slScreenStop() {
+  slState.screenActive = false;
+  if (slState.screenTimer) { clearInterval(slState.screenTimer); slState.screenTimer = null; }
+  try { if (slState.screenStream) slState.screenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  slState.screenStream = null; slState.screenVideo = null;
+  const a = document.getElementById('slScreenStartBtn'), b = document.getElementById('slScreenCaptureBtn'), c = document.getElementById('slScreenStopBtn');
+  if (a) a.hidden = false; if (b) b.hidden = true; if (c) c.hidden = true;
+  slScreenRenderStatus();
+}
+function slScreenRenderStatus() {
+  const el = document.getElementById('slScreenStatus'); if (!el) return;
+  el.textContent = slState.screenActive ? '共享屏幕进行中：AI 正在识别屏幕画面。' : '未开始共享屏幕。开始后 AI 会通过视觉模型识别屏幕画面，你可以直接打字问它屏幕上的内容。';
+  slRenderMediaNeed('vision');
+}
+async function slScreenAnalyze(userText, quiet) {
+  if (!slState.screenActive) { showToast('先点「开始共享屏幕」再识别', 2000); return; }
+  if (slState.screenBusy) return;
+  slState.screenBusy = true;
+  const resultEl = document.getElementById('slScreenResult');
+  const prev = document.getElementById('slScreenPrev');
+  try {
+    if (resultEl) resultEl.textContent = '正在截取并识别当前屏幕…';
+    const shot = await slScreenCapture();
+    const uiTree = (window.Android && typeof window.Android.deviceAction === 'function') ? (JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'ui', limit: 110 }))).nodes || '').toString() : '';
+    if (prev) { prev.src = shot; prev.hidden = false; }
+    let uiText = ''; if (uiTree) { try { uiText = typeof uiTree === 'string' ? uiTree : JSON.stringify(uiTree); } catch (e) {} }
+    if (window.Android && typeof window.Android.deviceAction === 'function' && !uiText) { try { const u = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'ui', limit: 110 }))); uiText = JSON.stringify(u.nodes || u); } catch (e) {} }
+    const ans = await slVisionAsk(userText || '请识别当前屏幕画面并回答用户的问题。', shot, uiText);
+    slState.screenLast = ans;
+    if (resultEl) resultEl.textContent = ans || '视觉模型没有返回内容';
+    if (!quiet && state._screenGlobalThis) {}
+    if (!quiet) {
+      state.messages.push({ role: 'user', content: userText, ts: Date.now() }, { role: 'assistant', content: ans || '（没有识别到内容）', ts: Date.now() });
+      saveMessages(); renderMessages(); scrollToBottom(false);
+    }
+    if (!quiet) showToast('屏幕识别完成', 1600);
+  } catch (e) {
+    const m = String(e && e.message ? e.message : e);
+    if (resultEl) resultEl.textContent = '识别失败：' + m;
+    if (!quiet) showToast('屏幕识别失败：' + m, 3600);
+  } finally { slState.screenBusy = false; }
+}
+
+/* ---------- 语音通话 ---------- */
+function slVoiceCfg() {
+  const s = state.slotAssignments && state.slotAssignments.voice;
+  if (s && (s.endpoint || s.model || s.name)) return { endpoint: s.endpoint || '', model: s.model || s.name || 'voice', extra: s.extra || '' };
+  try { const c = JSON.parse(localStorage.getItem('sl_voice_cfg_v1') || 'null'); if (c && (c.endpoint || c.model)) return c; } catch (e) {}
+  return null;
+}
+function slCallRenderStatus() {
+  const st = document.getElementById('slCallStatus'); if (!st) return;
+  st.textContent = slState.callActive ? '通话中… 请说话，AI 正在听；回复时会自动朗读。' : '未开始通话。开始后可以用语音和 AI 实时对话，AI 会朗读回复。';
+  const startBtn = document.getElementById('slCallStartBtn'), stopBtn = document.getElementById('slCallStopBtn');
+  if (startBtn) startBtn.hidden = slState.callActive; if (stopBtn) stopBtn.hidden = !slState.callActive;
+  slRenderMediaNeed('voice');
+  const need = document.getElementById('slCallNeed'); if (need) { const hasLlm = hasConnection(); const hasVoice = !!slVoiceCfg() || !!(window.Android && window.Android.systemTtsSpeak); need.textContent = hasLlm && hasVoice ? '✓ 大语言模型 + 语音已就绪' : `缺少：${!hasLlm ? '大语言模型 ' : ''}${!hasVoice ? '语音模型' : ''}`; need.classList.toggle('is-ok', hasLlm && hasVoice); need.classList.toggle('is-missing', !(hasLlm && hasVoice)); }
+}
+async function slCallStart() {
+  if (slState.callActive) return;
+  if (!hasConnection()) { slMissingModel('chat', '打电话需要先装上大语言模型（聊天模型）。点「前往下载模型」下载加载，或配置 API 后再回来开始通话。'); return; }
+  if (!slVoiceCfg()) {
+    if (window.Android && typeof window.Android.systemTtsSpeak === 'function') {
+      const useSys = await slRiskConfirm('未配置语音模型', '还没有装入语音模型。可以先用手机系统自带的语音播报进行通话（能听能说），也可以取消后去「模型与引擎」配置 Kokoro / CosyVoice2 等语音模型获得更自然的声音。', '使用系统语音');
+      if (!useSys) { slOpenModelFor('voice'); return; }
+    } else { slMissingModel('voice', '打电话需要先装上语音模型。点「前往下载模型」选择 Kokoro / CosyVoice2 等条目并配置语音接口，装好后再回来开始通话。'); return; }
+  }
+  slState.callActive = true; slCallRenderStatus();
+  const show = document.getElementById('slCallShowText'); if (show) slState.callShowText = show.checked !== false;
+  slState.callShowText ? slCallShowLive('通话已开始，请说话…') : slCallHideLive();
+  slSpeechStartCapture();
+}
+function slCallStop() {
+  slState.callActive = false; slState.callBusy = false;
+  try { if (window.Android && window.Android.speechStop) window.Android.speechStop(); } catch (e) {}
+  try { if (slState.callRecog) { slState.callRecog.onend = null; slState.callRecog.onresult = null; slState.callRecog.onerror = null; slState.callRecog.stop(); slState.callRecog = null; } } catch (e) {}
+  try { if (window.Android && window.Android.systemTtsStop) window.Android.systemTtsStop(); } catch (e) {}
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  try { if (slState.callAudio) { slState.callAudio.pause(); slState.callAudio = null; } } catch (e) {}
+  slState.callResolveTts = null;
+  slCallRenderStatus();
+  slCallHideLive();
+}
+function slCallShowLive(text) {
+  const el = document.getElementById('slCallLive'); if (!el) return;
+  if (!slState.callShowText) { el.hidden = true; return; }
+  el.hidden = false; el.textContent = text || '';
+}
+function slCallHideLive() { const el = document.getElementById('slCallLive'); if (el) { el.hidden = true; el.textContent = ''; } }
+function slSpeechStartCapture() {
+  if (!slState.callActive || slState.callBusy) return;
+  if (window.Android && typeof window.Android.speechStart === 'function') { try { window.Android.speechStart(); slCallShowLive('正在听你说…'); return; } catch (e) {} }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('当前浏览器不支持语音识别，请在 APP 内使用通话或换用支持语音的浏览器', 3600); return; }
+  try {
+    const r = new SR(); r.lang = 'zh-CN'; r.interimResults = true; r.continuous = false;
+    r.onresult = (ev) => {
+      let interim = '', fin = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; }
+      if (interim) slCallShowLive('正在听：' + interim);
+      if (fin.trim()) { slState.callRecog = null; slCallProcess(fin.trim()); }
+    };
+    r.onerror = (ev) => { if (slState.callActive) slCallShowLive('语音识别出错：' + (ev.error || '未知') + '，请重试说话'); };
+    r.onend = () => { if (slState.callActive && !slState.callBusy && slState.callRecog === r) { slState.callRecog = null; setTimeout(() => slSpeechStartCapture(), 300); } };
+    slState.callRecog = r; r.start();
+    slCallShowLive('正在听你说…');
+  } catch (e) { showToast('启动语音识别失败：' + (e && e.message ? e.message : e), 3200); }
+}
+async function slCallProcess(text) {
+  if (!text || slState.callBusy) return;
+  slState.callBusy = true;
+  slCallShowLive('你：' + text + '\nAI 正在思考…');
+  if (slState.callShowText) { state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false); }
+  try {
+    const ctxMsgs = [{ role: 'system', content: '你正在和用户进行实时语音通话。请用自然、简短、口语化的中文回答，一般不超过 80 字，除非用户要求详细解释。不要使用 Markdown 列表或代码块，不要输出表情符号堆砌，像打电话一样直接回应。' }];
+    for (const m of state.messages.filter(x => x.role === 'user' || (x.role === 'assistant' && x.kind !== 'agent' && x.kind !== 'media')).slice(-12)) {
+      if (m.content) ctxMsgs.push({ role: m.role, content: String(m.content).slice(0, 1500) });
+    }
+    const res = await runCompletion({ messages: ctxMsgs, maxTokens: nextTurnMaxTokens(ctxMsgs), temperature: Number(state.settings.temperature) || 0.7, signal: state.abortController ? state.abortController.signal : undefined });
+    const reply = String((res && res.content) || '').trim() || '我在，你继续说。';
+    slCallShowLive('你：' + text + '\nAI：' + reply);
+    if (slState.callShowText) { state.messages.push({ role: 'assistant', content: reply, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false); }
+    await slCallSpeak(reply);
+  } catch (e) {
+    const m = String(e && e.message ? e.message : e);
+    slCallShowLive('你：' + text + '\n出错：' + m);
+    showToast('通话回复失败：' + m, 3600);
+    slState.callBusy = false;
+    if (slState.callActive) setTimeout(() => slSpeechStartCapture(), 800);
+  }
+}
+function slCallSpeak(text) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = () => { if (done) return; done = true; slState.callResolveTts = null; slState.callBusy = false; resolve(); if (slState.callActive) setTimeout(() => slSpeechStartCapture(), 280); };
+    slState.callResolveTts = finish;
+    const timeout = setTimeout(finish, 60000);
+    const cfg = slVoiceCfg();
+    if (cfg && cfg.endpoint) {
+      let ep = String(cfg.endpoint).trim().replace(/\/+$/, '');
+      if (!/\/audio\/speech$/i.test(ep)) ep += '/audio/speech';
+      fetch(ep, { method: 'POST', headers: slApiHeaders(), body: JSON.stringify({ model: cfg.model || 'voice', input: text, voice: cfg.extra || 'alloy', response_format: 'mp3' }) })
+        .then(async r => { if (!r.ok) throw new Error('TTS HTTP ' + r.status); return r.blob(); })
+        .then(blob => { const url = URL.createObjectURL(blob); const a = new Audio(url); slState.callAudio = a; a.onended = () => { clearTimeout(timeout); URL.revokeObjectURL(url); finish(); }; a.onerror = () => { clearTimeout(timeout); slSystemSpeak(text, finish); }; a.play().catch(() => { clearTimeout(timeout); slSystemSpeak(text, finish); }); })
+        .catch(() => { slSystemSpeak(text, finish); });
+      return;
+    }
+    slSystemSpeak(text, finish);
+    // 系统 TTS 的完成事件通过 __tavernEvent('ttsDone') 回调 finish；也设超时兜底
+    clearTimeout(timeout); const t2 = setTimeout(finish, Math.min(60000, 3500 + text.length * 180)); const prevFinish = finish; slState.callResolveTts = () => { clearTimeout(t2); prevFinish(); };
+  });
+}
+function slSystemSpeak(text, finish) {
+  if (window.Android && typeof window.Android.systemTtsSpeak === 'function') {
+    try { window.Android.systemTtsSpeak(text); return; } catch (e) {}
+  }
+  if (window.speechSynthesis) {
+    try {
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-CN'; u.rate = 1.0;
+      u.onend = () => { if (finish) finish(); };
+      u.onerror = () => { if (finish) finish(); };
+      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); return;
+    } catch (e) {}
+  }
+  if (finish) finish();
+}
+async function slCallSendText() {
+  const text = els.input.value.trim(); if (!text) return;
+  els.input.value = ''; try { updateComposerState(); } catch (e) {}
+  if (!slState.callActive) { showToast('先点「开始通话」再说话或打字', 2200); return; }
+  if (slState.callBusy) { showToast('AI 正在回复，请稍等', 1600); return; }
+  slState.callBusy = true;
+  try {
+    slCallShowLive('你（打字）：' + text + '\nAI 正在思考…');
+    if (slState.callShowText) { state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages(); }
+    const ctxMsgs = [{ role: 'system', content: '你正在和用户进行实时语音通话。请用自然、简短、口语化的中文回答，一般不超过 80 字，不要 Markdown。' }, ...state.messages.slice(-12).filter(m => m.content).map(m => ({ role: m.role, content: String(m.content).slice(0, 1200) }))];
+    const res = await runCompletion({ messages: ctxMsgs, maxTokens: nextTurnMaxTokens(ctxMsgs), temperature: 0.7 });
+    const reply = String((res && res.content) || '').trim() || '我在，你继续说。';
+    slCallShowLive('你（打字）：' + text + '\nAI：' + reply);
+    if (slState.callShowText) { state.messages.push({ role: 'assistant', content: reply, ts: Date.now(), call: true }); saveMessages(); renderMessages(); }
+    slCallSpeak(reply).catch(() => { slState.callBusy = false; });
+  } catch (e) { slState.callBusy = false; slCallShowLive('回复失败：' + (e && e.message ? e.message : e)); }
+}
+
+/* ---------- 权限设置面板 ---------- */
+function slRenderAgentPermPanel() {
+  const box = document.getElementById('slAgentPermList'); if (!box) return;
+  const keys = ['accessibility', 'autoApprove', 'fileRead', 'fileWrite', 'fileDelete', 'shell', 'installApk', 'tavernUI'];
+  box.innerHTML = keys.map(k => {
+    const meta = SL_PERM_META[k]; const on = !!slPerms[k];
+    return `<label class="sl-perm-item"><span class="sl-perm-text"><b>${slEscape(meta.label)}</b><em>${slEscape(meta.risk)}</em></span><input type="checkbox" data-sl-perm="${k}" ${on ? 'checked' : ''}></label>`;
+  }).join('');
+  box.querySelectorAll('[data-sl-perm]').forEach(cb => cb.addEventListener('change', async () => {
+    const k = cb.getAttribute('data-sl-perm');
+    if (cb.checked) {
+      cb.checked = false; slPerms[k] = false; slSavePerms();
+      const ok = await slRequirePerm(k);
+      slRenderAgentPermPanel();
+    } else {
+      slPerms[k] = false; slSavePerms(); slRenderAgentPermPanel();
+      if (k === 'autoApprove') showToast('已关闭「无需确认」，之后每个敏感操作都会先询问你', 2600);
+    }
+  }));
+}
+function sl1090BuildSettingsAgentUI() {
+  const tabs = document.getElementById('settingsTabs');
+  const modal = document.getElementById('settingsModal');
+  if (tabs && !tabs.querySelector('[data-stab="agent"]')) {
+    const b = document.createElement('button'); b.className = 'seg-tab'; b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('data-stab', 'agent'); b.textContent = 'Agent 权限'; tabs.appendChild(b);
+    b.addEventListener('click', () => { try { openSettings('agent'); } catch (e) {} });
+  }
+  if (modal && !modal.querySelector('.stab-panel[data-sp="agent"]')) {
+    const sec = document.createElement('section'); sec.className = 'stab-panel'; sec.setAttribute('data-sp', 'agent'); sec.hidden = true;
+    sec.innerHTML = `<div class="sub-panel"><div class="section-title"><span>智能体权限与风险提示</span><span class="muted">默认全部关闭</span></div><p class="settings-note">装上本地大模型或 API 后，巳泷酒馆里的智能体/手机接管/共享屏幕就能自主调用工具。下面这些敏感权限默认关闭；开启时会弹出白话风险说明，<b>取消和确认按钮在 5 秒内都不可点击</b>，看完再决定，避免误触。取消/拒绝随时可以再关掉。</p><div id="slAgentPermList" class="sl-perm-list"></div><div class="model-actions"><button class="btn btn--sm" id="slOpenAccessibilityBtn2" type="button">打开系统无障碍设置</button><button class="btn btn--sm" id="slClearTavernUI" type="button">清除 AI 添加的酒馆组件</button><button class="btn btn--sm" id="slOpenTavernModels" type="button">打开模型与引擎</button></div><p class="settings-note">AI 自定义的布局、主题和组件只作用于巳泷酒馆内部，不会修改资源库主页。</p></div>`;
+    const body = modal.querySelector('.modal-body'); if (body) body.appendChild(sec);
+  }
+  slRenderAgentPermPanel();
+  const b1 = document.getElementById('slOpenAccessibilityBtn2'); if (b1 && !b1.__b) { b1.__b = true; b1.addEventListener('click', () => { if (window.Android && window.Android.openAccessibilitySettings) window.Android.openAccessibilitySettings(); else showToast('网页版没有系统无障碍设置，请在 APP 内使用手机接管', 3000); }); }
+  const b2 = document.getElementById('slClearTavernUI'); if (b2 && !b2.__b) { b2.__b = true; b2.addEventListener('click', () => { slSaveTavernPlugins([]); try { localStorage.removeItem(SL_THEME_KEY); } catch (e) {} slApplyTavernUI(); showToast('已清除 AI 添加的酒馆组件和主题', 2400); }); }
+  const b3 = document.getElementById('slOpenTavernModels'); if (b3 && !b3.__b) { b3.__b = true; b3.addEventListener('click', () => { try { closeModal('settings'); openModelModal(); } catch (e) {} }); }
+}
+
+/* ---------- 面板事件绑定 ---------- */
+function sl1090BindPanels() {
+  const q = id => document.getElementById(id);
+  const bind = (id, ev, fn) => { const el = q(id); if (el && !el.__slb) { el.__slb = true; el.addEventListener(ev, fn); } };
+  bind('slCodeHtmlBtn', 'click', () => { const inp = q('codeHtmlInput'); if (inp) inp.click(); });
+  bind('slCodePluginsBtn', 'click', () => { try { openSettings('plugins'); } catch (e) {} });
+  document.querySelectorAll('[data-sl-sub]').forEach(btn => { if (!btn.__slb) { btn.__slb = true; btn.addEventListener('click', () => { const k = btn.getAttribute('data-sl-sub'); const v = btn.getAttribute('data-val'); if (k === 'image') slState.imageMode = v; else slState.videoMode = v; document.querySelectorAll(`[data-sl-sub="${k}"]`).forEach(b => b.classList.toggle('is-active', b === btn)); }); } });
+  bind('slImageRefBtn', 'click', () => { const i = q('slImageRefInput'); if (i) i.click(); });
+  bind('slImageRefInput', 'change', async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; try { slState.imageRef = await slReadFileDataUrl(f); q('slImageRefName').textContent = f.name; const p = q('slImageRefPrev'); p.src = slState.imageRef; p.hidden = false; slState.imageMode = 'i2i'; document.querySelectorAll('[data-sl-sub="image"]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-val') === 'i2i')); } catch (er) { showToast('读取参考图失败', 2400); } });
+  bind('slVideoRefBtn', 'click', () => { const i = q('slVideoRefInput'); if (i) i.click(); });
+  bind('slVideoRefInput', 'change', async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; try { slState.videoRef = await slReadFileDataUrl(f); q('slVideoRefName').textContent = f.name; const p = q('slVideoRefPrev'); p.src = slState.videoRef; p.hidden = false; slState.videoMode = 'i2v'; document.querySelectorAll('[data-sl-sub="video"]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-val') === 'i2v')); } catch (er) { showToast('读取参考图失败', 2400); } });
+  bind('slImagePolish', 'click', () => slPolishPrompt('image', 'slImagePrompt', 'slImagePolish'));
+  bind('slVideoPolish', 'click', () => slPolishPrompt('video', 'slVideoPrompt', 'slVideoPolish'));
+  bind('slMusicPolish', 'click', () => slPolishPrompt('music', 'slMusicPrompt', 'slMusicPolish'));
+  bind('slImageGen', 'click', () => slGenerateMedia('image', ''));
+  bind('slVideoGen', 'click', () => slGenerateMedia('video', ''));
+  bind('slMusicGen', 'click', () => slGenerateMedia('music', ''));
+  bind('slCallShowText', 'change', (e) => { slState.callShowText = !!e.target.checked; if (!slState.callShowText) slCallHideLive(); else if (slState.callActive) slCallShowLive('通话中… 请说话'); });
+  bind('slCallStartBtn', 'click', () => slCallStart());
+  bind('slCallStopBtn', 'click', () => slCallStop());
+  bind('slScreenStartBtn', 'click', () => slScreenStart());
+  bind('slScreenStopBtn', 'click', () => slScreenStop());
+  bind('slScreenCaptureBtn', 'click', () => slScreenAnalyze('请识别当前屏幕画面并告诉我有哪些内容。', false));
+  bind('slSkyPermBtn', 'click', async () => { const ok = await slRequirePerm('accessibility'); if (ok) slUpdateSkyStatus(); });
+  bind('slSkyModelBtn', 'click', () => { if (!hasConnection()) slMissingModel('chat', '手机接管需要装上大语言模型。点「前往下载模型」下载并加载聊天模型，或填写自定义 API 后再使用手机接管。'); else showToast('大语言模型已连接，可以直接下指令', 2000); });
+  bind('slSkyAutoBtn', 'click', async () => { if (slPerms.autoApprove) { slPerms.autoApprove = false; slSavePerms(); } else { const ok = await slRequirePerm('autoApprove'); if (!ok) return; } slUpdateSkyStatus(); slRenderAgentPermPanel(); });
+  bind('slAgentPermBtn', 'click', () => { try { openSettings('agent'); } catch (e) {} });
+  bind('slAgentModelBtn', 'click', () => { if (!hasConnection()) slMissingModel('chat'); else showToast('大语言模型已连接，可以直接下指令', 2000); });
+  // 模型配置按钮、槽位清除等（事件委托）
+  document.addEventListener('click', (e) => {
+    const cfg = e.target.closest('[data-sl-config]');
+    if (cfg) { slConfigureModelById(cfg.getAttribute('data-sl-config')); return; }
+    const mv = e.target.closest('[data-sl-open-model]'); if (mv) { slOpenModelFor(mv.getAttribute('data-sl-open-model')); return; }
+    const st = e.target.closest('[data-sl-tier]'); if (st) { state.recTier = st.getAttribute('data-sl-tier') || 'all'; slSyncTierUI(); renderRecommended(); }
+  });
+  const rec = document.getElementById('recommendSection');
+  if (rec && !rec.__slTierBound) { rec.__slTierBound = true; rec.addEventListener('click', (e) => { const b = e.target.closest('[data-sl-tier]'); if (!b) return; state.recTier = b.getAttribute('data-sl-tier') || 'all'; slSyncTierUI(); renderRecommended(); }); }
+}
+function slUpdateSkyStatus() {
+  const el = document.getElementById('slSkyNeed'); if (!el) return;
+  const acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
+  const host = !!window.Android;
+  el.textContent = !host ? '网页版无法接管手机，请在 APP 内使用' : (acc ? '✓ 无障碍已开启' : '无障碍服务未开启 · 点左侧按钮去开启');
+  el.classList.toggle('is-ok', acc); el.classList.toggle('is-missing', !acc);
+  const auto = document.getElementById('slSkyAutoBtn'); if (auto) auto.textContent = `无需确认：${slPerms.autoApprove ? '开' : '关'}`;
+  const perm = document.getElementById('slSkyPermBtn'); if (perm) perm.textContent = slPerms.accessibility ? '打开无障碍设置' : '开启无障碍服务';
+}
+
+/* ---------- 底部导航 / 右上角 / 应用大厅移除 / 远程旧数据合并 ---------- */
+function sl1090PatchNavAndHeader() {
+  const hubBtn = document.getElementById('featureHubBtn'); if (hubBtn) hubBtn.style.display = 'none';
+  const hubDrawerBtn = document.querySelector('#tkDrawer [data-tk-action="hub"]'); if (hubDrawerBtn) hubDrawerBtn.remove();
+  const hubModal = document.getElementById('featureHubModal'); if (hubModal) { hubModal.hidden = true; hubModal.style.display = 'none'; }
+  const hubTitle = document.querySelector('#tkDrawer .tk-drawer-nav'); if (hubTitle) { /* 保留其它入口 */ }
+  const gear = document.getElementById('topSettingsBtn');
+  if (gear) {
+    gear.title = '设置'; gear.setAttribute('aria-label', '设置');
+    gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
+  }
+  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.9.0';
+  // 替换原生底栏桥：收藏 / 菜单 / 标签 / 设置 / 首页
+  window.__silongNav = function (action) {
+    try {
+      const act = String(action || '').toLowerCase();
+      if (act === 'favorites') { openFavoritesPanel(); return 'favorites'; }
+      if (act === 'menu') { const b = document.getElementById('tkMenuBtn'); if (b) b.click(); return 'menu'; }
+      if (act === 'tabs' || act === 'sessions') { if (typeof openSessionsModal === 'function') openSessionsModal(); return 'sessions'; }
+      if (act === 'settings') { openSettings('params'); return 'settings'; }
+      if (act === 'home') { if (window.Android && typeof window.Android.openMain === 'function') { window.Android.openMain(); return 'home-native'; } location.href = '../index.html'; return 'home-web'; }
+      if (act === 'terminal') { if (window.Android && typeof window.Android.openTerminal === 'function') { window.Android.openTerminal(); return 'terminal-native'; } openSettings('connection'); return 'terminal-settings'; }
+    } catch (e) { showToast('操作失败：' + (e && e.message ? e.message : e), 2600); }
+    return '';
+  };
+  // 收藏面板（酒馆自己的收藏，不依赖应用大厅）
+  if (!document.getElementById('slFavModal')) {
+    const w = document.createElement('div'); w.innerHTML = `<div class="modal sl-modal" id="slFavModal" hidden><div class="modal-backdrop" data-sl-close="fav"></div><section class="modal-card sl-dialog sl-fav-card" role="dialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">FAVORITES</span><h2>收藏的消息</h2></div><button class="icon-btn" type="button" data-sl-close="fav" aria-label="关闭">×</button></header><div class="modal-body"><div id="slFavList" class="sl-fav-list"></div></div></section></div>`;
+    document.body.appendChild(w.firstElementChild);
+  }
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-sl-close="fav"]'); if (c) { const m = document.getElementById('slFavModal'); m.hidden = true; m.classList.remove('is-open'); }
+    const openBtn = e.target.closest('[data-sl-fav-jump]'); if (openBtn) { const m = document.getElementById('slFavModal'); m.hidden = true; m.classList.remove('is-open'); }
+  });
+  // 远程旧 origin 的 localStorage 一次性合并
+  window.__tavernEvent = function (ev, data) {
+    try {
+      if (ev === 'remoteStorageReady') {
+        if (!(window.Android && typeof window.Android.getRemoteLocalStorage === 'function')) return;
+        const raw = window.Android.getRemoteLocalStorage(); if (!raw || raw === '{}') return;
+        const dataObj = JSON.parse(raw); let n = 0;
+        Object.keys(dataObj).forEach(k => { try { if (localStorage.getItem(k) == null) { localStorage.setItem(k, dataObj[k]); n++; } } catch (e) {} });
+        try { window.Android.clearRemoteLocalStorage(); } catch (e) {}
+        if (n > 0 && !sessionStorage.getItem('sl_remote_restored_v3')) {
+          sessionStorage.setItem('sl_remote_restored_v3', '1');
+          try { showToast(`已从旧版线上数据恢复 ${n} 项本地记录，正在刷新…`, 2800); } catch (e) {}
+          setTimeout(() => location.reload(), 700);
+        }
+      } else if (ev === 'voiceResult') {
+        const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (d.text) { slCallShowLive((d.final ? '你：' : '正在听：') + d.text); if (d.final && slState.callActive) slCallProcess(d.text); }
+      } else if (ev === 'voiceError') {
+        const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (slState.callActive) { slCallShowLive('语音识别：' + (d.message || '出错了，请重试')); if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(), 1000); }
+        else showToast(d.message || '语音识别失败', 3000);
+      } else if (ev === 'speechState') {
+        const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (slState.callActive && d.state === 'listening') slCallShowLive('正在听你说…');
+      } else if (ev === 'ttsDone') {
+        const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (d && d.ok === false) showToast('系统语音播报失败：' + (d.message || '请检查系统 TTS 引擎'), 2800);
+        try { if (slState.callResolveTts) slState.callResolveTts(); } catch (e) {}
+      } else if (ev === 'storageChanged') {
+        const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (d.granted) showToast('存储权限已授予', 1800);
+      }
+    } catch (e) {}
+  };
+}
+function openFavoritesPanel() {
+  const modal = document.getElementById('slFavModal'); const list = document.getElementById('slFavList'); if (!modal || !list) return;
+  const favs = Array.isArray(state.favorites) ? state.favorites : [];
+  list.innerHTML = favs.length ? favs.slice(0, 100).map((f, i) => `<div class="sl-fav-item"><div class="sl-fav-meta"><b>${escapeHtml(f.charName || f.title || '收藏')}</b><span>${f.ts ? fmtTime(f.ts) : ''}</span></div><div class="sl-fav-text">${escapeHtml(String(f.content || '').slice(0, 400))}</div><button class="btn btn--sm" type="button" data-sl-fav-copy="${i}">复制文字</button></div>`).join('') : '<div class="sl-fav-empty">还没有收藏消息。在聊天气泡下方点「收藏」后，会出现在这里。</div>';
+  list.querySelectorAll('[data-sl-fav-copy]').forEach(b => b.addEventListener('click', async () => { const f = favs[Number(b.getAttribute('data-sl-fav-copy'))]; if (!f) return; try { await navigator.clipboard.writeText(f.content || ''); showToast('已复制收藏文字', 1600); } catch (e) { showToast('复制失败', 2000); } }));
+  modal.hidden = false; modal.classList.add('is-open');
+}
+
+/* 发送拦截：各独立模式接管输入 */
+async function sl1090InterceptSend() {
+  if (!sl1090Booted) return false;
+  const mode = currentWorkMode();
+  if (!['image', 'video', 'music', 'skyphone', 'agent', 'call', 'screen'].includes(mode)) return false;
+  const text = els.input.value.trim();
+  if (mode === 'image' || mode === 'video' || mode === 'music') {
+    if (!text) { const ta = document.getElementById(mode === 'image' ? 'slImagePrompt' : mode === 'video' ? 'slVideoPrompt' : 'slMusicPrompt'); if (ta && ta.value.trim()) { await slGenerateMedia(mode, ''); return true; } slMissingOrTip(); return true; }
+    els.input.value = ''; try { els.input.style.height = 'auto'; updateComposerState(); } catch (e) {}
+    await slGenerateMedia(mode, text); return true;
+  }
+  if (mode === 'skyphone' || mode === 'agent') {
+    if (!text) { if (state.pendingImage) { showToast('请用文字描述要执行的任务', 2000); return true; } return true; }
+    els.input.value = ''; try { els.input.style.height = 'auto'; updateComposerState(); } catch (e) {}
+    await slRunAgent(text, { mode }); return true;
+  }
+  if (mode === 'call') {
+    if (!slState.callActive) { await slCallStart(); if (slState.callActive && text) { els.input.value = ''; await slCallSendText(); } return true; }
+    if (!text) return true;
+    await slCallSendText(); return true;
+  }
+  if (mode === 'screen') {
+    if (!slState.screenActive) { showToast('先点「开始共享屏幕」并允许捕获，再输入问题', 2400); return true; }
+    if (!text) { await slScreenAnalyze('请识别当前屏幕画面并告诉我有哪些内容。', false); return true; }
+    els.input.value = ''; try { updateComposerState(); } catch (e) {}
+    await slScreenAnalyze(text, false); return true;
+  }
+  return false;
+  function slMissingOrTip() { showToast('先在对应面板写描述，或在下方输入框输入内容后点发送', 2400); }
+}
+
+function sl1090Boot() {
+  if (sl1090Booted) return;
+  sl1090Booted = true;
+  if (state.recCategory === 'all') state.recTier = state.recTier || 'all';
+  sl1090ExtendModels();
+  try { loadSlotAssignments(); } catch (e) {}
+  sl1090BuildModelStoreUI();
+  sl1090BuildModeUI();
+  sl1090BuildSettingsAgentUI();
+  slEnsureModals();
+  sl1090PatchNavAndHeader();
+  try { slApplyTavernUI(); } catch (e) {}
+  sl1090UpdateChips();
+  try { renderSlotBoard(); } catch (e) {}
+  sl1090SyncUI();
+  slUpdateSkyStatus();
+  if (slWorkMode === 'image' || slWorkMode === 'video' || slWorkMode === 'music') slRenderMediaNeed(slWorkMode);
+  // 通知其余模块/调试
+  window.__SL_1090__ = {
+    version: '10.9.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm,
+    slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
+    slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,
+  };
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sl1090Boot); else sl1090Boot();

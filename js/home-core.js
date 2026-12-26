@@ -2286,6 +2286,16 @@ function copyText(t){
   var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();
   try{document.execCommand('copy')}catch(e){}ta.remove();
 }
+function silongAskSuperRes(url,kind){
+  try{
+    if(confirm('是否先进行超分辨率再下载？\n\n点「确定」先进入超分辨率预览（2×/3×/4×，可拖动前后对比分割线），满意后再保存；\n点「取消」直接下载原文件。')){
+      location.href='apps/superres/index.html?src='+encodeURIComponent(url)+'&autosr=1';
+      return false;
+    }
+  }catch(e){}
+  var a=document.createElement('a');a.href=url;a.download='';a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+  return false;
+}
 function shareItem(title,url){
   if(navigator.share){ navigator.share({title:title,url:url}).catch(function(){}); return }
   copyText(url); toast('已复制链接，可分享给好友');
@@ -2299,7 +2309,7 @@ function openDetail(kind,item){
     head.textContent=item.title||'图片预览';
     body.innerHTML='<img class="big" src="'+esc(src)+'" alt="" onerror="this.style.opacity=.25">'+
       '<div class="dt-info"><div class="k">图片地址</div><div class="v">'+esc(src)+'</div></div>'+
-      '<div class="dt-ops"><a class="primary" href="'+esc(src)+'" download target="_blank" rel="noopener"><i class="fas fa-download"></i> 下载原图</a>'+
+      '<div class="dt-ops"><button class="primary" onclick="silongAskSuperRes(\''+esc(src)+'\',\'image\')"><i class="fas fa-download"></i> 下载原图</button>'+
       '<button id="dtShare"><i class="fas fa-share-nodes"></i> 分享</button>'+
       '<a href="'+esc(src)+'" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i> 打开原图</a></div>';
   }else if(kind==='video'){
@@ -2308,7 +2318,7 @@ function openDetail(kind,item){
       '<div class="dt-info"><div class="k">标题</div><div class="v">'+esc(item.title||'')+'</div></div>'+
       (item.url?'<div class="dt-info"><div class="k">原始链接</div><div class="v">'+esc(item.url)+'</div></div>':'')+
       '<div class="dt-ops"><a class="primary" href="'+esc(item.url)+'" target="_blank" rel="noopener"><i class="fas fa-up-right-from-square"></i> 打开原视频</a>'+
-      '<a href="'+esc(item.url)+'" download target="_blank" rel="noopener"><i class="fas fa-download"></i> 下载</a>'+
+      '<button onclick="silongAskSuperRes(\''+esc(item.url)+'\',\'video\')"><i class="fas fa-download"></i> 下载</button>'+
       '<button id="dtShare"><i class="fas fa-share-nodes"></i> 分享</button></div>';
     mountVideo($('vWrap'),item.url,item.title);
   }else if(kind==='web'){

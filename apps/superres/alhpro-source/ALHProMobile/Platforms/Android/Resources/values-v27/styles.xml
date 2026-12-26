@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ALH Pro 启动主题 · 浅色（API 27-30）：
+         · 状态栏 / 导航栏透明，浅色底配深色系统图标；
+         · 冷启动预览窗使用 @drawable/alh_splash_background（#F7F7F7 + 居中字标）。 -->
+    <style name="ALH.MainActivity" parent="Maui.MainTheme.NoActionBar">
+        <item name="android:windowBackground">@drawable/alh_splash_background</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:colorPrimary">@color/alh_color_primary</item>
+        <item name="android:colorAccent">@color/alh_color_accent</item>
+    </style>
+</resources>

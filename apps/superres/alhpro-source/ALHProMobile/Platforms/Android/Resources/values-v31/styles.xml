@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ALH Pro 启动主题 · 浅色（API 31+）：
+         · 系统 SplashScreen 读取 windowSplashScreenBackground / AnimatedIcon；
+         · 不声明 maui_splash 属性，保持 ALH.MainActivity 为启动后主题；
+         · 色值与 values / values-v27 保持一致。 -->
+    <style name="ALH.MainActivity" parent="Maui.MainTheme.NoActionBar">
+        <item name="android:windowBackground">@drawable/alh_splash_background</item>
+        <item name="android:windowSplashScreenBackground">@color/alh_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/alh_splash_mark</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:colorPrimary">@color/alh_color_primary</item>
+        <item name="android:colorAccent">@color/alh_color_accent</item>
+    </style>
+</resources>
