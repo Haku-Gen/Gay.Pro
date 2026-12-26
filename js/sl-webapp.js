@@ -1084,9 +1084,17 @@
       });
       body.appendChild(tg);
       if(themes.length){
-        var todayStr=''; try{ todayStr=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date()); }catch(e){}
-        var themeNote=todayStr==='2026-12-22'?'今日默认：冬至（12 月 22 日）':(themes.some(function(t){return t.id==='dongzhi';})?'冬至主题已保留可选':'');
+        var hol=null; try{ hol=SL.theme.holidayToday&&SL.theme.holidayToday(); }catch(e){}
+        var themeNote=hol?('今日节日主题：'+hol.name+'（按北京时间自动启用）'):(themes.some(function(t){return t.id==='dongzhi';})?'节假日主题自动更换默认开启，节日当天自动切换、节后恢复原主题':'');
         if(themeNote) body.appendChild(h('div',{class:'sl-sheet-sub',style:'margin-top:7px',text:themeNote}));
+        try{
+          var hEnabled=!(SL.theme.prefs&&SL.theme.prefs.holidayTheme===false);
+          var hRow=h('div',{style:'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px'});
+          hRow.appendChild(h('div',{class:'sl-sheet-sub',text:'节假日主题自动更换'}));
+          var hBtn=h('button',{class:'sl-btn small'+(hEnabled?' accent':''),type:'button',text:hEnabled?'已开启':'已关闭'});
+          hBtn.addEventListener('click',function(){ try{ SL.theme.setPref('holidayTheme',!hEnabled); }catch(e){} openSettingsSheet(); });
+          hRow.appendChild(hBtn); body.appendChild(hRow);
+        }catch(e){}
       }
 
       var grid=h('div',{class:'sl-grid',style:'margin-top:12px'});

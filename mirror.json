@@ -3,11 +3,6 @@
   "note": "巳泷资源库 本地稳定版镜像清单 10.9.1",
   "files": [
     {
-      "path": ".git",
-      "size": 90,
-      "sha256": "565f309f65755ac08e9480eb1ac8ca795f329818051d98ca72157cf56adc71d6"
-    },
-    {
       "path": ".nojekyll",
       "size": 1,
       "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
@@ -3338,6 +3333,66 @@
       "sha256": "a96958288f155edb078d73a79acfc7b7b36901548384e948fdd142c047b48ad4"
     },
     {
+      "path": "bgm/01-xinghe.mp3",
+      "size": 96,
+      "sha256": "c4172283b50abcf5657fbbb75912448add7e5f80488d30bc8665d52ed13be1c3"
+    },
+    {
+      "path": "bgm/02-shenhai.mp3",
+      "size": 96,
+      "sha256": "2ebdca3803a871b9ab845651d30be054e49d7205b02a3eb5322d72c5888441ce"
+    },
+    {
+      "path": "bgm/03-nihong.mp3",
+      "size": 96,
+      "sha256": "dda4807db01f4b76988a47850cf6f8ce591079c6fca8c5920c924e94e6a7c8b1"
+    },
+    {
+      "path": "bgm/04-shuimo.mp3",
+      "size": 96,
+      "sha256": "558cb97d44d9c179ce679f1914f2eb712ec6acd2fa50231304542ba7578cd975"
+    },
+    {
+      "path": "bgm/05-yingfei.mp3",
+      "size": 96,
+      "sha256": "4dffffaf85ed0860151382e05b942388ea0cfb3b5a9597c642cde547df0f3acd"
+    },
+    {
+      "path": "bgm/06-songmo.mp3",
+      "size": 96,
+      "sha256": "24dcc40f556713a61d5f8be54f33ded2e9e56e604bab6a5ebe0f64ff9d41ec53"
+    },
+    {
+      "path": "bgm/07-qingkong.mp3",
+      "size": 96,
+      "sha256": "a584251d7e2beea7a8bf10e2388aaed681d8cfc95c44787edb59c68618a037b0"
+    },
+    {
+      "path": "bgm/08-dongzhi.mp3",
+      "size": 96,
+      "sha256": "5ba3278a075ef8334ef84b2415307668dce31967884cd15537813d8a3dbdd47f"
+    },
+    {
+      "path": "bgm/09-shengdan.mp3",
+      "size": 96,
+      "sha256": "d9b9a935a9510024893621ec4ed49506f49337e891e208d5e24647656f9e8fce"
+    },
+    {
+      "path": "bgm/10-xinchun.mp3",
+      "size": 96,
+      "sha256": "33ea9067eebec4d9032e98d3c1321616357796d05cd5830d498caf3767d7d7f1"
+    },
+    {
+      "path": "bgm/11-zidingyi.mp3",
+      "size": 96,
+      "sha256": "312e2d588bf1e2dbb044cd946aeb2ee0d8fc60fa7dd2b2c889421dccdc37983d"
+    },
+    {
+      "path": "bgm/README.md",
+      "size": 1460,
+      "sha256": "6b23c2329781a92be8c70e712d1e35c6fcc1d9d97925a004449ae934b1f4cc02"
+    },
+    {
       "path": "bootstrap/css/bootstrap-grid.css",
       "size": 67871,
       "sha256": "8a8000e46ee076cb2e376e122f6072c53322ca0e66e4f9cfdc8e134b984d2180"
@@ -5319,8 +5374,8 @@
     },
     {
       "path": "index.html",
-      "size": 1031970,
-      "sha256": "612504fce4fe26f02272af3c81dfe62a2e8301c0f0658167ff37e967f7cafb74"
+      "size": 1049800,
+      "sha256": "ecb90ad212210b3382ab593ebd06a9ac98374035485c0078315065ed96be9b56"
     },
     {
       "path": "js/char-alpha.js",
@@ -5444,8 +5499,8 @@
     },
     {
       "path": "js/sl-webapp.js",
-      "size": 77200,
-      "sha256": "77a499fd35830dbbc516a97e7c6f7cbcfbeb315160f4b5bfa81f2ab324e668f0"
+      "size": 77890,
+      "sha256": "3ae320ba060aa2be1f6874d072f363b10566171b6512619796523e68b3cc9761"
     },
     {
       "path": "js/slx-media.js",
@@ -5869,8 +5924,8 @@
     },
     {
       "path": "preview.jpg",
-      "size": 82645,
-      "sha256": "5f9e49f5d8e89895bc126668acbaa2868a6925e9552e5b766524f7d6be3d6e50"
+      "size": 170445,
+      "sha256": "ccf0ab50c5f2d6bc209c3b0e03ce66682964b49761e8a5a2f23d12e98ea961fa"
     },
     {
       "path": "previews/ai-tools-section/.gitkeep",
