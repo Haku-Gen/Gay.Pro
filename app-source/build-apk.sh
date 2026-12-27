@@ -77,45 +77,76 @@ fi
 if [ -d "$PROJ_SRC/base-overrides" ]; then
   cp -a "$PROJ_SRC/base-overrides/." "$TMP_PROJ/"
 fi
+# 注入本轮新增原生超分库（arm64-v8a）
+mkdir -p "$TMP_PROJ/lib/arm64-v8a"
+if [ -d "$PROJ_SRC/lib/arm64-v8a" ]; then
+  cp -a "$PROJ_SRC/lib/arm64-v8a/." "$TMP_PROJ/lib/arm64-v8a/"
+fi
 # 如果仓库里也放了旧 smali_classes3，先移除，稍后注入新编译的 classes3.dex
 rm -rf "$TMP_PROJ/smali_classes3"
 sed -i "s/^apkFileName:.*/apkFileName: SilongResource-${VER_NAME}.apk/" "$TMP_PROJ/apktool.yml"
 sed -i "s/^  versionCode:.*/  versionCode: ${VER_CODE}/; s/^  versionName:.*/  versionName: ${VER_NAME}/" "$TMP_PROJ/apktool.yml"
 
-# 2. 编译 Java 源码（app/src 为业务源码，app/stubs 为编译占位）
+# 2. 编译稳定内核（kernel-src + 编译桩）为 classes3.dex
 LIBBOX_JAR="$WORK/libbox-classes.jar"
 unzip -p "$ROOT/java-src/libs/libbox.aar" classes.jar > "$LIBBOX_JAR"
-CLASSES_DIR="$WORK/classes"
-mkdir -p "$CLASSES_DIR"
-mapfile -t JAVA_FILES < <(find "$ROOT/java-src/app/src" "$ROOT/java-src/app/stubs" -name '*.java' -type f | sort)
-[ "${#JAVA_FILES[@]}" -gt 0 ] || { echo "错误：未找到 Java 源码"; exit 1; }
-echo "[1/5] javac 编译 ${#JAVA_FILES[@]} 个 Java 文件..."
+KERNEL_CLASSES="$WORK/kernel-classes"
+HOT_CLASSES="$WORK/hot-classes"
+mkdir -p "$KERNEL_CLASSES" "$HOT_CLASSES"
+mapfile -t KERNEL_JAVA < <(find "$ROOT/kernel-src" "$ROOT/java-src/app/stubs" -name '*.java' -type f | sort)
+[ "${#KERNEL_JAVA[@]}" -gt 0 ] || { echo "错误：未找到 kernel-src Java 源码"; exit 1; }
+echo "[1/6] javac 编译内核 ${#KERNEL_JAVA[@]} 个 Java 文件..."
 "$JAVAC_BIN" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
-  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR" -d "$CLASSES_DIR" "${JAVA_FILES[@]}"
+  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR" -d "$KERNEL_CLASSES" "${KERNEL_JAVA[@]}"
 
-# 3. d8 打包为 classes3.dex（自定义源码独立成第 3 个 dex，绝不覆盖 classes.dex）
 DEX_DIR="$WORK/dex"
 mkdir -p "$DEX_DIR"
-mapfile -t CLASS_FILES < <(find "$CLASSES_DIR" -name '*.class' -type f | sort)
-echo "[2/5] d8 生成自定义 classes3.dex（${#CLASS_FILES[@]} 个 class）..."
+# 编译桩仅用于 javac 解析符号，不打进内核 DEX：这些类（EdgeTts/LocalLlm/ModelStore/ModelHub/LocalTts）
+# 的真实实现保留在基础运行时 classes2.dex 的 smali 中，重复打包会遮蔽真实实现。
+mapfile -t CLASS_FILES < <(find "$KERNEL_CLASSES" -name '*.class' -type f   ! -path '*/silong/gay/EdgeTtsClient*.class' ! -path '*/silong/gay/EdgeTtsCore*.class'   ! -path '*/silong/gay/LocalLlm*.class' ! -path '*/silong/gay/LocalModelStore*.class'   ! -path '*/silong/gay/LocalTts*.class' ! -path '*/silong/gay/ModelHub*.class' | sort)
+echo "[2/6] d8 生成稳定内核 classes3.dex（${#CLASS_FILES[@]} 个 class）..."
 "$JAVA_BIN" -Xmx2g -cp "$D8_JAR" com.android.tools.r8.D8 \
   --release --min-api 24 --lib "$ANDROID_JAR" --output "$DEX_DIR" "${CLASS_FILES[@]}"
 if [ ! -f "$DEX_DIR/classes.dex" ] || [ -f "$DEX_DIR/classes2.dex" ]; then
-  echo "错误：d8 输出不符合预期，应只生成单个 classes.dex（用于重命名为 classes3.dex）"
-  ls -l "$DEX_DIR"
-  exit 1
+  echo "错误：内核 d8 输出不符合预期，应只生成单个 classes.dex（用于重命名为 classes3.dex）"
+  ls -l "$DEX_DIR"; exit 1
 fi
 mv "$DEX_DIR/classes.dex" "$DEX_DIR/classes3.dex"
 
+# 3. 编译可热更业务模块（hot-src）为 bootstrap.dex，放进 assets/hot/ 供 HotRuntime 加载
+KERNEL_JAR="$WORK/kernel-classes.jar"
+( cd "$KERNEL_CLASSES" && zip -q -r "$KERNEL_JAR" . )
+mapfile -t HOT_JAVA < <(find "$ROOT/hot-src" -name '*.java' -type f | sort)
+[ "${#HOT_JAVA[@]}" -gt 0 ] || { echo "错误：未找到 hot-src 热更源码"; exit 1; }
+echo "[3/6] javac 编译热更模块 ${#HOT_JAVA[@]} 个 Java 文件..."
+"$JAVAC_BIN" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
+  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR:$KERNEL_CLASSES" -d "$HOT_CLASSES" "${HOT_JAVA[@]}"
+
+HOT_DEX_DIR="$WORK/hot-dex"
+mkdir -p "$HOT_DEX_DIR"
+mapfile -t HOT_CLASS_FILES < <(find "$HOT_CLASSES" -name '*.class' -type f | sort)
+echo "[4/6] d8 生成热更模块 bootstrap.dex（${#HOT_CLASS_FILES[@]} 个 class）..."
+"$JAVA_BIN" -Xmx2g -cp "$D8_JAR" com.android.tools.r8.D8 \
+  --release --min-api 24 --lib "$ANDROID_JAR" --classpath "$KERNEL_JAR" \
+  --output "$HOT_DEX_DIR" "${HOT_CLASS_FILES[@]}"
+if [ ! -f "$HOT_DEX_DIR/classes.dex" ] || [ -f "$HOT_DEX_DIR/classes2.dex" ]; then
+  echo "错误：热更 d8 输出不符合预期，应只生成单个 bootstrap.dex"
+  ls -l "$HOT_DEX_DIR"; exit 1
+fi
+mkdir -p "$TMP_PROJ/assets/hot"
+cp "$HOT_DEX_DIR/classes.dex" "$TMP_PROJ/assets/hot/bootstrap.dex"
+
 # 4. apktool 回编基础工程并注入 classes3.dex
-echo "[3/5] apktool 回编基础工程..."
+[ -f "$TMP_PROJ/assets/hot/update_pub.b64" ] || { echo "错误：缺少 assets/hot/update_pub.b64 更新公钥"; exit 1; }
+[ -f "$TMP_PROJ/assets/sr_models/index.json" ] || { echo "错误：缺少 assets/sr_models/index.json 模型清单"; exit 1; }
+echo "[5/6] apktool 回编基础工程（注入 libncnn/libsilongsr 与 bootstrap.dex）..."
 UNSIGNED="$WORK/unsigned.apk"
 "$JAVA_BIN" -jar "$APKTOOL_JAR" b "$TMP_PROJ" -o "$UNSIGNED"
 zip -q -d "$UNSIGNED" 'classes3.dex' >/dev/null 2>&1 || true
 ( cd "$DEX_DIR" && zip -q -j "$UNSIGNED" classes3.dex )
 
 # 5. zipalign 对齐，可选签名
-echo "[4/5] zipalign 对齐..."
+echo "[6/6] zipalign 对齐..."
 ALIGNED="$WORK/aligned.apk"
 LD_LIBRARY_PATH="$(dirname "$ZIPALIGN")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$ZIPALIGN" -p -f 4 "$UNSIGNED" "$ALIGNED"
@@ -126,7 +157,7 @@ if [ -n "${KEYSTORE:-}" ]; then
   KEYSTORE_PASS="${KEYSTORE_PASS:-haku2026}"
   KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
   OUT_FILE="$OUT_DIR/${OUT_NAME:-SilongResource-${VER_NAME}.apk}"
-  echo "[5/5] apksigner 签名 -> $OUT_FILE"
+  echo "签名 -> $OUT_FILE"
   rm -f "$OUT_FILE" "$OUT_FILE.idsig"
   "$JAVA_BIN" -jar "$APKSIGNER_JAR" sign \
     --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
@@ -135,7 +166,7 @@ if [ -n "${KEYSTORE:-}" ]; then
   rm -f "$OUT_FILE.idsig" >/dev/null 2>&1 || true
 else
   OUT_FILE="$OUT_DIR/${OUT_NAME:-SilongResource-${VER_NAME}-unsigned.apk}"
-  echo "[5/5] 未提供 KEYSTORE，输出未签名对齐包 -> $OUT_FILE"
+  echo "未提供 KEYSTORE，输出未签名对齐包 -> $OUT_FILE"
   cp "$ALIGNED" "$OUT_FILE"
 fi
 
