@@ -247,7 +247,7 @@ cd app-source
 python3 scripts/build_hot_update.py --version 1002 \
   --key /path/hot_ed25519_priv.pem --out dist/hot-update
 ```
-GitHub Actions（仓库根 `.github/workflows/hot-update.yml`）：
+GitHub Actions（仓库根 `app-source/ci/hot-update.yml`）：
 - 需要仓库 Secrets：`HOT_ED25519_PRIVATE_KEY`（Ed25519 私钥 PEM）、`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS`。
 - push main（`app-source/**` 变更）或手动 `workflow_dispatch` 后：自动构建 `ui-<ver>.zip`、`modules-<ver>.dex`、签名 `manifest.json` → 提交到 `gh-pages/update/`，并同步 `project/assets/home/` 到 gh-pages 根目录；同时跑 `build-apk.sh` 上传 APK 工件。
 - 版本号由 `1000 + GITHUB_RUN_NUMBER` 生成，必须单调递增；客户端只在 `manifest version > 本地版本` 时更新。
