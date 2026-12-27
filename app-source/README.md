@@ -193,9 +193,8 @@ app-source/
 ├── project/assets/hot/             # bootstrap.dex 构建产物 + update_pub.b64（Ed25519 公钥，只放公钥）
 ├── project/assets/sr_models/index.json  # 模型清单与 SHA-256（权重不内置，按需从 Release 下载）
 ├── scripts/build_hot_update.py     # 本地/CI 构建 ui.zip + modules-<ver>.dex + Ed25519 签名 manifest
+├── ci/hot-update.yml               # GitHub Actions 工作流源码（启用时复制到仓库根 .github/workflows/hot-update.yml）
 └── tools/                          # 原有离线构建工具
-仓库根目录：
-└── .github/workflows/hot-update.yml  # push main 自动构建并发布热更新制品到 gh-pages + APK 工件
 ```
 
 `build-apk.sh` 现在会：
@@ -247,7 +246,8 @@ cd app-source
 python3 scripts/build_hot_update.py --version 1002 \
   --key /path/hot_ed25519_priv.pem --out dist/hot-update
 ```
-GitHub Actions（仓库根 `app-source/ci/hot-update.yml`）：
+GitHub Actions（仓库根 `.github/workflows/hot-update.yml`）：
+- 注意：提交 `.github/workflows/**` 需要带 `workflow` scope 的 GitHub 令牌；当前环境令牌只有 `repo` 权限，因此工作流源码先归档在 `app-source/ci/hot-update.yml`，首次在 GitHub 网页新建该工作流文件粘贴内容（或授权后复制）即可长期自动运行。
 - 需要仓库 Secrets：`HOT_ED25519_PRIVATE_KEY`（Ed25519 私钥 PEM）、`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS`。
 - push main（`app-source/**` 变更）或手动 `workflow_dispatch` 后：自动构建 `ui-<ver>.zip`、`modules-<ver>.dex`、签名 `manifest.json` → 提交到 `gh-pages/update/`，并同步 `project/assets/home/` 到 gh-pages 根目录；同时跑 `build-apk.sh` 上传 APK 工件。
 - 版本号由 `1000 + GITHUB_RUN_NUMBER` 生成，必须单调递增；客户端只在 `manifest version > 本地版本` 时更新。
