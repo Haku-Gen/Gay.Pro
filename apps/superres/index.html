@@ -1,412 +1,779 @@
-<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#0e0923"><title>超分辨率超清 · 图片与视频</title>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI 超分辨率 · 巳泷资源库</title>
 <style>
-:root{--bg:#0e0923;--card:#171128;--line:#34295a;--txt:#f1edff;--mut:#a69bc8;--acc:#8b6cff;--acc2:#b79cff}
-*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#0e0923,#0a0718 60%);color:var(--txt);font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
-.top{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(14,9,35,.92);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-.back{width:36px;height:36px;border-radius:12px;border:1px solid var(--line);background:#171128;color:#fff;font-size:18px;display:grid;place-items:center;text-decoration:none}
-.top h1{font-size:16px;margin:0;flex:1}.tag{font-size:10.5px;padding:3px 8px;border-radius:99px;background:#2a1e4d;color:#c8b8ff}
-.wrap{max-width:920px;margin:0 auto;padding:12px 12px 60px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:12px}
-h2{font-size:13.5px;margin:0 0 8px;color:#e6ddff}
-.drop{border:1.5px dashed #564389;border-radius:14px;padding:22px 12px;text-align:center;background:#110b20;cursor:pointer}.drop b{display:block;font-size:14px;margin-bottom:4px}.drop span{font-size:11.5px;color:var(--mut)}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row>*{min-width:0}
-input[type=text],input[type=url],select,textarea{flex:1 1 160px;background:#0c0816;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:9px 10px;font:inherit}
-button{border:1px solid var(--line);background:#1b1430;color:#e8e1ff;border-radius:11px;padding:9px 13px;font:inherit;font-weight:600;cursor:pointer}button.pri{background:linear-gradient(135deg,#6d4dff,#a78bfa);border:0;color:#fff}button:disabled{opacity:.45}
-.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{border-radius:99px;padding:6px 12px;font-size:12px;background:#181228;color:#c9bdf0}.seg button.on{background:var(--acc);color:#fff;border-color:transparent}
-.slider-wrap{position:relative;overflow:hidden;border-radius:12px;background:#05030b;touch-action:none;user-select:none;margin-top:8px;display:flex;justify-content:center;align-items:center}
-.slider-wrap img,.slider-wrap video,.slider-wrap canvas{display:block;max-width:100%;max-height:60vh;width:auto;height:auto;pointer-events:none}
-.slider-wrap .after-layer{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;overflow:hidden}
-.slider-wrap .after-layer img,.slider-wrap .after-layer video{max-width:100%;max-height:60vh;width:auto;height:auto}
-.slider-wrap .after-layer canvas{max-width:100%;max-height:60vh;width:auto;height:auto}
-.slider-wrap .orig-layer{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;overflow:hidden}
-.divider{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.7);pointer-events:none;z-index:4}
-.divider:after{content:"⇔";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:#7c5cff;color:#fff;display:grid;place-items:center;font-size:15px;border:2px solid #fff}
-.badge{position:absolute;top:8px;font-size:10.5px;padding:3px 8px;border-radius:99px;background:rgba(10,7,24,.75);border:1px solid #4c3d7c;z-index:5}.badge.l{left:8px}.badge.r{right:8px}
-.range{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;z-index:6;margin:0}
-.hint{font-size:11.5px;color:var(--mut);margin-top:6px;line-height:1.6}
-.bar{height:7px;border-radius:99px;background:#261c44;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#6d4dff,#b79cff);transition:width .2s}
-.status{font-size:12px;color:#c7b8f2;margin-top:6px;min-height:18px}
-.row .chk{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#cbbff0;flex:0 0 auto}
-@media(max-width:520px){.top h1{font-size:14.5px}.card{padding:10px}.drop{padding:16px 10px}}
-</style></head><body>
-<header class="top"><a class="back" href="../../index.html" aria-label="返回资源库">‹</a><h1>超分辨率超清</h1><span class="tag">图片 · 视频</span></header>
-<main class="wrap">
-  <section class="card">
-    <h2>1. 选择图片或视频</h2>
-    <div class="drop" id="drop"><b>点击上传图片 / 视频，或把文件拖到这里</b><span>支持 JPG / PNG / WebP / GIF（首帧）/ MP4 / WebM / MOV（浏览器可解码的格式）</span><input type="file" id="file" accept="image/*,video/*" hidden></div>
-    <div class="row"><input type="url" id="url" placeholder="或粘贴图片 / 视频直链（https://...）"><button id="loadUrl">载入链接</button></div>
-    <div class="hint">嗅探下载或站外遇到图片/视频时，会先询问是否超分辨率；也可以在这里粘贴链接或上传本地文件。所有处理都在本机浏览器完成，不上传素材。</div>
-  </section>
-  <section class="card" id="opts" hidden>
-    <h2>2. 超分辨率设置</h2>
-    <div class="row"><span class="hint" style="margin:0">放大倍率</span><div class="seg" id="scaleSeg"><button type="button" data-scale="2" class="on">2×</button><button type="button" data-scale="3">3×</button><button type="button" data-scale="4">4×</button></div></div>
-    <div class="row"><span class="hint" style="margin:0">细节增强</span><input type="range" id="sharp" min="0" max="100" value="55" style="flex:1"><span id="sharpVal" class="hint" style="margin:0">55</span></div>
-    <div class="row"><span class="hint" style="margin:0">降噪</span><input type="range" id="denoise" min="0" max="100" value="25" style="flex:1"><span id="denoiseVal" class="hint" style="margin:0">25</span></div>
-    <div class="row"><button type="button" id="startBtn" class="pri">开始超分辨率</button><button type="button" id="resetBtn">重新选择</button><label class="chk"><input type="checkbox" id="aiMode"> 使用本地 AI 接口（可选）</label></div>
-    <div class="row" id="aiRow" hidden><input type="url" id="aiEp" placeholder="Real-ESRGAN / SD 放大兼容接口，如 http://127.0.0.1:7860/v1"><input type="text" id="aiKey" placeholder="API Key（留空不填）"></div>
-    <div class="bar"><i id="bar"></i></div><div class="status" id="status">等待选择素材</div>
-  </section>
-  <section class="card" id="previewCard" hidden>
-    <h2>3. 前后对比预览 <span class="hint" style="font-weight:400">（左右拖动分割线查看超清细节）</span></h2>
-    <div class="slider-wrap" id="sliderWrap">
-      <div class="orig-layer" id="origLayer"></div>
-      <div class="after-layer" id="afterLayer"></div>
-      <span class="badge l">原图 / 原视频</span><span class="badge r">超分辨率后</span>
-      <div class="divider" id="divider" style="left:50%"></div>
-      <input class="range" id="range" type="range" min="0" max="100" value="50" aria-label="前后对比分割线">
+:root{--bg:#0e0923;--bg2:#151033;--card:rgba(31,23,68,.86);--line:rgba(159,122,255,.22);--txt:#f0eaff;--muted:#a99cc6;--accent:#9f7aff;--accent2:#7c3aed;--ok:#39d98a;--err:#ff6b81;--warn:#ffcf5c;--r:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+body{min-height:100vh;background:radial-gradient(1200px 500px at 80% -10%,rgba(124,58,237,.32),transparent 60%),radial-gradient(800px 400px at -10% 20%,rgba(56,189,248,.12),transparent 55%),var(--bg);padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+a{color:var(--accent)}
+.wrap{max-width:880px;margin:0 auto;padding:0 14px}
+header{padding:22px 0 10px;display:flex;gap:12px;align-items:center}
+.logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(145deg,#8b5cf6,#4c1d95);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;box-shadow:0 8px 24px rgba(124,58,237,.35);flex:none}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+.sub{color:var(--muted);font-size:12px;margin-top:3px;line-height:1.5}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0;box-shadow:0 10px 28px rgba(0,0,0,.18);backdrop-filter:blur(8px)}
+.tabs{display:flex;gap:8px;background:rgba(20,14,46,.7);border:1px solid var(--line);padding:5px;border-radius:14px;margin:12px 0}
+.tab{flex:1;text-align:center;padding:10px 6px;border-radius:10px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;border:0;background:transparent;transition:.18s}
+.tab.on{background:linear-gradient(135deg,var(--accent2),#5b21b6);color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.35)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{min-width:0}
+.grow{flex:1}
+label.fld{display:block;font-size:12px;color:var(--muted);margin:10px 0 5px;font-weight:600;letter-spacing:.2px}
+select,input[type=text],input[type=number],textarea{width:100%;background:#171036;border:1px solid var(--line);border-radius:11px;color:var(--txt);padding:10px 11px;font-size:14px;outline:none;font-family:inherit}
+select:focus,input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(159,122,255,.14)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:#1a123b;color:var(--muted);font-size:13px;cursor:pointer;font-weight:600}
+.chip.on{background:rgba(124,58,237,.3);border-color:var(--accent);color:#fff}
+.chip:disabled{opacity:.35;cursor:not-allowed}
+.btn{border:0;border-radius:12px;padding:12px 16px;font-size:14px;font-weight:700;background:#241a4d;color:var(--txt);cursor:pointer;font-family:inherit;border:1px solid var(--line);transition:.15s}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:linear-gradient(135deg,#8b5cf6,#6d28d9);border-color:transparent;color:#fff;box-shadow:0 6px 18px rgba(124,58,237,.35)}
+.btn.small{padding:8px 12px;font-size:12.5px;border-radius:10px}
+.btn.danger{color:#ff9aa8;border-color:rgba(255,107,129,.35);background:rgba(255,107,129,.1)}
+.btn.ok{color:#c9ffe4;border-color:rgba(57,217,138,.35);background:rgba(57,217,138,.12)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.model-line{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(159,122,255,.14);color:#d9c9ff;border:1px solid var(--line);white-space:nowrap}
+.badge.ok{background:rgba(57,217,138,.12);color:#98f4c6;border-color:rgba(57,217,138,.25)}
+.badge.warn{background:rgba(255,207,92,.12);color:#ffe6a6;border-color:rgba(255,207,92,.25)}
+.badge.err{background:rgba(255,107,129,.12);color:#ffb3be;border-color:rgba(255,107,129,.3)}
+.banner{padding:11px 12px;border-radius:12px;font-size:12.5px;line-height:1.6;margin:10px 0;border:1px solid var(--line);background:rgba(159,122,255,.1);color:#ddd2ff}
+.banner.warn{background:rgba(255,207,92,.09);border-color:rgba(255,207,92,.25);color:#ffe6b5}
+.banner.err{background:rgba(255,107,129,.09);border-color:rgba(255,107,129,.25);color:#ffc0c9}
+.drop{border:1.5px dashed rgba(159,122,255,.4);border-radius:14px;padding:18px 12px;text-align:center;background:rgba(20,13,48,.55);cursor:pointer;transition:.18s}
+.drop:hover{border-color:var(--accent);background:rgba(124,58,237,.12)}
+.drop .big{font-size:28px;margin-bottom:6px}
+.drop .t{font-size:14px;font-weight:700}
+.drop .d{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5}
+input[type=file]{display:none}
+.preview{margin-top:10px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#0b071d;display:none}
+.preview img{display:block;width:100%;max-height:260px;object-fit:contain}
+.file-meta{font-size:12px;color:var(--muted);margin-top:7px;line-height:1.55;word-break:break-all}
+.progress-wrap{margin-top:12px;display:none}
+.pbar{height:9px;background:#1b133d;border-radius:99px;overflow:hidden;border:1px solid var(--line)}
+.pfill{height:100%;width:0%;background:linear-gradient(90deg,#7c3aed,#c084fc);transition:width .25s;border-radius:99px}
+.pmeta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+.pmeta .msg{flex:1;word-break:break-all}
+.result{margin-top:12px;display:none}
+.result-card{border:1px solid rgba(57,217,138,.3);background:rgba(57,217,138,.06);border-radius:14px;padding:12px;margin-top:10px}
+.result-card h3{margin:0 0 6px;font-size:14px;color:#b9ffdc}
+.result-img{display:block;width:100%;max-height:320px;object-fit:contain;border-radius:10px;background:#0b071d;border:1px solid var(--line);margin:8px 0}
+.kv{font-size:12px;color:var(--muted);line-height:1.7;word-break:break-all}
+.adv{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+details summary{cursor:pointer;font-size:13px;font-weight:700;color:#d6c8ff;padding:4px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:480px){.grid2{grid-template-columns:1fr}.wrap{padding:0 11px}header{padding:16px 0 6px}h1{font-size:18px}}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#241a4d;border:1px solid var(--line);color:#fff;padding:10px 16px;border-radius:99px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:99;max-width:88vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0}
+.switch .lbl{font-size:13px;font-weight:600}
+.switch small{display:block;color:var(--muted);font-weight:400;font-size:11.5px;margin-top:2px;line-height:1.45}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.hint{font-size:11.5px;color:var(--muted);line-height:1.65;margin-top:8px}
+.err-text{color:#ffb3be}
+.ok-text{color:#98f4c6}
+.hidden{display:none!important}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:5px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">巳</div>
+    <div>
+      <h1>AI 超分辨率</h1>
+      <div class="sub">ALH Pro 1.1.3 引擎 · 图片 / 视频 AI 超分 · 模型按需下载 · 巳泷资源库</div>
     </div>
-    <div class="row"><button type="button" id="downloadBtn" class="pri">保存下载超清文件</button><span class="hint" id="outInfo" style="margin:0"></span></div>
-    <div class="hint" id="videoNote" hidden>视频超分在浏览器内逐帧用 Canvas 放大并录制为 WebM（不含原音轨）；大视频会比较耗时，建议先试短视频。如需 AI 模型级超分，可勾选「使用本地 AI 接口」并填写 Real-ESRGAN 兼容服务。</div>
+  </header>
+
+  <div id="envBanner" class="banner">正在检测 APP 原生引擎…</div>
+
+  <div class="tabs">
+    <button class="tab on" id="tabImage">图片超分</button>
+    <button class="tab" id="tabVideo">视频超分</button>
+  </div>
+
+  <!-- 模型选择 -->
+  <div class="card" id="modelCard">
+    <div class="row">
+      <div class="grow">
+        <label class="fld" style="margin-top:0">超分模型</label>
+        <select id="modelSel"></select>
+      </div>
+      <button class="btn small primary" id="modelDownloadBtn" style="margin-top:18px">下载模型</button>
+    </div>
+    <div class="model-line">
+      <span id="modelDesc" class="grow">—</span>
+      <span id="modelState" class="badge">检测中</span>
+    </div>
+    <div class="progress-wrap" id="modelProgressWrap">
+      <div class="pbar"><div class="pfill" id="modelFill"></div></div>
+      <div class="pmeta"><span class="msg" id="modelMsg">下载中…</span><span id="modelPct">0%</span></div>
+    </div>
+    <div class="hint">首次使用某个模型需联网下载到手机本地（一次下载，后续离线使用）；模型来自 ALH Pro 1.1.3，支持自动镜像回退与 SHA-256 校验。</div>
+  </div>
+
+  <!-- 图片面板 -->
+  <section id="panelImage">
+    <div class="card">
+      <label class="fld" style="margin-top:0">选择图片</label>
+      <div class="drop" id="imgDrop">
+        <div class="big">🖼️</div>
+        <div class="t">点击选择图片</div>
+        <div class="d">支持 JPG / PNG / WebP；会读取 EXIF 自动摆正</div>
+      </div>
+      <input type="file" id="imgFile" accept="image/*">
+      <div class="preview" id="imgPreview"><img id="imgPreviewImg" alt="原图预览"></div>
+      <div class="file-meta" id="imgMeta"></div>
+
+      <label class="fld">放大倍率</label>
+      <div class="chips" id="imgScales">
+        <button class="chip" data-scale="2">2×</button>
+        <button class="chip on" data-scale="3">3×</button>
+        <button class="chip" data-scale="4">4×</button>
+      </div>
+
+      <div class="grid2">
+        <div>
+          <label class="fld">输出格式</label>
+          <select id="imgFormat"><option value="png">PNG（推荐，支持透明）</option><option value="jpg">JPG（体积更小）</option></select>
+        </div>
+        <div>
+          <label class="fld">输出文件名（可留空）</label>
+          <input type="text" id="imgOutName" placeholder="自动命名">
+        </div>
+      </div>
+
+      <details class="adv">
+        <summary>高级参数（设备 / 线程）</summary>
+        <div class="grid2">
+          <div><label class="fld">推理设备</label><select id="imgDevice"><option value="auto">自动（优先 GPU/Vulkan，失败回退 CPU）</option><option value="gpu">GPU / Vulkan</option><option value="cpu">CPU</option><option value="npu">NPU（兼容模式）</option></select></div>
+          <div><label class="fld">CPU 线程数（0=自动）</label><input type="number" id="imgThreads" min="0" max="8" value="0"></div>
+        </div>
+      </details>
+
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary grow" id="imgStart">开始 AI 超分</button>
+        <button class="btn danger hidden" id="imgCancel">停止</button>
+      </div>
+
+      <div class="progress-wrap" id="imgProgress">
+        <div class="pbar"><div class="pfill" id="imgFill"></div></div>
+        <div class="pmeta"><span class="msg" id="imgMsg">等待开始…</span><span id="imgPct">0%</span></div>
+      </div>
+
+      <div class="result" id="imgResult">
+        <div class="result-card">
+          <h3>超分完成</h3>
+          <img class="result-img" id="imgResultImg" alt="超分结果">
+          <div class="kv" id="imgResultMeta"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn primary grow" id="imgDownload">保存 / 下载结果</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
-</main>
+
+  <!-- 视频面板 -->
+  <section id="panelVideo" class="hidden">
+    <div class="card">
+      <label class="fld" style="margin-top:0">视频来源</label>
+      <div class="chips" id="vidSourceTabs">
+        <button class="chip on" data-src="file">本地视频文件</button>
+        <button class="chip" data-src="url">视频直链 URL</button>
+      </div>
+
+      <div id="vidFileBox" style="margin-top:10px">
+        <div class="drop" id="vidDrop">
+          <div class="big">🎬</div>
+          <div class="t">点击选择视频</div>
+          <div class="d">支持 MP4 / MOV / MKV / WebM 等（以手机解码器为准）</div>
+        </div>
+        <input type="file" id="vidFile" accept="video/*">
+        <div class="file-meta" id="vidMeta"></div>
+      </div>
+
+      <div id="vidUrlBox" class="hidden" style="margin-top:10px">
+        <label class="fld">视频直链（http/https）</label>
+        <input type="text" id="vidUrl" placeholder="https://.../video.mp4">
+        <label class="fld">文件名（可选）</label>
+        <input type="text" id="vidUrlName" placeholder="video.mp4">
+        <div class="hint">填写 mp4 等媒体直链；如果是推特/抖音网页链接，请先用首页下载工具保存到本地，再选择“本地视频文件”（或使用工具解析出的直链）。</div>
+      </div>
+
+      <label class="fld">放大倍率</label>
+      <div class="chips" id="vidScales">
+        <button class="chip on" data-scale="2">2×</button>
+        <button class="chip" data-scale="3">3×</button>
+        <button class="chip" data-scale="4">4×</button>
+      </div>
+
+      <div class="grid2">
+        <div>
+          <label class="fld">分块大小（输入像素）</label>
+          <select id="vidTile">
+            <option value="0">自动（按模型推荐）</option>
+            <option value="128">128（省内存）</option>
+            <option value="192">192</option>
+            <option value="256">256（均衡）</option>
+            <option value="384">384（高内存）</option>
+            <option value="512">512（仅大内存设备）</option>
+          </select>
+        </div>
+        <div>
+          <label class="fld">输出编码</label>
+          <select id="vidCodec">
+            <option value="auto">自动（H.264 兼容性最好）</option>
+            <option value="h264">H.264 / AVC</option>
+            <option value="h265">H.265 / HEVC（体积更小）</option>
+            <option value="av1">AV1（需设备支持）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="switch">
+        <div class="lbl">保留音频<small>复制原视频音轨到输出 MP4（若原片无音轨则忽略）</small></div>
+        <input type="checkbox" id="vidKeepAudio" checked>
+      </div>
+
+      <details class="adv" open>
+        <summary>视频编码与画质参数</summary>
+        <div class="grid2">
+          <div>
+            <label class="fld">画质档位</label>
+            <select id="vidQuality">
+              <option value="60">省流（60）</option>
+              <option value="75">标准（75）</option>
+              <option value="85" selected>高画质（85）</option>
+              <option value="92">极高（92）</option>
+            </select>
+          </div>
+          <div>
+            <label class="fld">码率 Mbps（0=由画质档位自动）</label>
+            <input type="number" id="vidBitrate" min="0" max="250" step="0.5" value="0">
+          </div>
+          <div>
+            <label class="fld">码率模式</label>
+            <select id="vidMode">
+              <option value="auto">自动</option>
+              <option value="vbr">VBR 动态码率</option>
+              <option value="cbr">CBR 固定码率</option>
+              <option value="cq">CQ 恒定质量（设备支持时生效）</option>
+            </select>
+          </div>
+          <div>
+            <label class="fld">关键帧间隔（秒）</label>
+            <input type="number" id="vidKey" min="1" max="10" value="2">
+          </div>
+          <div>
+            <label class="fld">推理设备</label>
+            <select id="vidDevice"><option value="auto">自动（优先 GPU/Vulkan，失败回退 CPU）</option><option value="gpu">GPU / Vulkan</option><option value="cpu">CPU</option><option value="npu">NPU（兼容模式）</option></select>
+          </div>
+          <div>
+            <label class="fld">线程数（0=自动）</label>
+            <input type="number" id="vidThreads" min="0" max="8" value="0">
+          </div>
+        </div>
+        <label class="fld">输出文件名（可留空）</label>
+        <input type="text" id="vidOutName" placeholder="自动命名">
+        <div class="hint">码率范围 0.5–250 Mbps；视频输出分辨率上限 4K，超过会提示。NPU 选项在不支持的机型自动使用 GPU/CPU 兼容执行。</div>
+      </details>
+
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary grow" id="vidStart">开始 AI 视频超分</button>
+        <button class="btn hidden" id="vidPause">暂停</button>
+        <button class="btn danger hidden" id="vidCancel">停止</button>
+      </div>
+
+      <div class="progress-wrap" id="vidProgress">
+        <div class="pbar"><div class="pfill" id="vidFill"></div></div>
+        <div class="pmeta"><span class="msg" id="vidMsg">等待开始…</span><span id="vidPct">0%</span></div>
+      </div>
+
+      <div class="result" id="vidResult">
+        <div class="result-card">
+          <h3>视频超分完成</h3>
+          <div class="kv" id="vidResultMeta"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn primary grow" id="vidDownload">保存 / 下载到 Download 目录</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint">视频超分较耗时：请保持页面在前台或后台运行且不要划掉 APP；暂停/停止会安全结束当前编码并清理半成品。</div>
+    </div>
+  </section>
+
+  <div class="hint" style="text-align:center;margin-top:14px">图片来源：ALH Pro Mobile v1.1.3（GPL-3.0）· 模型按需下载，不上传你的图片/视频到服务器</div>
+</div>
+<div class="toast" id="toast"></div>
+
 <script>
 (function(){
-  "use strict";
-  const $=id=>document.getElementById(id);
-  const state={file:null,url:'',kind:'image',el:null,resultUrl:'',resultBlob:null,resultMime:'image/png',outW:0,outH:0,busy:false,scale:2,tainted:false,sourceBlob:null,sourceRevoke:[],origPreview:'',effScale:0,opW:0,opH:0};
-  const drop=$('drop'),fileIn=$('file'),urlIn=$('url');
-  function toast(t){ $('status').textContent=t; }
-  function status(t,p){ $('status').textContent=t; if(typeof p==='number')$('bar').style.width=Math.max(0,Math.min(100,p))+'%'; }
-  function revokeUrl(u){ if(u&&u.startsWith('blob:')){try{URL.revokeObjectURL(u)}catch(e){}} }
-  function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
-  drop.onclick=()=>fileIn.click();
-  drop.ondragover=e=>{e.preventDefault();drop.style.borderColor='#8b6cff'};
-  drop.ondragleave=()=>drop.style.borderColor='';
-  drop.ondrop=e=>{e.preventDefault();drop.style.borderColor='';const f=e.dataTransfer.files&&e.dataTransfer.files[0];if(f)loadFile(f)};
-  fileIn.onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)loadFile(f);fileIn.value=''};
-  $('loadUrl').onclick=()=>{const u=urlIn.value.trim();if(!u){toast('请粘贴图片或视频直链');return;}loadSource(u,false)};
-  $('scaleSeg').onclick=e=>{const b=e.target.closest('[data-scale]');if(!b)return;state.scale=Number(b.dataset.scale)||2;[...$('scaleSeg').children].forEach(x=>x.classList.toggle('on',x===b))};
-  $('sharp').oninput=()=>$('sharpVal').textContent=$('sharp').value;
-  $('denoise').oninput=()=>$('denoiseVal').textContent=$('denoise').value;
-  $('aiMode').onchange=()=>{$('aiRow').hidden=!$('aiMode').checked};
-  $('range').oninput=()=>setSplit(Number($('range').value));
-  function setSplit(v){ $('divider').style.left=v+'%'; $('afterLayer').style.clipPath=`inset(0 0 0 ${v}%)`; $('origLayer').style.clipPath=`inset(0 ${100-v}% 0 0)`; }
-  $('resetBtn').onclick=()=>location.reload();
-  const isVideoSrc=s=>/^data:video\//i.test(s)||/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(s)||state.kind==='video';
-  function detectKind(f){ return (f&&f.type||'').startsWith('video/')?'video':'image'; }
-  async function fetchBlobUrl(src,timeoutMs){
-    const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
-    const timer=setTimeout(()=>{try{ctrl&&ctrl.abort()}catch(e){}},timeoutMs||22000);
-    try{
-      const r=await fetch(src,{method:'GET',credentials:'omit',signal:ctrl?ctrl.signal:undefined});
-      if(!r.ok)throw new Error('HTTP '+r.status);
-      const blob=await r.blob();
-      if(!blob||!blob.size)throw new Error('empty response');
-      if(blob.size>=6*1024*1024 && state.kind==='video'){ /* SilongCors 桥上限 6MB，截断的视频不能用于解码 */ throw new Error('视频文件超过内置桥接上限'); }
-      const u=URL.createObjectURL(blob);
-      return {url:u,blob:blob};
-    } finally { clearTimeout(timer); }
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const nativeOK = !!(window.SilongNative && typeof window.SilongNative.srModels === 'function');
+  let models = [];
+  let currentTab = 'image';
+  let imgFileObj = null, vidFileObj = null;
+  let imgScaleVal = 3, vidScaleVal = 2;
+  let vidSource = 'file';
+  let imgJobId = null, vidJobId = null;
+  let imgPollTimer = null, vidPollTimer = null, modelPollTimer = null;
+  let imgResultData = null;
+
+  function toast(msg, ms){
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._tm); t._tm = setTimeout(()=>t.classList.remove('show'), ms || 2600);
   }
-  function loadImageElement(src,cross){
-    return new Promise((res,rej)=>{
-      const img=new Image(); if(cross)img.crossOrigin='anonymous'; img.decoding='async'; img.onload=()=>res(img);
-      img.onerror=()=>rej(new Error(cross?'图片跨域加载失败':'图片加载失败'));
-      img.src=src;
+  function fmtSize(n){ if(!n) return '0 B'; if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(1)+' KB'; if(n<1073741824) return (n/1048576).toFixed(2)+' MB'; return (n/1073741824).toFixed(2)+' GB'; }
+  function safeJson(str){ try { return JSON.parse(str); } catch(e) { return {ok:false,error:String(str||'返回格式错误')}; } }
+  function callNative(fn, args){ try { return window.SilongNative[fn].apply(window.SilongNative, args || []); } catch(e) { return JSON.stringify({ok:false,error:e.message||String(e)}); } }
+  function setBanner(text, cls){ const b=$('envBanner'); b.textContent=text; b.className='banner'+(cls?' '+cls:''); }
+
+  if(!nativeOK){
+    setBanner('当前是浏览器网页环境：未检测到「巳泷资源库」APP 原生 AI 引擎。图片仅提供 Canvas 降级放大（非 AI，不会补充真实细节）；视频 AI 超分需安装 APP 后使用。','warn');
+    $('modelCard').classList.add('hidden');
+    $('imgDevice').closest('details').classList.add('hidden');
+    $('vidStart').disabled = true;
+    document.querySelectorAll('#panelVideo .drop, #vidUrl, #vidUrlName').forEach(e=>e.style.pointerEvents='none');
+    const note = document.createElement('div'); note.className='banner warn';
+    note.textContent='网页环境不支持视频 AI 超分；请在 APP 内进入「AI 超分辨率」使用本机 ncnn 模型引擎。';
+    $('panelVideo').prepend(note);
+  } else {
+    setBanner('已连接 APP 原生 ncnn AI 引擎（arm64）：图片/视频在本机离线推理，模型首次使用需下载。','');
+    const t = callNative('hotStatus', []);
+    // 仅显示连接成功，不显示内部标识
+  }
+
+  // ---------------- 模型管理 ----------------
+  function findModel(key){ return models.find(m => m.key === key) || null; }
+  function currentModel(){
+    const sel = $('modelSel'); if(!sel) return null;
+    return findModel(sel.value);
+  }
+  function loadModels(keepKey, cb){
+    if(!nativeOK) return;
+    const r = safeJson(callNative('srModels', []));
+    if(r.models){ models = r.models; } else if(Array.isArray(r)){ models = r; }
+    const sel = $('modelSel'); const prev = keepKey || sel.value || 'general-x4v3';
+    sel.innerHTML = '';
+    models.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.key;
+      opt.textContent = m.label + ' · ' + (m.video ? '图片/视频' : '仅图片') + ' · ' + m.scales.map(s=>s+'×').join('/');
+      sel.appendChild(opt);
     });
+    if(prev && models.some(m=>m.key===prev)) sel.value = prev;
+    const v = currentModel();
+    if(v && currentTab === 'video' && !v.video){ const first = models.find(m=>m.video); if(first) sel.value = first.key; }
+    updateModelUI();
+    if(cb) cb();
   }
-  function loadVideoElement(src,cross){
-    return new Promise((res,rej)=>{
-      const v=document.createElement('video'); if(cross)v.crossOrigin='anonymous'; v.preload='metadata'; v.playsInline=true; v.muted=true;
-      let done=false; const timer=setTimeout(()=>{ if(done)return; done=true; try{v.src=''}catch(e){} rej(new Error('视频加载超时')); },18000);
-      v.onloadedmetadata=()=>{ if(done)return; done=true; clearTimeout(timer); res(v); };
-      v.onerror=()=>{ if(done)return; done=true; clearTimeout(timer); rej(new Error(cross?'视频跨域加载失败':'视频加载失败')); };
-      v.src=src; try{v.load()}catch(e){}
-    });
-  }
-  async function loadFile(f){
-    if(state.busy)return;
-    state.file=f; state.kind=detectKind(f);
-    const u=URL.createObjectURL(f); await loadSource(u,true);
-  }
-  async function loadSource(src,isBlob){
-    if(state.busy)return;
-    try{
-      toast('正在载入素材…');
-      cleanup();
-      state.kind=isVideoSrc(src)?'video':'image';
-      const isRemote=/^https?:/i.test(src);
-      const isData=/^data:/i.test(src);
-      let directNoCors=false;
-      if(state.kind==='image'){
-        let img=null, blob=null, blobUrl=null;
-        if(isBlob||isData){ img=await loadImageElement(src,false); }
-        else if(isRemote){
-          try{ const got=await fetchBlobUrl(src,22000); blob=got.blob; blobUrl=got.url; img=await loadImageElement(blobUrl,false); }
-          catch(e0){ blob=null; blobUrl=null; try{ img=await loadImageElement(src,true); }catch(e1){ img=await loadImageElement(src,false); directNoCors=true; } }
-        } else { img=await loadImageElement(src,false); }
-        if(!isBlob) state.file=null;
-        state.url=isBlob?'':src; state.el=img; state.tainted=directNoCors; state.sourceBlob=blob;
-        if(blobUrl){ state.sourceRevoke.push(blobUrl); }
-        $('opts').hidden=false; $('previewCard').hidden=true;
-        toast(`已载入图片：${img.naturalWidth}×${img.naturalHeight}${directNoCors?'（跨域受限，仅可预览；请下载原图或上传本地文件再导出）':''}，选择倍率后点「开始超分辨率」`);
-      } else {
-        let v=null, blob=null, blobUrl=null, okCross=false;
-        if(isBlob||isData){ v=await loadVideoElement(src,false); }
-        else if(isRemote){
-          try{ v=await loadVideoElement(src,true); okCross=true; }
-          catch(e0){
-            try{ const got=await fetchBlobUrl(src,26000); blob=got.blob; blobUrl=got.url; v=await loadVideoElement(blobUrl,false); }
-            catch(e1){ v=await loadVideoElement(src,false); directNoCors=true; }
-          }
-        } else { v=await loadVideoElement(src,false); }
-        if(!isBlob) state.file=null;
-        state.url=isBlob?'':src; state.el=v; state.tainted=directNoCors; state.sourceBlob=blob;
-        if(blobUrl) state.sourceRevoke.push(blobUrl);
-        $('opts').hidden=false; $('previewCard').hidden=true;
-        toast(`已载入视频：${v.videoWidth}×${v.videoHeight} · ${Math.round(v.duration||0)} 秒${directNoCors?'（跨域受限，请下载视频或上传本地文件再导出）':''}；点「开始超分辨率」逐帧放大`);
-      }
-    }catch(e){ toast('载入失败：'+(e&&e.message?e.message:e)); }
-  }
-  function cleanup(){
-    try{if(state.el&&state.el.pause)state.el.pause()}catch(e){}
-    revokeUrl(state.resultUrl);
-    revokeUrl(state.origPreview); state.origPreview='';
-    (state.sourceRevoke||[]).forEach(revokeUrl); state.sourceRevoke=[];
-    state.resultUrl=''; state.resultBlob=null; state.sourceBlob=null; state.tainted=false; state.el=null; state.url='';
-    $('origLayer').innerHTML=''; $('afterLayer').innerHTML='';
-    state.outW=0; state.outH=0; state.effScale=0; state.opW=0; state.opH=0;
-  }
-  function makeCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
-  async function upscaleImage(img,scale,sharp,denoise,onProgress){
-    const maxDim=3600, maxPixels=10000000;
-    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
-    if(!w||!h)throw new Error('图片尺寸无效');
-    let s=Math.min(scale,maxDim/w,maxDim/h);
-    if(w*h*s*s>maxPixels) s=Math.sqrt(maxPixels/(w*h));
-    s=Math.max(1,s);
-    const outW=Math.max(1,Math.round(w*s)), outH=Math.max(1,Math.round(h*s));
-    let src=img;
-    if(s>=2.5){
-      const mw=Math.max(1,Math.round(w*Math.sqrt(s))), mh=Math.max(1,Math.round(h*Math.sqrt(s)));
-      const mid=makeCanvas(mw,mh), mc=mid.getContext('2d');
-      mc.imageSmoothingEnabled=true; mc.imageSmoothingQuality='high'; mc.drawImage(src,0,0,mw,mh); src=mid;
+  function updateModelUI(){
+    const m = currentModel();
+    if(!m) return;
+    $('modelDesc').textContent = m.desc || '';
+    const st = $('modelState');
+    if(m.ready){ st.className='badge ok'; st.textContent='已下载 ' + fmtSize(m.totalBytes); $('modelDownloadBtn').classList.add('hidden'); }
+    else {
+      st.className='badge warn'; st.textContent='未下载 · 需 ' + fmtSize(m.totalBytes || 0) + (m.readyFiles ? '（'+m.readyFiles+'/'+m.files+'）' : '');
+      $('modelDownloadBtn').classList.remove('hidden');
+      $('modelDownloadBtn').disabled = false;
+      $('modelDownloadBtn').textContent = m.readyFiles ? '继续下载模型' : '下载模型';
     }
-    const c=makeCanvas(outW,outH), ctx=c.getContext('2d',{willReadFrequently:true});
-    ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high'; ctx.drawImage(src,0,0,outW,outH);
-    if(onProgress)onProgress(0.12);
-    const amount=(sharp/100)*0.85, den=denoise/100;
-    if(amount>0.02||den>0.02){
-      let id;
-      try{ id=ctx.getImageData(0,0,outW,outH); }catch(e){ throw new Error('该图片受跨域限制，无法导出超分结果；请先下载原图或上传本地文件'); }
-      const d=id.data, copy=new Uint8ClampedArray(d), W=outW, H=outH;
-      const CHUNK=20;
-      for(let y0=1;y0<H-1;y0+=CHUNK){
-        const yEnd=Math.min(H-1,y0+CHUNK);
-        for(let y=y0;y<yEnd;y++){
-          const row=y*W;
-          for(let x=1;x<W-1;x++){
-            const i=(row+x)*4;
-            for(let k=0;k<3;k++){
-              const c0=copy[i+k], l=copy[i-4+k], r=copy[i+4+k], u=copy[i-W*4+k], dn=copy[i+W*4+k];
-              let v=c0;
-              if(den>0.02){const avg=(l+r+u+dn)/4; v=v*(1-den*0.65)+avg*den*0.65;}
-              if(amount>0.02){const blur=(l+r+u+dn)/4; v=v+(c0-blur)*amount*1.8;}
-              d[i+k]=v<0?0:v>255?255:v;
-            }
-          }
-        }
-        if(onProgress)onProgress(0.12+0.78*(yEnd/Math.max(1,H)));
-        await sleep(0);
-      }
-      ctx.putImageData(id,0,0);
-    }
-    if(onProgress)onProgress(1);
-    return {canvas:c,scale:s,outW:outW,outH:outH};
+    // 可用倍率
+    const scales = m.scales || [2,3,4];
+    document.querySelectorAll('#imgScales .chip').forEach(b => {
+      const s = parseInt(b.dataset.scale,10);
+      b.disabled = !scales.includes(s);
+      if(b.disabled && b.classList.contains('on')) b.classList.remove('on');
+    });
+    if(!scales.includes(imgScaleVal)){ imgScaleVal = scales[0]; const b = document.querySelector('#imgScales .chip[data-scale="'+imgScaleVal+'"]'); if(b) b.classList.add('on'); }
+    document.querySelectorAll('#vidScales .chip').forEach(b => {
+      const s = parseInt(b.dataset.scale,10);
+      b.disabled = !scales.includes(s);
+      if(b.disabled && b.classList.contains('on')) b.classList.remove('on');
+    });
+    if(!scales.includes(vidScaleVal)){ vidScaleVal = scales[0]; const b = document.querySelector('#vidScales .chip[data-scale="'+vidScaleVal+'"]'); if(b) b.classList.add('on'); }
   }
-  function canvasToBlob(canvas,type){
-    return new Promise((res,rej)=>{
-      try{
-        canvas.toBlob(b=>{ if(b&&b.size)res(b); else rej(new Error('图片导出失败：画布过大或内存不足，请降低倍率后重试')); },type,'image/png');
-      }catch(e){ rej(new Error('图片导出失败：'+(e&&e.message?e.message:e))); }
+  $('modelSel').addEventListener('change', updateModelUI);
+  $('modelDownloadBtn').addEventListener('click', function(){
+    const m = currentModel(); if(!m || !nativeOK) return;
+    if(modelPollTimer) return;
+    const r = safeJson(callNative('srDownloadModel', [m.key]));
+    if(!r.ok){ toast('下载启动失败：' + (r.error || '未知错误')); return; }
+    const jobId = r.id || r.jobId;
+    $('modelDownloadBtn').disabled = true; $('modelDownloadBtn').textContent = '下载中…';
+    $('modelProgressWrap').style.display = 'block';
+    $('modelFill').style.width = '0%'; $('modelMsg').textContent = '正在准备下载…'; $('modelPct').textContent = '0%';
+    modelPollTimer = setInterval(() => {
+      const s = safeJson(callNative('srJobStatus', [jobId]));
+      if(!s.ok){ clearInterval(modelPollTimer); modelPollTimer = null; $('modelDownloadBtn').disabled = false; updateModelUI(); return; }
+      const p = Math.max(0, Math.min(100, s.progress || 0));
+      $('modelFill').style.width = p + '%'; $('modelPct').textContent = p + '%';
+      $('modelMsg').textContent = s.message || s.phase || '下载中…';
+      if(s.state === 'done'){
+        clearInterval(modelPollTimer); modelPollTimer = null;
+        $('modelMsg').textContent = '下载完成并已校验';
+        $('modelDownloadBtn').disabled = false;
+        loadModels(m.key);
+        toast(m.label + ' 模型已就绪');
+        setTimeout(()=>{ $('modelProgressWrap').style.display='none'; }, 1200);
+      } else if(s.state === 'error' || s.state === 'cancelled'){
+        clearInterval(modelPollTimer); modelPollTimer = null;
+        $('modelMsg').textContent = '下载失败：' + (s.error || s.message || '未知错误');
+        $('modelDownloadBtn').disabled = false; updateModelUI();
+        toast('模型下载失败，请检查网络后重试');
+      }
+    }, 500);
+  });
+
+  // ---------------- Tab / scale / source 切换 ----------------
+  function setTab(tab){
+    currentTab = tab;
+    $('tabImage').classList.toggle('on', tab === 'image');
+    $('tabVideo').classList.toggle('on', tab === 'video');
+    $('panelImage').classList.toggle('hidden', tab !== 'image');
+    $('panelVideo').classList.toggle('hidden', tab !== 'video');
+    const m = currentModel();
+    if(tab === 'video' && m && !m.video){
+      const first = models.find(x => x.video);
+      if(first){ $('modelSel').value = first.key; updateModelUI(); }
+    }
+    if(nativeOK && tab === 'video' && m && !m.video) toast('当前模型仅支持图片，已自动切换到可用视频模型');
+  }
+  $('tabImage').addEventListener('click', ()=>setTab('image'));
+  $('tabVideo').addEventListener('click', ()=>setTab('video'));
+  function bindChipGroup(elId, onPick){
+    const el = $(elId);
+    el.addEventListener('click', e => {
+      const b = e.target.closest('.chip'); if(!b || b.disabled) return;
+      el.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+      b.classList.add('on'); onPick(b);
     });
   }
-  async function aiUpscaleImage(img,scale,ep,key,sourceBlob){
-    let base=String(ep||'').trim().replace(/\/+$/,''); if(!base)throw new Error('请填写本地 AI 接口地址');
-    let url=base; if(/\/(upscale|infer|img2img)$/i.test(base)){} else if(/\/v1$/i.test(base)) url=base+'/upscale'; else url=base+'/upscale';
-    let blob=sourceBlob;
-    if(!blob){ const r0=await fetch(img.src); if(!r0.ok)throw new Error('读取原图失败'); blob=await r0.blob(); }
-    const fd=new FormData(); fd.append('image',blob,'input.png'); fd.append('scale',String(scale)); fd.append('model','realesrgan');
-    const headers={}; if(key)headers.Authorization='Bearer '+key;
-    const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
-    const timer=setTimeout(()=>{try{ctrl&&ctrl.abort()}catch(e){}},120000);
-    try{
-      const r=await fetch(url,{method:'POST',headers,body:fd,signal:ctrl?ctrl.signal:undefined});
-      if(!r.ok)throw new Error('AI 接口 HTTP '+r.status);
-      const ct=r.headers.get('content-type')||'';
-      if(ct.includes('application/json')){
-        const d=await r.json(); const u=d.url||d.image_url||d.image||(d.data&&d.data[0]&&d.data[0].url);
-        if(!u)throw new Error('AI 接口响应里没有图片地址');
-        const full=u.startsWith('data:')||u.startsWith('http')?u:new URL(u,url).href;
-        try{ return await loadImageElement(full,true); }
-        catch(e){ const got=await fetchBlobUrl(full,30000); state.sourceRevoke.push(got.url); return await loadImageElement(got.url,false); }
-      }
-      const b=await r.blob(); const im=new Image(); const bu=URL.createObjectURL(b); state.sourceRevoke.push(bu); im.src=bu;
-      await new Promise((res,rej)=>{im.onload=res;im.onerror=()=>rej(new Error('AI 返回的图片无法解码'))});
-      return im;
-    } finally { clearTimeout(timer); }
-  }
-  async function startImage(){
-    const img=state.el;
-    if(state.tainted) throw new Error('该网络图片禁止跨域读取，请先下载原图或上传本地文件再超分');
-    const sharp=Number($('sharp').value),denoise=Number($('denoise').value);
-    const opW=img.naturalWidth||img.width, opH=img.naturalHeight||img.height;
-    status('正在超分辨率处理图片…',10);
-    let outImg=null;
-    if($('aiMode').checked){
-      try{ outImg=await aiUpscaleImage(img,state.scale,$('aiEp').value.trim(),$('aiKey').value.trim(),state.sourceBlob); }
-      catch(e){ toast('AI 接口失败（'+(e&&e.message?e.message:e)+'），已自动改用本机增强引擎'); outImg=null; }
-    }
-    let canvas, eff=0;
-    if(outImg){
-      canvas=makeCanvas(outImg.naturalWidth,outImg.naturalHeight);
-      canvas.getContext('2d').drawImage(outImg,0,0);
-      eff=outImg.naturalWidth/opW;
-      status('正在导出图片…',88);
-    } else {
-      const r=await upscaleImage(img,state.scale,sharp,denoise,p=>status('正在增强细节…',10+p*76));
-      canvas=r.canvas; eff=r.scale;
-    }
-    const blob=await canvasToBlob(canvas,'image/png');
-    state.resultBlob=blob; state.resultUrl=URL.createObjectURL(blob); state.resultMime='image/png';
-    state.outW=canvas.width; state.outH=canvas.height; state.effScale=eff; state.opW=opW; state.opH=opH;
-    const orig=state.file?URL.createObjectURL(state.file):(state.url||img.src);
-    if(state.file) state.origPreview=orig;
-    showCompare(orig,state.resultUrl,'image');
-    const ratio=eff&&Math.abs(eff-state.scale)>0.01?` · 实际 ${eff.toFixed(2)}×（已按内存上限自动缩放）`:'';
-    $('outInfo').textContent=`输出 ${canvas.width}×${canvas.height} PNG · ${(blob.size/1024/1024).toFixed(2)} MB${ratio}`;
-    status('超分辨率完成！拖动分割线看前后对比，满意后点保存下载。',100);
-  }
-  function seekTo(v,t,timeoutMs){
-    return new Promise(res=>{
-      let done=false;
-      const fin=()=>{ if(done)return; done=true; clearTimeout(tm); v.removeEventListener('seeked',fin); res(); };
-      const tm=setTimeout(fin,timeoutMs||3000);
-      v.addEventListener('seeked',fin,{once:true});
-      try{ v.currentTime=t; }catch(e){ fin(); }
+  bindChipGroup('imgScales', b => imgScaleVal = parseInt(b.dataset.scale,10));
+  bindChipGroup('vidScales', b => vidScaleVal = parseInt(b.dataset.scale,10));
+  bindChipGroup('vidSourceTabs', b => {
+    vidSource = b.dataset.src;
+    $('vidFileBox').classList.toggle('hidden', vidSource !== 'file');
+    $('vidUrlBox').classList.toggle('hidden', vidSource !== 'url');
+  });
+
+  // ---------------- 文件选择 ----------------
+  $('imgDrop').addEventListener('click', ()=>$('imgFile').click());
+  $('imgFile').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0]; if(!f) return;
+    imgFileObj = f;
+    $('imgMeta').textContent = f.name + ' · ' + fmtSize(f.size) + ' · ' + (f.type || 'image');
+    const url = URL.createObjectURL(f);
+    $('imgPreviewImg').src = url; $('imgPreview').style.display = 'block';
+    $('imgResult').style.display = 'none'; $('imgResultImg').removeAttribute('src');
+  });
+  $('vidDrop').addEventListener('click', ()=>$('vidFile').click());
+  $('vidFile').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0]; if(!f) return;
+    vidFileObj = f;
+    $('vidMeta').textContent = f.name + ' · ' + fmtSize(f.size) + ' · ' + (f.type || 'video');
+    $('vidResult').style.display = 'none';
+  });
+
+  // ---------------- 上传工具 ----------------
+  function readChunkBase64(blob){
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => { const s = String(fr.result || ''); const i = s.indexOf(','); resolve(i >= 0 ? s.slice(i + 1) : s); };
+      fr.onerror = () => reject(new Error('读取文件失败'));
+      fr.readAsDataURL(blob);
     });
   }
-  async function startVideo(){
-    const v=state.el;
-    if(state.tainted) throw new Error('该网络视频禁止跨域读取，请先下载视频或上传本地文件再超分');
-    const scale=state.scale, sharp=Number($('sharp').value), denoise=Number($('denoise').value);
-    const w=v.videoWidth,h=v.videoHeight; if(!w||!h)throw new Error('视频画面尺寸未知');
-    if(v.readyState<2){ try{ v.load(); }catch(e){} await new Promise((res,rej)=>{ const t=setTimeout(()=>rej(new Error('视频解码超时')),8000); const ok=()=>{clearTimeout(t);res()}; if(v.readyState>=2)return ok(); v.onloadeddata=ok; v.onerror=()=>{clearTimeout(t);rej(new Error('视频解码失败'))}; }); }
-    const cap=1920; let s=Math.min(scale,cap/w,cap/h); s=Math.max(1,s);
-    const cw=Math.max(1,Math.round(w*s)), ch=Math.max(1,Math.round(h*s));
-    if(typeof MediaRecorder==='undefined')throw new Error('当前浏览器不支持 MediaRecorder 录视频');
-    const canvas=makeCanvas(cw,ch),ctx=canvas.getContext('2d',{willReadFrequently:true});
-    let stream; try{stream=canvas.captureStream(24)}catch(e){throw new Error('当前浏览器不支持视频画布录制，请换 Chrome/Edge 或 APP 内置内核')}
-    let mime='';
-    for(const cand of ['video/webm;codecs=vp8','video/webm;codecs=vp9','video/webm']){ try{ if(MediaRecorder.isTypeSupported(cand)){mime=cand;break} }catch(e){} }
-    if(!mime)throw new Error('当前浏览器不支持 WebM 视频录制');
-    const bitrate=Math.min(8000000,Math.max(2500000,Math.round(cw*ch*0.16)));
-    let rec;
-    try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:bitrate}); }catch(e){ stream.getTracks().forEach(t=>t.stop()); throw new Error('录制器初始化失败：'+(e&&e.message?e.message:e)); }
-    const chunks=[];
-    rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
-    const done=new Promise((res,rej)=>{
-      let settled=false;
-      rec.onstop=()=>{ if(!settled){settled=true;res();} };
-      rec.onerror=e=>{ if(!settled){settled=true;rej(new Error('录制器错误：'+((e&&e.error&&e.error.message)||'未知')))} };
-      setTimeout(()=>{ if(!settled){settled=true;rej(new Error('录制结束超时，请降低倍率或换更短的视频'))} },600000);
-    });
-    try{
-      v.pause(); await seekTo(v,0,3000);
-      rec.start(250);
-      status('正在逐帧超分并录制视频… 0%',5);
-      const dur=Math.max(0.1,v.duration||1);
-      let raf=0, stopped=false, frames=0;
-      function drawFrame(){
-        if(stopped)return;
-        try{ ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high'; ctx.drawImage(v,0,0,cw,ch); frames++; }catch(e){}
-        raf=requestAnimationFrame(drawFrame);
+  async function uploadFile(file, onProgress){
+    const begin = safeJson(callNative('srUploadBegin', [file.name, file.size]));
+    if(!begin.ok) throw new Error(begin.error || '初始化上传失败');
+    const id = begin.id || begin.uploadId;
+    const CHUNK = 512 * 1024;
+    let sent = 0;
+    for(let off = 0; off < file.size; off += CHUNK){
+      const blob = file.slice(off, Math.min(file.size, off + CHUNK));
+      const b64 = await readChunkBase64(blob);
+      const r = safeJson(callNative('srUploadChunk', [id, b64]));
+      if(!r.ok) throw new Error(r.error || '上传分块失败');
+      sent = Math.min(file.size, off + CHUNK);
+      onProgress(Math.round(sent * 100 / Math.max(1, file.size)));
+    }
+    const end = safeJson(callNative('srUploadEnd', [id]));
+    if(!end.ok) throw new Error(end.error || '上传结束校验失败');
+    return id;
+  }
+
+  function pollJob(jobId, opts){
+    const timerKey = opts.timerKey;
+    let finished = false;
+    const tick = () => {
+      const s = safeJson(callNative('srJobStatus', [jobId]));
+      if(!s.ok){
+        finished = true; clearInterval(window[timerKey]); window[timerKey] = null;
+        opts.onError && opts.onError(s.error || '任务状态读取失败'); return;
       }
-      drawFrame();
-      let progTimer=0;
-      await new Promise((resolve,reject)=>{
-        let settled=false;
-        const finish=(err)=>{ if(settled)return; settled=true; clearTimeout(timer); clearInterval(progTimer); v.onended=null; v.onerror=null; if(err)reject(err); else resolve(); };
-        const timer=setTimeout(()=>finish(null),Math.min(300000,dur*1000+6000));
-        v.onended=()=>finish(null);
-        v.onerror=()=>finish(new Error('视频播放解码失败'));
-        progTimer=setInterval(()=>{
-          const p=Math.min(95,(v.currentTime/dur)*90+5);
-          status(`正在逐帧超分并录制视频… ${Math.round(p)}%`,p);
-        },350);
-        v.play().catch(e=>finish(new Error('视频自动播放被拦截，请再点一次开始')));
+      opts.onUpdate && opts.onUpdate(s);
+      if(s.state === 'done' || s.state === 'error' || s.state === 'cancelled'){
+        finished = true; clearInterval(window[timerKey]); window[timerKey] = null;
+        if(s.state === 'done') opts.onDone && opts.onDone(s);
+        else if(s.state === 'error') opts.onError && opts.onError(s.error || s.message || '任务失败');
+        else opts.onCancel && opts.onCancel(s);
+      }
+    };
+    if(window[timerKey]) { clearInterval(window[timerKey]); window[timerKey] = null; }
+    tick();
+    if(!finished) window[timerKey] = setInterval(tick, 600);
+  }
+
+  // ---------------- 图片超分 ----------------
+  $('imgStart').addEventListener('click', async function(){
+    if(this.dataset.busy === '1') return;
+    if(!nativeOK){ startFallbackImage(); return; }
+    const m = currentModel();
+    if(!imgFileObj){ toast('请先选择图片'); return; }
+    if(!m){ toast('请选择模型'); return; }
+    if(!m.ready){ toast('请先点击“下载模型”下载 ' + m.label); return; }
+    const scale = imgScaleVal;
+    if(!(m.scales || []).includes(scale)){ toast('该模型不支持 ' + scale + '×'); return; }
+    this.dataset.busy = '1'; this.disabled = true; $('imgCancel').classList.remove('hidden');
+    $('imgResult').style.display = 'none';
+    $('imgProgress').style.display = 'block'; $('imgFill').style.width = '0%'; $('imgPct').textContent = '0%';
+    $('imgMsg').textContent = '上传图片到本机引擎…';
+    let uploadId = null, uploading = true;
+    try {
+      const progressTimer = setInterval(() => { if(uploading){ const p = Math.min(30, parseInt($('imgFill').style.width,10)||0); } }, 500);
+      uploadId = await uploadFile(imgFileObj, p => {
+        $('imgFill').style.width = Math.round(p * 0.25) + '%';
+        $('imgPct').textContent = Math.round(p * 0.25) + '%';
+        $('imgMsg').textContent = '上传图片到本机引擎 ' + p + '%';
       });
-      stopped=true; try{cancelAnimationFrame(raf)}catch(e){}
-      if(frames<2 || v.currentTime<Math.min(0.04,dur*0.1) && dur>0.25) throw new Error('视频未能正常播放录制，请重试或换更短/本地视频');
-      await sleep(220);
-      try{ if(rec.state!=='inactive') rec.stop(); }catch(e){}
-      await done;
-      try{ stream.getTracks().forEach(t=>t.stop()) }catch(e){}
-      const blob=new Blob(chunks,{type:'video/webm'});
-      if(!blob.size)throw new Error('录制结果为空，可能浏览器限制了画布录制');
-      state.resultBlob=blob; state.resultUrl=URL.createObjectURL(blob); state.resultMime='video/webm';
-      state.outW=cw; state.outH=ch; state.effScale=s; state.opW=w; state.opH=h;
-      const orig=state.file?URL.createObjectURL(state.file):(state.url||v.src);
-      if(state.file) state.origPreview=orig;
-      showCompare(orig,state.resultUrl,'video');
-      const ratio=Math.abs(s-scale)>0.01?` · 实际 ${s.toFixed(2)}×（已按录制上限自动缩放）`:'';
-      $('outInfo').textContent=`输出 ${cw}×${ch} WebM · ${(blob.size/1024/1024).toFixed(2)} MB${ratio}`;
-      status('视频超分辨率完成！拖动分割线对比预览，满意后保存下载（不含原音轨）。',100);
-    }catch(e){
-      try{ if(rec.state!=='inactive') rec.stop(); }catch(e2){}
-      try{ stream.getTracks().forEach(t=>t.stop()) }catch(e2){}
-      throw e;
+      uploading = false; clearInterval(progressTimer);
+      const params = {
+        type: 'image', model: m.key, scale: scale,
+        format: $('imgFormat').value || 'png',
+        device: $('imgDevice').value || 'auto',
+        threads: parseInt($('imgThreads').value || '0', 10) || 0,
+        outputName: ($('imgOutName').value || '').trim()
+      };
+      const r = safeJson(callNative('srStartJob', [uploadId, imgFileObj.name, JSON.stringify(params)]));
+      if(!r.ok) throw new Error(r.error || '启动超分任务失败');
+      imgJobId = r.id || r.jobId;
+      pollJob(imgJobId, {
+        timerKey: 'silongImgTimer',
+        onUpdate: s => {
+          const p = Math.max(0, Math.min(100, s.progress || 0));
+          $('imgFill').style.width = p + '%'; $('imgPct').textContent = p + '%';
+          $('imgMsg').textContent = (s.message || s.phase || '处理中') + (s.elapsed ? ' · ' + (s.elapsed/1000).toFixed(1) + 's' : '');
+        },
+        onDone: s => finishImageJob(s),
+        onError: msg => { $('imgMsg').innerHTML = '<span class="err-text">失败：' + escapeHtml(msg) + '</span>'; toast('图片超分失败：' + msg); resetImgBusy(); },
+        onCancel: () => { $('imgMsg').textContent = '已取消'; resetImgBusy(); }
+      });
+    } catch(e) {
+      toast('图片超分失败：' + (e.message || e));
+      $('imgMsg').innerHTML = '<span class="err-text">失败：' + escapeHtml(e.message || String(e)) + '</span>';
+      resetImgBusy();
     }
+  });
+  function resetImgBusy(){
+    $('imgStart').dataset.busy = '0'; $('imgStart').disabled = false; $('imgCancel').classList.add('hidden');
   }
-  function showCompare(origSrc,afterSrc,kind){
-    cleanupKeepResult();
-    $('previewCard').hidden=false;$('videoNote').hidden=kind!=='video';
-    const origBox=$('origLayer'),afterBox=$('afterLayer');
-    if(kind==='image'){
-      const a=new Image();a.src=origSrc;a.alt='原图';
-      const b=new Image();b.src=afterSrc;b.alt='超分辨率后';
-      origBox.innerHTML='';afterBox.innerHTML='';origBox.appendChild(a);afterBox.appendChild(b);
-    }else{
-      const a=document.createElement('video');a.src=origSrc;a.controls=false;a.muted=true;a.playsInline=true;a.loop=true;
-      const b=document.createElement('video');b.src=afterSrc;b.controls=false;b.muted=true;b.playsInline=true;b.loop=true;
-      origBox.innerHTML='';afterBox.innerHTML='';origBox.appendChild(a);afterBox.appendChild(b);
-      const syncPlay=()=>{try{b.currentTime=a.currentTime;b.play().catch(()=>{})}catch(e){}};
-      a.addEventListener('play',()=>{try{b.currentTime=a.currentTime;b.play().catch(()=>{})}catch(e){}});
-      a.addEventListener('pause',()=>{try{b.pause()}catch(e){}});
-      a.addEventListener('seeked',()=>{try{b.currentTime=a.currentTime}catch(e){}});
-      a.addEventListener('timeupdate',()=>{if(Math.abs(b.currentTime-a.currentTime)>0.25){try{b.currentTime=a.currentTime}catch(e){}}});
-      const btn=document.createElement('button');btn.textContent='▶ 播放对比';btn.style.cssText='position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:8;padding:6px 12px;font-size:12px';
-      btn.onclick=e=>{e.stopPropagation();if(a.paused){a.play().then(()=>{btn.textContent='⏸ 暂停'}).catch(()=>{})}else{a.pause();btn.textContent='▶ 播放对比'}};
-      $('sliderWrap').appendChild(btn);
+  $('imgCancel').addEventListener('click', () => { if(imgJobId) { callNative('srCancelJob', [imgJobId]); toast('正在停止图片超分…'); } });
+  function finishImageJob(s){
+    resetImgBusy();
+    const r = s.result || {};
+    const meta = '输出：' + (s.outputName || r.name || '—') + ' · ' + (r.width || '?') + '×' + (r.height || '?') + ' · ' + fmtSize(r.size || 0) + (r.engine ? ' · 引擎：' + r.engine : '');
+    $('imgResultMeta').textContent = meta;
+    $('imgResult').style.display = 'block';
+    const br = safeJson(callNative('srReadResultBase64', [s.id]));
+    if(br.ok && br.base64){
+      imgResultData = br;
+      $('imgResultImg').src = 'data:' + (br.mime || 'image/png') + ';base64,' + br.base64;
+    } else {
+      $('imgResultImg').removeAttribute('src');
     }
-    $('sliderWrap').style.aspectRatio=`${kind==='image'?(state.outW/state.outH):(16/9)}`;
-    $('range').value=50;setSplit(50);
-    if(kind==='image'){
-      const img=afterBox.querySelector('img');
-      const fit=()=>{ if(!img||!img.naturalWidth)return; const r=img.naturalWidth/img.naturalHeight; $('sliderWrap').style.aspectRatio=String(r); origBox.style.aspectRatio=String(r); afterBox.style.aspectRatio=String(r); };
-      img.onload=fit; if(img.complete&&img.naturalWidth)fit();
+    $('imgMsg').textContent = '完成，已保存到相册 Pictures/巳泷超分';
+    toast('图片超分完成，已保存到相册');
+  }
+  $('imgDownload').addEventListener('click', () => {
+    if(!imgJobId) return;
+    const r = safeJson(callNative('srExportResult', [imgJobId]));
+    if(r.ok){
+      toast('已保存到 Download/巳泷超分：' + (r.name || ''), 3200);
+      $('imgResultMeta').textContent += '\n下载路径：' + (r.path || '');
+      if(imgResultData && imgResultData.base64){
+        try {
+          const a = document.createElement('a');
+          a.href = 'data:' + (imgResultData.mime || 'image/png') + ';base64,' + imgResultData.base64;
+          a.download = imgResultData.name || 'superres.png';
+          document.body.appendChild(a); a.click(); a.remove();
+        } catch(e) {}
+      }
+      return;
     }
+    // 网页直接下载兜底
+    if(imgResultData && imgResultData.base64){
+      const a = document.createElement('a');
+      a.href = 'data:' + (imgResultData.mime || 'image/png') + ';base64,' + imgResultData.base64;
+      a.download = imgResultData.name || 'superres.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('已触发保存');
+    } else toast('保存失败：' + (r.error || '未知错误'));
+  });
+
+  // 网页降级：Canvas 双线性放大（非 AI）
+  function startFallbackImage(){
+    if(!imgFileObj){ toast('请先选择图片'); return; }
+    const scale = imgScaleVal;
+    const btn = $('imgStart'); btn.disabled = true; btn.textContent = '处理中…';
+    const url = URL.createObjectURL(imgFileObj);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+        if(w * h > 36000000){ toast('图片太大，请降低倍率'); btn.disabled=false; btn.textContent='开始 AI 超分'; return; }
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, w, h);
+        const fmt = $('imgFormat').value === 'jpg' ? 'image/jpeg' : 'image/png';
+        const dataUrl = c.toDataURL(fmt, 0.95);
+        $('imgResultImg').src = dataUrl; $('imgResult').style.display = 'block';
+        $('imgResultMeta').innerHTML = '网页降级模式（Canvas 插值放大，<b>不是 AI 超分</b>，不会补充真实细节）：' + w + '×' + h;
+        imgResultData = { mime: fmt, name: 'canvas_upscale_' + scale + 'x.' + (fmt==='image/jpeg'?'jpg':'png'), base64: dataUrl.split(',')[1] };
+        $('imgFill').style.width = '100%'; $('imgPct').textContent = '100%'; $('imgMsg').textContent = 'Canvas 放大完成（非 AI）';
+        $('imgProgress').style.display = 'block';
+        toast('已完成 Canvas 放大（非 AI）；如需真实细节请安装 APP');
+      } catch(e) { toast('处理失败：' + (e.message || e)); }
+      btn.disabled=false; btn.textContent='开始 AI 超分'; URL.revokeObjectURL(url);
+    };
+    img.onerror = () => { toast('图片加载失败'); btn.disabled=false; btn.textContent='开始 AI 超分'; URL.revokeObjectURL(url); };
+    img.src = url;
   }
-  function cleanupKeepResult(){ const extra=$('sliderWrap').querySelector('button'); if(extra)extra.remove(); }
-  $('startBtn').onclick=async()=>{
-    if(state.busy||!state.el)return; state.busy=true; $('startBtn').disabled=true;
-    try{ if(state.kind==='image')await startImage(); else await startVideo(); }
-    catch(e){ status('处理失败：'+(e&&e.message?e.message:e),0); }
-    finally{ state.busy=false; $('startBtn').disabled=false; }
-  };
-  $('downloadBtn').onclick=()=>{
-    if(!state.resultBlob||!state.resultUrl){toast('还没有生成结果');return;}
-    const a=document.createElement('a');
-    const base=(state.file&&state.file.name?state.file.name.replace(/\.[^.]+$/,''):'silong-hd')+`-${state.outW}x${state.outH}`;
-    a.href=state.resultUrl; a.download=base+(state.resultMime==='video/webm'?'.webm':'.png');
-    document.body.appendChild(a); a.click(); a.remove();
-    status('已保存到下载目录（如未自动保存请长按预览另存）',100);
-  };
-  const qs=new URLSearchParams(location.search);
-  if(qs.get('src')){
-    urlIn.value=qs.get('src');
-    loadSource(qs.get('src'),false).then(()=>{ if(qs.get('autosr')==='1'&&state.el&&!state.tainted){ $('opts').hidden=false; $('startBtn').click(); } });
+
+  // ---------------- 视频超分 ----------------
+  $('vidStart').addEventListener('click', async function(){
+    if(this.dataset.busy === '1') return;
+    if(!nativeOK){ toast('视频 AI 超分需要在巳泷资源库 APP 内使用'); return; }
+    const m = currentModel();
+    if(!m || !m.ready){ toast('请先下载视频模型 ' + (m ? m.label : '')); return; }
+    if(!m.video){ toast('当前模型只支持图片，请换用支持视频的模型'); return; }
+    if(!(m.scales || []).includes(vidScaleVal)){ toast('该模型不支持 ' + vidScaleVal + '× 视频'); return; }
+    let file = null, url = '';
+    if(vidSource === 'file'){
+      if(!vidFileObj){ toast('请先选择视频文件'); return; }
+      file = vidFileObj;
+    } else {
+      url = ($('vidUrl').value || '').trim();
+      if(!/^https?:\/\//i.test(url)){ toast('请填写 http/https 视频直链'); return; }
+    }
+    const params = {
+      type: 'video', model: m.key, scale: vidScaleVal,
+      tile: parseInt($('vidTile').value || '0', 10) || 0,
+      keepAudio: !!$('vidKeepAudio').checked,
+      codec: $('vidCodec').value || 'auto',
+      quality: parseInt($('vidQuality').value || '85', 10),
+      bitrateMbps: parseFloat($('vidBitrate').value || '0') || 0,
+      bitrateMode: $('vidMode').value || 'auto',
+      keyframeSec: Math.max(1, Math.min(10, parseInt($('vidKey').value || '2', 10) || 2)),
+      device: $('vidDevice').value || 'auto',
+      threads: parseInt($('vidThreads').value || '0', 10) || 0,
+      outputName: ($('vidOutName').value || '').trim()
+    };
+    if(params.bitrateMbps < 0 || params.bitrateMbps > 250){ toast('码率需在 0–250 Mbps 之间'); return; }
+    this.dataset.busy = '1'; this.disabled = true;
+    $('vidCancel').classList.remove('hidden'); $('vidPause').classList.remove('hidden'); $('vidPause').textContent = '暂停';
+    $('vidResult').style.display = 'none';
+    $('vidProgress').style.display = 'block'; $('vidFill').style.width = '0%'; $('vidPct').textContent = '0%';
+    $('vidMsg').textContent = '准备中…';
+    try {
+      let r;
+      if(vidSource === 'file'){
+        const uploadId = await uploadFile(file, p => {
+          const wp = Math.round(p * 0.2);
+          $('vidFill').style.width = wp + '%'; $('vidPct').textContent = wp + '%';
+          $('vidMsg').textContent = '上传视频到本机引擎 ' + p + '%（' + fmtSize(file.size) + '）';
+        });
+        r = safeJson(callNative('srStartJob', [uploadId, file.name, JSON.stringify(params)]));
+      } else {
+        const name = ($('vidUrlName').value || '').trim() || 'remote_video.mp4';
+        r = safeJson(callNative('srStartUrl', [url, name, JSON.stringify(params)]));
+      }
+      if(!r.ok) throw new Error(r.error || '启动视频超分任务失败');
+      vidJobId = r.id || r.jobId;
+      pollJob(vidJobId, {
+        timerKey: 'silongVidTimer',
+        onUpdate: s => {
+          const p = Math.max(0, Math.min(100, s.progress || 0));
+          $('vidFill').style.width = p + '%'; $('vidPct').textContent = p + '%';
+          $('vidMsg').textContent = (s.message || s.phase || '处理中') + (s.elapsed ? ' · ' + (s.elapsed/1000).toFixed(0) + 's' : '');
+          $('vidPause').textContent = s.paused ? '继续' : '暂停';
+        },
+        onDone: s => finishVideoJob(s),
+        onError: msg => { $('vidMsg').innerHTML = '<span class="err-text">失败：' + escapeHtml(msg) + '</span>'; toast('视频超分失败：' + msg, 3600); resetVidBusy(); },
+        onCancel: () => { $('vidMsg').textContent = '已取消'; resetVidBusy(); }
+      });
+    } catch(e) {
+      toast('视频超分失败：' + (e.message || e), 3600);
+      $('vidMsg').innerHTML = '<span class="err-text">失败：' + escapeHtml(e.message || String(e)) + '</span>';
+      resetVidBusy();
+    }
+  });
+  function resetVidBusy(){
+    $('vidStart').dataset.busy = '0'; $('vidStart').disabled = false;
+    $('vidCancel').classList.add('hidden'); $('vidPause').classList.add('hidden');
   }
-  window.SilongSuperRes={loadSource,askBeforeDownload:function(src,name){ return confirm('是否先进行超分辨率再下载？\n\n点「确定」进入超分辨率预览（可拖动前后对比线），点「取消」直接下载原文件。'); },openFor:function(src){ location.href=location.pathname+'?src='+encodeURIComponent(src)+'&autosr=1'; }};
+  $('vidPause').addEventListener('click', () => {
+    if(!vidJobId) return;
+    const isPaused = $('vidPause').textContent === '继续';
+    const r = safeJson(callNative('srPauseJob', [vidJobId, !isPaused]));
+    if(r.ok){ $('vidPause').textContent = isPaused ? '暂停' : '继续'; toast(isPaused ? '继续超分' : '已暂停'); }
+    else toast(r.error || '暂停失败');
+  });
+  $('vidCancel').addEventListener('click', () => { if(vidJobId){ callNative('srCancelJob', [vidJobId]); toast('正在停止视频超分…'); } });
+  function finishVideoJob(s){
+    resetVidBusy();
+    const r = s.result || {};
+    let meta = '输出：' + (s.outputName || r.name || '—') + '\n'
+      + '分辨率：' + (r.width || '?') + '×' + (r.height || '?') + ' · 倍率：' + (r.scale || vidScaleVal) + '×\n'
+      + '大小：' + fmtSize(r.size || 0) + ' · 编码：' + (r.codec || '—') + ' · 码率：' + ((r.bitrate || 0) / 1000000).toFixed(1) + ' Mbps\n'
+      + '帧数：' + (r.frames || 0) + ' · 引擎：' + (r.engine || '—') + ' · 音频：' + (r.audioKept ? '已保留' : '未保留/原片无音轨');
+    if(r.warning) meta += '\n提示：' + r.warning;
+    $('vidResultMeta').textContent = meta;
+    $('vidResult').style.display = 'block';
+    $('vidMsg').textContent = '视频超分完成';
+    toast('视频超分完成', 2800);
+  }
+  $('vidDownload').addEventListener('click', () => {
+    if(!vidJobId) return;
+    const r = safeJson(callNative('srExportResult', [vidJobId]));
+    if(r.ok){
+      $('vidResultMeta').textContent += '\n下载路径：' + (r.path || 'Download/巳泷超分/' + (r.name || ''));
+      toast('已保存到 Download/巳泷超分：' + (r.name || ''), 3200);
+    } else toast('保存失败：' + (r.error || '未知错误'));
+  });
+
+  function escapeHtml(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  // 初始化
+  if(nativeOK){
+    loadModels('general-x4v3');
+    // 默认根据当前 tab 选择一个可用模型
+    setTimeout(() => { if(currentTab === 'video'){ const m=currentModel(); if(m && !m.video){ const f=models.find(x=>x.video); if(f){ $('modelSel').value=f.key; updateModelUI(); } } } }, 100);
+  } else {
+    $('modelSel').innerHTML = '<option>网页降级：Canvas 放大（非 AI）</option>';
+    document.querySelectorAll('#imgScales .chip').forEach(b=>b.disabled=false);
+  }
 })();
-</script></body></html>
+</script>
+</body>
+</html>
