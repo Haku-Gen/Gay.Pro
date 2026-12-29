@@ -59,6 +59,7 @@ import java.util.Locale;
 public class TavernActivity extends Activity {
     private static volatile TavernActivity sCurrent;
     private static volatile String screenShareLastError = "";
+    private static volatile String speechBridgeResult = "";
     private Object localTtsObj = null;
     private silong.gay.LocalTts localTts = null;
     private static final int REQ_FILE = 4101;
@@ -724,11 +725,14 @@ public class TavernActivity extends Activity {
                     if (!text.trim().isEmpty()) {
                         speechErrors = 0;
                         JSONObject o = new JSONObject(); o.put("text", text); o.put("final", true); o.put("engine", "prompt");
+                        try { JSONObject b = new JSONObject(); b.put("ok", true); b.put("final", true); b.put("text", text); storeSpeechBridge(b.toString()); } catch (Throwable ignore) {}
                         evalJs("window.__tavernEvent && window.__tavernEvent('voiceResult', " + o.toString() + ")");
                     } else {
+                        storeSpeechBridge("{\"ok\":false,\"error\":7,\"message\":\"没有听清，请再说一次\"}");
                         evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, message:'没有听清，请再说一次'})");
                     }
                 } else {
+                    storeSpeechBridge("{\"ok\":false,\"canceled\":true,\"message\":\"已取消语音输入\"}");
                     evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, canceled:true, message:'已取消语音输入'})");
                 }
             } catch (Throwable t) {
@@ -809,6 +813,19 @@ public class TavernActivity extends Activity {
     }
 
     // ================= 11.3.0 语音通话桥：常驻识别器 + 错误恢复 + 系统语音弹窗兜底 =================
+    private static void storeSpeechBridge(String json) { speechBridgeResult = json; }
+    public static boolean startSpeechFromBridge() {
+        final TavernActivity a = sCurrent;
+        if (a == null) return false;
+        speechBridgeResult = "";
+        a.runOnUiThread(new Runnable() { @Override public void run() { a.startVoiceListening(); } });
+        return true;
+    }
+    public static String speechStatusFromBridge() {
+        String r = speechBridgeResult;
+        if (r != null && !r.isEmpty()) return r;
+        return "{\"ok\":true,\"state\":\"idle\",\"active\":false}";
+    }
     private boolean hasPromptSpeechActivity() {
         try {
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -933,6 +950,7 @@ public class TavernActivity extends Activity {
                 // 11.3.0：NO_MATCH/TIMEOUT 不销毁识别器；网络/客户端/音频错误累计 2 次后改用系统语音识别弹窗兜底
                 if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     speechErrors = 0;
+                    try { JSONObject b = new JSONObject(); b.put("ok", false); b.put("error", error); b.put("message", msg); storeSpeechBridge(b.toString()); } catch (Throwable ignore) {}
                     emitSpeechError(error, msg);
                     return;
                 }
@@ -945,6 +963,7 @@ public class TavernActivity extends Activity {
                 }
                 // 只销毁识别器，下一次 start 重建
                 resetSpeechRecognizer();
+                try { JSONObject b = new JSONObject(); b.put("ok", false); b.put("error", error); b.put("message", msg); storeSpeechBridge(b.toString()); } catch (Throwable ignore) {}
                 emitSpeechError(error, msg);
             }
             @Override public void onResults(Bundle results) {
@@ -954,6 +973,7 @@ public class TavernActivity extends Activity {
                     String text = (list != null && !list.isEmpty()) ? String.valueOf(list.get(0)) : "";
                     JSONObject o = new JSONObject();
                     o.put("text", text); o.put("final", true);
+                    try { JSONObject b = new JSONObject(); b.put("ok", true); b.put("final", true); b.put("text", text); storeSpeechBridge(b.toString()); } catch (Throwable ignore) {}
                     evalJs("window.__tavernEvent && window.__tavernEvent('voiceResult', " + o.toString() + ")");
                 } catch (Throwable ignore) {}
             }

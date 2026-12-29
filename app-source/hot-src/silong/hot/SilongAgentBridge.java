@@ -80,6 +80,21 @@ public final class SilongAgentBridge {
             JSONObject req = new JSONObject(jsonStr == null || jsonStr.trim().isEmpty() ? "{}" : jsonStr);
             String act = req.optString("action", "status");
             if (act.startsWith("tts_")) return VoiceTts.deviceAction(ctx, req);
+            if ("speech_start".equals(act)) {
+                boolean started = false;
+                try { Object r = TavernActivity.class.getMethod("startSpeechFromBridge").invoke(null); started = r instanceof Boolean && (Boolean) r; } catch (Throwable ignore) {}
+                out.put("ok", started);
+                if (started) { out.put("pending", true); out.put("message", "已在手机端开始语音识别，请对着手机说话"); }
+                else out.put("error", "请先在手机上打开巳泷资源库 APP 并保持后台运行，再从网页版启动语音识别");
+                return out.toString();
+            }
+            if ("speech_status".equals(act)) {
+                try {
+                    Object r = TavernActivity.class.getMethod("speechStatusFromBridge").invoke(null);
+                    if (r instanceof String) return (String) r;
+                } catch (Throwable ignore) {}
+                return "{\"ok\":true,\"state\":\"idle\",\"active\":false}";
+            }
             DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
             final int sw = dm.widthPixels, sh = dm.heightPixels;
             if ("status".equals(act) || "info".equals(act)) {

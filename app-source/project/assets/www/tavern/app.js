@@ -14150,12 +14150,39 @@ function slVoiceHandleBarge(text, final) {
   try { slCallShowLive('你：' + rest + '\nAI 正在思考…'); } catch (e) {}
   setTimeout(() => { if (slState.callActive) slCallProcess(rest); }, 70);
 }
-function slSpeechStartCapture(opts) {
+async function slSpeechNativeLocalBridge(opts) {
+  const barge = !!opts.barge;
+  const r = await slDeviceAction({ action: 'speech_start' });
+  if (!r || !r.ok) { if (!barge) showToast((r && r.error) || '网页版未能唤起手机语音识别', 3200); return; }
+  if (barge) slCallShowLive('正在听你说（可直接开口打断）…');
+  else { slCallShowLive('正在听你说…'); slVoiceBar('正在聆听', '由手机端识别语音', true, false); }
+  const t0 = Date.now(); let polling = false;
+  const timer = setInterval(async () => {
+    if (polling) return; polling = true;
+    try {
+      if (!slState.callActive || Date.now() - t0 > 45000) { clearInterval(timer); return; }
+      const st = await slDeviceAction({ action: 'speech_status' });
+      if (!st) return;
+      if (st.final && st.text) { clearInterval(timer); if (barge) slVoiceHandleBarge(st.text, true); else { slState.callRecog = null; slVoiceHandleResult(st.text, true); } return; }
+      if (st.ok === false) { clearInterval(timer); if (st.canceled) { slCallShowLive('已取消语音输入'); return; } slCallShowLive('语音识别：' + (st.message || '请重试')); if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(opts), 1000); return; }
+      if (st.state === 'idle' && !st.active && Date.now() - t0 > 2500) { clearInterval(timer); if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(opts), 800); }
+    } catch (e) {} finally { polling = false; }
+  }, 650);
+}
+async function slSpeechStartCapture(opts) {
   opts = opts || {};
   const barge = !!opts.barge;
   if (!slState.callActive) return;
   if (slState.callBusy && !barge) return;
   if (barge && (!slState.bargeIn || !slState.bargeIn.active)) return;
+  if (!window.Android) {
+    const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!WebSR) {
+      let hasBridge = false;
+      try { hasBridge = await slHasDeviceBridge(); } catch (e) {}
+      if (hasBridge) { await slSpeechNativeLocalBridge(opts); return; }
+    }
+  }
   if (window.Android && typeof window.Android.speechStart === 'function') {
     try {
       window.Android.speechStart();
@@ -14405,7 +14432,14 @@ function sl1090BindPanels() {
   bind('slScreenStartBtn', 'click', () => slScreenStart());
   bind('slScreenStopBtn', 'click', () => slScreenStop());
   bind('slScreenCaptureBtn', 'click', () => slScreenAnalyze('请识别当前屏幕画面并告诉我有哪些内容。', false));
-  bind('slSkyPermBtn', 'click', async () => { const ok = await slRequirePerm('accessibility'); if (ok) slUpdateSkyStatus(); });
+  bind('slSkyPermBtn', 'click', async () => {
+    try {
+      if (window.Android && typeof window.Android.openAccessibilitySettings === 'function') { window.Android.openAccessibilitySettings(); showToast('已打开系统无障碍设置，请开启「巳泷资源库」服务', 3200); }
+      else if (await slHasDeviceBridge()) { const r = await slDeviceAction({ action: 'intent', section: 'accessibility' }); showToast(r && r.ok ? '已打开系统无障碍设置，请开启「巳泷资源库」' : '请在系统设置 → 无障碍里开启「巳泷资源库」', 3200); }
+      else showToast('手机 APP 内点击可跳转系统无障碍设置', 2400);
+      setTimeout(slUpdateSkyStatus, 800);
+    } catch (e) { showToast('打开无障碍设置失败：' + ((e && e.message) || e), 3000); }
+  });
   bind('slSkyModelBtn', 'click', () => { if (!hasConnection()) slMissingModel('chat', '手机接管需要装上大语言模型。点「前往下载模型」下载并加载聊天模型，或填写自定义 API 后再使用手机接管。'); else showToast('大语言模型已连接，可以直接下指令', 2000); });
   bind('slSkyAutoBtn', 'click', async () => { if (slPerms.autoApprove) { slPerms.autoApprove = false; slSavePerms(); } else { const ok = await slRequirePerm('autoApprove'); if (!ok) return; } slUpdateSkyStatus(); slRenderAgentPermPanel(); });
   bind('slAgentPermBtn', 'click', () => { try { openSettings('agent'); } catch (e) {} });
