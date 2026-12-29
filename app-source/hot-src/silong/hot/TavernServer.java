@@ -48,8 +48,8 @@ import java.util.regex.Pattern;
  * Serves the SillyTavern-style UI and OpenAI-compatible local/remote chat APIs.
  */
 public final class TavernServer {
-    public static final String VERSION = "11.1.1";
-    public static final String WEB_VERSION = "11.1.1";
+    public static final String VERSION = "11.1.2";
+    public static final String WEB_VERSION = "11.1.2";
     private static final int[] PORTS = new int[]{18090, 18091, 18092, 18093, 18094, 18095};
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean AUTO_LOADING = new AtomicBoolean(false);
@@ -513,14 +513,19 @@ public final class TavernServer {
             return;
         }
         String key = "www/tavern/" + rel;
-        byte[] data = ASSET_CACHE.get(key);
-        if (data == null && app != null) {
+        byte[] data = null;
+        // 11.1.2：热更 ui.zip 永远优先于 APK 内置旧资源与旧缓存。
+        // 修复：旧逻辑先查 ASSET_CACHE，导致打开过旧版后即使热更完成也一直返回 10.9.1 缓存。
+        if (app != null) {
             try {
                 java.io.File hf = HotRuntime.uiOverrideFile(app, "apps/tavern/" + rel);
                 if (hf != null && hf.isFile() && hf.length() > 0 && hf.length() < 16 * 1024 * 1024) {
                     data = readFileAll(hf);
                 }
             } catch (Throwable ignore) {}
+        }
+        if (data == null) {
+            data = ASSET_CACHE.get(key);
         }
         if (data == null) {
             InputStream is = null;

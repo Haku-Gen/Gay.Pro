@@ -348,6 +348,7 @@ public class TavernActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        try { HotRuntime.onForeground(this); } catch (Throwable ignore) {}
         boolean returning = wasBackgrounded;
         wasBackgrounded = false;
         if (returning) recoverWebViewFromBackground();
@@ -582,7 +583,7 @@ public class TavernActivity extends Activity {
         }
         usingRemote = false;
         try { webView.removeCallbacks(remoteTimeout); } catch (Throwable ignore) {}
-        String url = "http://127.0.0.1:" + port + "/?mode=" + Uri.encode(initialMode) + "&native=1&v=" + TavernServer.VERSION;
+        String url = "http://127.0.0.1:" + port + "/?mode=" + Uri.encode(initialMode) + "&native=1&v=" + TavernServer.VERSION + "&_=" + System.currentTimeMillis();
         webView.loadUrl(url);
     }
 

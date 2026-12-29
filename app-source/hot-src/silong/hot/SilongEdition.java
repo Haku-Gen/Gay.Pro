@@ -652,6 +652,8 @@ public final class SilongEdition {
                     int changedCount = doSync(ctx);
                     if (changedCount > 0) {
                         toast(a, "完整版本地文件已静默更新 " + changedCount + " 个，可在下载日志里回退");
+                        // 11.1.2：完整版同步到新文件后立即刷新主页，避免本地仍是旧版直到手动重进
+                        reloadHome(a);
                     } else if (manual) {
                         toast(a, "本地完整版已是最新，无需更新");
                     }
@@ -693,6 +695,16 @@ public final class SilongEdition {
         }
         boolean baseline = state == null;
         if (state == null) state = new JSONObject();
+        // 11.1.2：旧版完整包里的 chatllm 是 10.9.1 酒馆副本，已删除；同步时一并清掉本机残留。
+        try {
+            File legacyChat = new File(wd, "chatllm");
+            if (legacyChat.exists()) deleteTree(legacyChat);
+            java.util.Iterator<String> kit = state.keys();
+            while (kit.hasNext()) {
+                String k = kit.next();
+                if (k.startsWith("chatllm/")) kit.remove();
+            }
+        } catch (Throwable ignore) {}
         String batchId = "b" + System.currentTimeMillis();
         File batchDir = new File(backupRoot(ctx), batchId);
         JSONArray changed = new JSONArray();

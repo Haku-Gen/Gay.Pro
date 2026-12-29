@@ -50,7 +50,7 @@ public final class HotRuntime {
     private static final long MAX_UI_UNPACKED = 90L * 1024 * 1024;
     private static final int MAX_UI_FILES = 3000;
     private static final long MAX_DEX_BYTES = 24L * 1024 * 1024;
-    private static final long AUTO_CHECK_INTERVAL_MS = 30L * 60 * 1000;
+    private static final long AUTO_CHECK_INTERVAL_MS = 60L * 1000;
 
     private static final Object INIT_LOCK = new Object();
     private static final Object CHECK_LOCK = new Object();
@@ -300,7 +300,7 @@ public final class HotRuntime {
             @Override public void run() {
                 if (!activity.isFinishing()) checkNow(activity, false);
             }
-        }, 8000L);
+        }, 1200L);
     }
 
     public static void checkNow(final Activity activity, final boolean manual) {
@@ -488,9 +488,11 @@ public final class HotRuntime {
         deleteRec(tmp);
         try {
             downloadTo(url, tmp, sha, size, MAX_DEX_BYTES);
-            DexClassLoader dl = createLoader(tmp, ver);
+            // 11.1.2：先改名为正式 .dex 并加载验证，成功后才切换 loader 与写入配置；
+            // 避免旧逻辑用 .dex.tmp 构造 DexClassLoader 在部分 Android 版本上加载失败。
             if (dst.exists()) deleteRec(dst);
             if (!tmp.renameTo(dst)) throw new IllegalStateException("DEX 版本文件写入失败");
+            DexClassLoader dl = createLoader(dst, ver);
             // 记录切换；加载失败时保留旧 loader，不写 prefs
             loader = dl;
             boundInstances.clear();
