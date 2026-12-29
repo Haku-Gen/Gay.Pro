@@ -1281,3 +1281,24 @@ html[data-theme="dark"] .tk-chip, html[data-theme="dark"] .sl-panel, html[data-t
 .msg--user .msg-footer .copy-btn:hover { color: #fafafa !important; }
 .msg--assistant .msg-footer .copy-btn.is-speaking,
 .msg--user .msg-footer .copy-btn.is-speaking { color: #fafafa !important; text-decoration: underline; }
+
+
+/* 11.3.0：会话历史卡片整卡点击进入，删除按钮固定在右侧上下居中，避免误触 */
+.session-item { align-items: center !important; cursor: pointer; transition: border-color .15s ease, background .15s ease, transform .12s ease; }
+.session-item:hover { border-color: var(--line-strong); }
+.session-item:active { transform: scale(.992); }
+.session-item .session-actions { flex-direction: row !important; align-items: center !important; justify-content: flex-end !important; align-self: center !important; width: auto !important; margin-left: auto; flex: 0 0 auto; }
+.session-item .session-actions .session-del { min-height: 30px; padding: 0 10px; font-size: 10.5px; opacity: .78; }
+.session-item .session-actions .session-del:hover { opacity: 1; }
+@media (max-width: 390px) {
+  .session-item { flex-wrap: nowrap !important; }
+  .session-item .session-actions .btn { flex: 0 0 auto !important; }
+}
+.group-history-item { cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.group-history-item:hover { border-color: var(--line-strong); }
+.group-history-actions { flex-direction: row; align-items: center; align-self: center; justify-content: flex-end; }
+.sl-screen-modes { margin: 8px 0 4px; }
+.sl-cap-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.sl-cap-chip { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 4px 9px; font-size: 10.5px; min-height: 26px; cursor: pointer; }
+.sl-cap-chip.is-on { border-color: var(--ink-soft); color: var(--ink); background: var(--panel-3); font-weight: 700; }
+.sl-perm-item.is-clickable { cursor: pointer; }
