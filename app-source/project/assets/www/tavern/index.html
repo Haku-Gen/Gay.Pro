@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
+<meta name="tavern-version" content="11.1.0">
+<meta name="tavern-path" content="/Gay.Pro/llamachat/index.html">
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=10.9.0">
-<link rel="stylesheet" href="./tarkh.css?v=10.9.0">
+<link rel="stylesheet" href="./styles.css?v=11.1.0">
+<link rel="stylesheet" href="./tarkh.css?v=11.1.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -155,6 +157,12 @@
       </nav>
 
       <div class="composer-wrap">
+        <div class="tk-voice-bar" id="tkVoiceBar" hidden>
+          <span class="tk-voice-dot" id="tkVoiceDot"></span>
+          <span class="tk-voice-state" id="tkVoiceBarState">语音模式</span>
+          <span class="tk-voice-text" id="tkVoiceBarText"></span>
+          <button type="button" id="tkVoiceBarStop" aria-label="停止语音">停止</button>
+        </div>
         <div class="mode-tip" id="modeTip" hidden></div>
         <div class="studio-panel" id="studioPanel" hidden>
           <div class="studio-head"><strong>创作工坊 · 编程 / 生图 / 生视频</strong><button type="button" id="studioCloseBtn" aria-label="收起">收起</button></div>
@@ -168,7 +176,7 @@
             <input id="studioEndpoint" type="text" placeholder="自定义 API 地址（留空用当前 API）">
           </div>
           <div class="studio-actions">
-            <button type="button" id="studioPolishBtn">✦ 润色文字</button>
+            <button type="button" id="studioPolishBtn">润色文字</button>
             <button type="button" id="studioGenerateBtn" class="is-primary">生成并发送到聊天</button>
             <button type="button" id="codeHtmlBtn">上传 HTML 修改</button>
             <button type="button" id="studioPluginsBtn">插件与 Skill</button>
@@ -192,9 +200,12 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.2"/></svg>
             </button>
             <input type="file" id="chatImageInput" hidden>
-            <button class="tk-chip" id="thinkBtn" type="button" title="切换深度思考">✦ 思考：关</button>
-            <button class="tk-chip" id="novelBtn" type="button" title="小说创作：同一气泡续写，时间戳局部调整">✎ 小说：关</button>
-            <button class="tk-chip" id="codeBtn" type="button" title="编程模式：代码区 + 正文区 + 创作工坊">⌘ 编程：关</button>
+            <button class="tk-round-btn tk-voice-mic" id="tkVoiceBtn" type="button" title="语音模式 / 按住说话" aria-label="语音模式或按住说话">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+            </button>
+            <button class="tk-chip" id="thinkBtn" type="button" title="切换深度思考">思考：关</button>
+            <button class="tk-chip" id="novelBtn" type="button" title="小说创作：同一气泡续写，时间戳局部调整">小说：关</button>
+            <button class="tk-chip" id="codeBtn" type="button" title="编程模式：代码区 + 正文区 + 创作工坊">编程：关</button>
             <button class="tk-chip" id="webBtn" type="button" title="联网搜索插件">◎ Web</button>
             <button class="tk-chip tk-chip--icon tk-legacy-hide" id="settingsBtn" type="button" tabindex="-1">参数</button>
             <button class="tk-chip tk-chip--icon tk-legacy-hide" id="composerCharBtn" type="button" tabindex="-1">角色</button>
@@ -205,7 +216,7 @@
             <button class="tk-send-btn" id="sendBtn" type="button" aria-label="发送">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
             </button>
-            <button class="tk-send-btn tk-stop-btn" id="stopBtn" type="button" aria-label="停止" hidden>■</button>
+            <button class="tk-send-btn tk-stop-btn" id="stopBtn" type="button" aria-label="停止" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
           </div>
         </div>
         <div class="tk-context" id="tkContextBar">
@@ -221,7 +232,7 @@
 <aside class="tk-drawer" id="tkDrawer" aria-hidden="true">
   <div class="tk-drawer-head">
     <div><span class="tk-kicker">SILONG TAVERN</span><strong>巳泷酒馆</strong></div>
-    <button class="tk-icon-btn" id="tkDrawerClose" type="button" aria-label="关闭菜单">✕</button>
+    <button class="tk-icon-btn" id="tkDrawerClose" type="button" aria-label="关闭菜单"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   </div>
   <div class="tk-drawer-model"><i id="tkDrawerDot"></i><span id="tkDrawerModelName">未连接</span></div>
   <nav class="tk-drawer-nav">
@@ -233,7 +244,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.8.5</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.0</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -747,34 +758,63 @@
       </section>
 
       <section class="stab-panel" data-sp="voice" hidden>
-        <div class="sub-panel">
-          <div class="section-title"><span>聊天朗读 TTS</span><span class="muted">离线语音 / 自定义 API</span></div>
-          <div class="field">
-            <label for="setTtsMode">朗读方式</label>
-            <select id="setTtsMode">
-              <option value="off">关闭（不显示朗读）</option>
-              <option value="offline">离线语音包（系统本地语音）</option>
-              <option value="api">自定义 TTS API（OpenAI 兼容 /audio/speech）</option>
-            </select>
-          </div>
-          <div id="ttsOfflinePanel">
+        <div class="sub-panel voice-panel">
+          <div class="section-title"><span>语音模式插件</span><span class="muted">dsh-voice-mode · 已内置</span></div>
+          <p class="settings-note">语音识别、聊天逐句朗读和通话共用同一套语音配置；聊天消息上的「朗读」也会优先使用这里选择的引擎。</p>
+          <div class="voice-grid">
             <div class="field">
-              <label for="setTtsVoice">离线语音包</label>
-              <select id="setTtsVoice"></select>
-              <span class="field-hint" id="ttsVoiceHint">使用设备本地语音包，无需联网；列表由系统提供。</span>
+              <label for="vpEngine">语音引擎</label>
+              <select id="vpEngine">
+                <option value="edge">Edge 在线音色（自然，需联网）</option>
+                <option value="vits">本地离线 VITS（需下载语音包）</option>
+                <option value="system">手机系统 TTS / 浏览器语音</option>
+                <option value="api">自定义 TTS API（OpenAI 兼容）</option>
+              </select>
             </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="setTtsRate">语速 <output id="ttsRateOut">1.0</output></label>
-                <input id="setTtsRate" type="range" min="0.5" max="2" step="0.1" value="1">
-              </div>
-              <div class="field">
-                <label for="setTtsPitch">音调 <output id="ttsPitchOut">1.0</output></label>
-                <input id="setTtsPitch" type="range" min="0.5" max="2" step="0.1" value="1">
-              </div>
+            <div class="field">
+              <label for="vpMode">交互方式</label>
+              <select id="vpMode">
+                <option value="toggle">点击切换 · 连续对话</option>
+                <option value="hold">按住说话 · 松手发送</option>
+                <option value="once">单次对话 · 说完一轮结束</option>
+              </select>
+            </div>
+            <div class="field" id="vpEdgeVoiceField">
+              <label for="vpEdgeVoice">Edge 音色</label>
+              <select id="vpEdgeVoice"></select>
+            </div>
+            <div class="field" id="vpVitsSidField" hidden>
+              <label for="vpVitsSid">本地 VITS 音色</label>
+              <select id="vpVitsSid"></select>
+            </div>
+            <div class="field">
+              <label for="vpRate">语速 <output id="vpRateOut">1.00</output></label>
+              <input id="vpRate" type="range" min="0.5" max="2" step="0.05" value="1">
+            </div>
+            <div class="field">
+              <label for="vpSilence">静音断句（毫秒）</label>
+              <input id="vpSilence" class="text-input" type="number" min="300" max="3000" step="100" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="vpReadAloud">聊天自动朗读</label>
+              <select id="vpReadAloud">
+                <option value="voice">仅语音模式中朗读</option>
+                <option value="always">每条助手回复自动朗读</option>
+                <option value="manual">仅点击消息「朗读」按钮</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="vpWake">唤醒词（可选）</label>
+              <input id="vpWake" class="text-input" type="text" placeholder="例如：小巳（留空表示直接听）" autocomplete="off">
             </div>
           </div>
-          <div id="ttsApiPanel" hidden>
+          <div class="voice-checks">
+            <label class="check-line" for="vpAutoSend"><input id="vpAutoSend" type="checkbox"> <span>识别完成后自动发送</span></label>
+            <label class="check-line" for="vpCaptions"><input id="vpCaptions" type="checkbox"> <span>显示实时字幕</span></label>
+            <label class="check-line" for="vpSpoken"><input id="vpSpoken" type="checkbox"> <span>朗读前口语化处理数字与符号</span></label>
+            <label class="check-line" for="vpBackchannel"><input id="vpBackchannel" type="checkbox"> <span>思考等待时播报简短应答</span></label>
+          </div>
+          <div class="voice-api-box" id="vpApiBox" hidden>
             <div class="field">
               <label for="setTtsApiBase">TTS API 地址</label>
               <input id="setTtsApiBase" class="text-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
@@ -794,13 +834,30 @@
                 <input id="setTtsApiVoice" class="text-input" placeholder="alloy / nova / shimmer" autocomplete="off" spellcheck="false">
               </div>
             </div>
-            <p class="settings-note">点击聊天消息上的「朗读」后调用接口生成音频并播放；模型、音色按接口支持填写。</p>
+            <div class="field">
+              <label for="setTtsPitch">音调 <output id="ttsPitchOut">1.0</output></label>
+              <input id="setTtsPitch" type="range" min="0.5" max="2" step="0.1" value="1">
+            </div>
           </div>
           <div class="model-actions">
-            <button class="btn" id="ttsTestBtn" type="button">试听当前语音</button>
+            <button class="btn btn--primary" id="ttsTestBtn" type="button">试听当前语音</button>
             <button class="btn" id="ttsStopBtn" type="button">停止朗读</button>
+            <button class="btn" id="vpOpenVoiceMode" type="button">进入语音模式</button>
           </div>
-          <p class="settings-note">先点「保存设置」再试听。离线模式走浏览器/系统本地语音包；API 模式可填任意 OpenAI 兼容 TTS 服务。</p>
+        </div>
+        <div class="sub-panel voice-model-panel">
+          <div class="section-title"><span>内置语音下载路径</span><span class="muted">离线 VITS · 五音色</span></div>
+          <div class="voice-path-box">
+            <div><span>下载源</span><code id="vpModelUrl">https://hf-mirror.com/csukuangfj/sherpa-onnx-vits-zh-ll/resolve/main/</code></div>
+            <div><span>本机目录</span><code id="vpModelPath">/data/data/silong.gay/files/models/tts/vits-zh-ll</code></div>
+          </div>
+          <p class="settings-note" id="vpModelStatus">正在检查离线语音包…</p>
+          <div class="voice-progress" id="vpDownloadProgress" hidden><i id="vpDownloadBar"></i></div>
+          <div class="model-actions">
+            <button class="btn btn--primary" id="vpDownloadBtn" type="button">下载离线语音包（约 140MB）</button>
+            <button class="btn" id="vpCheckBtn" type="button">刷新模型状态</button>
+          </div>
+          <p class="settings-note">离线包保存在应用私有目录，不占用公共相册；模型列表包含 model.onnx、lexicon.txt、tokens.txt、G_multisperaker_latest.json、date.fst / phone.fst / number.fst / new_heteronym.fst 以及 dict 词典。网页版没有本地播放能力时，会自动改用浏览器语音或 API。</p>
         </div>
       </section>
 
@@ -1290,7 +1347,7 @@
         <h2 id="featureHubTitle">应用大厅</h2>
         <p class="modal-sub" id="featureHubSub">软件里的功能都在这里，点一下直接在酒馆内打开。</p>
       </div>
-      <button class="icon-btn" id="featureHubClose" type="button" aria-label="关闭">✕</button>
+      <button class="icon-btn" id="featureHubClose" type="button" aria-label="关闭"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="feature-hub-bar" id="featureHubBar">
       <input id="featureSearch" type="search" placeholder="搜索功能，例如 3D、音乐、网盘、终端…" autocomplete="off">
@@ -1305,7 +1362,7 @@
     <div class="feature-grid" id="featureGrid"></div>
     <div class="feature-frame-wrap" id="featureFrameWrap" hidden>
       <div class="feature-frame-bar">
-        <button class="btn btn--sm" id="featureFrameBack" type="button">‹ 返回大厅</button>
+        <button class="btn btn--sm" id="featureFrameBack" type="button">返回大厅</button>
         <strong id="featureFrameTitle">功能</strong>
         <button class="btn btn--sm" id="featureFrameReload" type="button">刷新</button>
       </div>
@@ -1314,7 +1371,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=10.9.0"></script>
-<script type="module" src="./app.js?v=10.9.0"></script>
+<script src="./resource_data.js?v=11.1.0"></script>
+<script type="module" src="./app.js?v=11.1.0"></script>
 </body>
 </html>

@@ -13,6 +13,7 @@ import org.json.JSONObject;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,8 +46,8 @@ import java.util.regex.Pattern;
  * Serves the SillyTavern-style UI and OpenAI-compatible local/remote chat APIs.
  */
 public final class TavernServer {
-    public static final String VERSION = "10.9.1";
-    public static final String WEB_VERSION = "2026.12.26.4";
+    public static final String VERSION = "11.1.0";
+    public static final String WEB_VERSION = "11.1.0";
     private static final int[] PORTS = new int[]{18090, 18091, 18092, 18093, 18094, 18095};
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean AUTO_LOADING = new AtomicBoolean(false);
@@ -490,6 +491,16 @@ public final class TavernServer {
         sendJson(out, code, o);
     }
 
+    private static byte[] readFileAll(File f) throws IOException {
+        FileInputStream in = new FileInputStream(f);
+        try {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int r;
+            while ((r = in.read(buf)) > 0) b.write(buf, 0, r);
+            return b.toByteArray();
+        } finally { try { in.close(); } catch (Throwable ignore) {} }
+    }
+
     private static void serveAsset(OutputStream out, String rel, String type) throws IOException {
         if (rel == null || rel.contains("..") || rel.startsWith("/")) {
             sendText(out, 404, "not found");
@@ -497,6 +508,14 @@ public final class TavernServer {
         }
         String key = "www/tavern/" + rel;
         byte[] data = ASSET_CACHE.get(key);
+        if (data == null && app != null) {
+            try {
+                java.io.File hf = HotRuntime.uiOverrideFile(app, "apps/tavern/" + rel);
+                if (hf != null && hf.isFile() && hf.length() > 0 && hf.length() < 16 * 1024 * 1024) {
+                    data = readFileAll(hf);
+                }
+            } catch (Throwable ignore) {}
+        }
         if (data == null) {
             InputStream is = null;
             try {
@@ -682,6 +701,7 @@ public final class TavernServer {
                 String file = j.optString("file", "").trim();
                 String directUrl = j.optString("url", "").trim();
                 String kind = j.optString("kind", "llm").trim().toLowerCase(Locale.US);
+                String subdir = j.optString("subdir", "").trim();
                 boolean mirror = j.optBoolean("mirror", true);
                 if (directUrl.isEmpty() && (repo.isEmpty() || file.isEmpty())) {
                     sendError(out, 400, "缺少 repo / file 或直接下载链接 url");
@@ -691,7 +711,11 @@ public final class TavernServer {
                     sendError(out, 400, "下载链接格式不正确");
                     return;
                 }
-                DownloadTask task = startDownload(repo, file, mirror, directUrl, kind);
+                if (!subdir.isEmpty() && !safeSubdir(subdir)) {
+                    sendError(out, 400, "subdir 路径不合法（只允许单层/多层普通目录名，禁止 .. 与绝对路径）");
+                    return;
+                }
+                DownloadTask task = startDownload(repo, file, mirror, directUrl, kind, subdir);
                 JSONObject r = new JSONObject();
                 r.put("ok", true); r.put("id", task.id);
                 sendJson(out, 200, r);
@@ -1713,9 +1737,7 @@ public final class TavernServer {
                     o.put("id", f.getName()); o.put("name", f.getName()); o.put("path", f.getAbsolutePath());
                     long sz = 0;
                     if (f.isFile()) sz = f.length();
-                    else {
-                        File[] sub = f.listFiles(); if (sub != null) for (File x : sub) { if (x != null && x.isFile()) sz += x.length(); }
-                    }
+                    else sz = dirSize(f);
                     o.put("size", sz);
                     o.put("dir", f.isDirectory());
                     arr.put(o);
@@ -1747,11 +1769,37 @@ public final class TavernServer {
         return d;
     }
 
+    private static boolean safeSubdir(String s) {
+        if (s == null || s.isEmpty() || s.length() > 160) return false;
+        if (s.startsWith("/") || s.endsWith("/") || s.indexOf('\\') >= 0 || s.contains("..")) return false;
+        String[] parts = s.split("/");
+        if (parts.length > 4) return false;
+        for (String p : parts) {
+            if (p.isEmpty() || p.equals(".") || p.equals("..")) return false;
+            for (int i = 0; i < p.length(); i++) {
+                char c = p.charAt(i);
+                if (!(Character.isLetterOrDigit(c) || c == '.' || c == '_' || c == '-')) return false;
+            }
+        }
+        return true;
+    }
+
+    private static long dirSize(File d) {
+        long n = 0; if (d == null || !d.exists()) return 0;
+        if (d.isFile()) return d.length();
+        File[] fs = d.listFiles(); if (fs != null) for (File x : fs) { if (x != null) n += dirSize(x); }
+        return n;
+    }
+
     private static DownloadTask startDownload(String repo, String file, boolean mirror) {
-        return startDownload(repo, file, mirror, "", "llm");
+        return startDownload(repo, file, mirror, "", "llm", "");
     }
 
     private static DownloadTask startDownload(String repo, String file, boolean mirror, final String directUrl, final String kind) {
+        return startDownload(repo, file, mirror, directUrl, kind, "");
+    }
+
+    private static DownloadTask startDownload(String repo, String file, boolean mirror, final String directUrl, final String kind, final String subdir) {
         synchronized (TASK_LOCK) {
             for (DownloadTask t : TASKS.values()) {
                 if (!t.done && t.error == null && ((!directUrl.isEmpty() && directUrl.equals(t.url)) || (directUrl.isEmpty() && t.repo.equals(repo) && t.file.equals(file) && t.kind.equals(kind)))) return t;
@@ -1763,6 +1811,7 @@ public final class TavernServer {
             t.url = directUrl;
             t.mirror = mirror;
             t.kind = kind == null || kind.isEmpty() ? "llm" : kind;
+            t.subdir = subdir == null ? "" : subdir;
             t.status = "queued";
             t.createdAt = System.currentTimeMillis();
             TASKS.put(t.id, t);
@@ -1770,7 +1819,12 @@ public final class TavernServer {
                 @Override public void run() {
                     try {
                         t.status = "downloading";
-                        File dir = kindDir(t.kind);
+                        File kindRoot = kindDir(t.kind);
+                        File dir = t.subdir == null || t.subdir.isEmpty() ? kindRoot : new File(kindRoot, t.subdir);
+                        if (!dir.exists()) dir.mkdirs();
+                        try {
+                            if (!dir.getCanonicalPath().startsWith(kindRoot.getCanonicalPath())) throw new IOException("非法子目录");
+                        } catch (Throwable te) { throw new IOException("非法子目录: " + te); }
                         log("download start: " + (t.url.isEmpty() ? (t.repo + "/" + t.file) : t.url) + " -> " + dir + (t.mirror ? " (mirror)" : ""));
                         File f = null;
                         String nm = downloadNameFromUrl(t.url, t.file);
@@ -1945,7 +1999,7 @@ public final class TavernServer {
     }
 
     private static class DownloadTask {
-        String id, repo, file, url, kind = "llm", status, error, resultPath, engineId = "";
+        String id, repo, file, url, kind = "llm", subdir = "", status, error, resultPath, engineId = "";
         boolean mirror, done;
         boolean[] cancel = new boolean[]{false};
         long progress, total, createdAt;
@@ -1958,6 +2012,7 @@ public final class TavernServer {
                 o.put("repo", repo);
                 o.put("file", file);
                 o.put("kind", kind);
+                if (subdir != null && !subdir.isEmpty()) o.put("subdir", subdir);
                 o.put("status", status);
                 o.put("done", done);
                 o.put("progress", progress);

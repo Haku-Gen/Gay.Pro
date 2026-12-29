@@ -24,23 +24,29 @@ def sha256(path):
             h.update(b)
     return h.hexdigest()
 
-def build_ui(ui_dir: Path, out_zip: Path):
+def build_ui(ui_dir: Path, out_zip: Path, tavern_dir: Path = None):
     files = sorted(p for p in ui_dir.rglob("*") if p.is_file())
     if not files:
         raise SystemExit(f"UI 目录为空: {ui_dir}")
     if not (ui_dir / "index.html").is_file():
         raise SystemExit(f"UI 目录缺少 index.html: {ui_dir}")
+    tavern_files = []
+    if tavern_dir and tavern_dir.is_dir() and (tavern_dir / "index.html").is_file():
+        tavern_files = sorted(p for p in tavern_dir.rglob("*") if p.is_file())
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for p in files:
-            rel = p.relative_to(ui_dir).as_posix()
-            if rel.startswith("../") or rel.startswith("/"):
-                continue
-            zi = zipfile.ZipInfo(rel, date_time=(2026, 12, 27, 0, 0, 0))
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zi.external_attr = 0o644 << 16
-            z.writestr(zi, p.read_bytes())
-    print(f"[ui] {out_zip} ({out_zip.stat().st_size} bytes, {len(files)} files)")
+        seen = set()
+        for base, prefix, items in ((ui_dir, "", files), (tavern_dir, "apps/tavern/", tavern_files)) if tavern_files else ((ui_dir, "", files),):
+            for p in items:
+                rel = prefix + p.relative_to(base).as_posix()
+                if rel.startswith("../") or rel.startswith("/") or rel in seen:
+                    continue
+                seen.add(rel)
+                zi = zipfile.ZipInfo(rel, date_time=(2026, 12, 30, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.external_attr = 0o644 << 16
+                z.writestr(zi, p.read_bytes())
+    print(f"[ui] {out_zip} ({out_zip.stat().st_size} bytes, {len(seen)} files, tavern={len(tavern_files)})")
 
 def build_dex(tools_dir: Path, tmp: Path, out_dex: Path):
     java = os.environ.get("JAVA", "java")
@@ -62,11 +68,19 @@ def build_dex(tools_dir: Path, tmp: Path, out_dex: Path):
     kernel_src = [str(p) for p in sorted((ROOT / "kernel-src").rglob("*.java"))]
     kernel_src += [str(p) for p in sorted((ROOT / "java-src/app/stubs").rglob("*.java"))]
     hot_src = [str(p) for p in sorted((ROOT / "hot-src").rglob("*.java"))]
+    hot_stubs = [str(p) for p in sorted((ROOT / "hot-stubs").rglob("*.java"))] if (ROOT / "hot-stubs").is_dir() else []
     cp = f"{android_jar}:{libbox_jar}:{jlt_jar}"
     run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", "-nowarn",
          "-classpath", cp, "-d", str(kernel_classes)] + kernel_src)
+    hot_cp_parts = [cp, str(kernel_classes)]
+    if hot_stubs:
+        hot_stub_classes = tmp / "hot-stub-classes"
+        hot_stub_classes.mkdir(parents=True, exist_ok=True)
+        run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", "-nowarn",
+             "-classpath", cp, "-d", str(hot_stub_classes)] + hot_stubs)
+        hot_cp_parts.append(str(hot_stub_classes))
     run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", "-nowarn",
-         "-classpath", cp + ":" + str(kernel_classes), "-d", str(hot_classes)] + hot_src)
+         "-classpath", ":".join(hot_cp_parts), "-d", str(hot_classes)] + hot_src)
     kernel_jar = tmp / "kernel-classes.jar"
     with zipfile.ZipFile(kernel_jar, "w", zipfile.ZIP_STORED) as z:
         for p in sorted(kernel_classes.rglob("*.class")):
@@ -103,6 +117,7 @@ def main():
     ap.add_argument("--key", default=os.environ.get("HOT_ED25519_PRIVATE_KEY_FILE", ""))
     ap.add_argument("--out", default=str(ROOT / "dist/hot-update"))
     ap.add_argument("--ui-dir", default=str(ROOT / "project/assets/home"))
+    ap.add_argument("--tavern-dir", default=str(ROOT / "project/assets/www/tavern"), help="酒馆前端目录，同时打进 ui.zip 的 apps/tavern/ 供离线兜底热更")
     ap.add_argument("--base-url", default=os.environ.get("HOT_UPDATE_BASE_URL", DEFAULT_BASE))
     ap.add_argument("--dex-file", default="", help="已有 modules dex 路径，提供则不再重新编译")
     ap.add_argument("--skip-dex", action="store_true")
@@ -122,7 +137,7 @@ def main():
     ver = str(args.version)
     ui_zip = out / f"ui-{ver}.zip"
     dex_file = out / f"modules-{ver}.dex"
-    build_ui(Path(args.ui_dir), ui_zip)
+    build_ui(Path(args.ui_dir), ui_zip, Path(args.tavern_dir) if args.tavern_dir else None)
     if args.dex_file:
         shutil.copyfile(args.dex_file, dex_file)
         print(f"[dex] 复制 {dex_file}")
@@ -138,7 +153,7 @@ def main():
         "dex": {"version": args.version, "url": base + dex_file.name,
                 "sha256": sha256(dex_file), "size": dex_file.stat().st_size},
         "notes": args.notes or f"Hot update {ver}",
-        "builtAt": "2026-12-27",
+        "builtAt": "2026-12-30",
     }
     sign_manifest(key, payload, out / "manifest.json")
     print(json.dumps({"version": args.version, "ui": ui_zip.name, "dex": dex_file.name, "payload": payload}, ensure_ascii=False, indent=2))

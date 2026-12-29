@@ -1,12 +1,16 @@
 package silong.hot;
 import silong.gay.*;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.provider.AlarmClock;
+import android.provider.CalendarContract;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
@@ -27,8 +31,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONTokener;
 
 /**
  * 10.9.0 巳泷酒馆智能体设备桥：
@@ -37,6 +44,12 @@ import java.util.concurrent.TimeUnit;
  */
 public final class SilongAgentBridge {
     private SilongAgentBridge() {}
+    private static final Object OBS_LOCK = new Object();
+    private static int screenSeq = 0;
+    private static String currentScreenId = "";
+    private static String currentScreenPkg = "";
+    private static final Map<String, Rect> REF_RECTS = new HashMap<String, Rect>();
+    private static final Map<String, String> REF_LABELS = new HashMap<String, String>();
 
     // ------------------------------------------------------------------ 屏幕 / 设备操控
 
@@ -45,6 +58,7 @@ public final class SilongAgentBridge {
         try {
             JSONObject req = new JSONObject(jsonStr == null || jsonStr.trim().isEmpty() ? "{}" : jsonStr);
             String act = req.optString("action", "status");
+            if (act.startsWith("tts_")) return VoiceTts.deviceAction(ctx, req);
             DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
             final int sw = dm.widthPixels, sh = dm.heightPixels;
             if ("status".equals(act) || "info".equals(act)) {
@@ -75,8 +89,59 @@ public final class SilongAgentBridge {
                 return SilongControlService.uiSnapshot(req.optInt("limit", 140));
             }
             if ("apps".equals(act)) {
-                return listApps(ctx);
+                String q = req.optString("query", "").trim().toLowerCase(Locale.ROOT);
+                String raw = listApps(ctx);
+                if (q.isEmpty()) return raw;
+                try {
+                    JSONObject all = new JSONObject(raw);
+                    JSONArray src = all.optJSONArray("apps");
+                    JSONArray hit = new JSONArray();
+                    if (src != null) for (int i = 0; i < src.length(); i++) {
+                        JSONObject o = src.optJSONObject(i); if (o == null) continue;
+                        if (o.optString("name").toLowerCase(Locale.ROOT).contains(q) || o.optString("package").toLowerCase(Locale.ROOT).contains(q)) hit.put(o);
+                    }
+                    JSONObject res = new JSONObject();
+                    res.put("ok", true); res.put("apps", hit); res.put("count", hit.length()); res.put("query", q);
+                    return res.toString();
+                } catch (Throwable ignore) { return raw; }
             }
+            if ("observe".equals(act) || "screen".equals(act) || "snapshot".equals(act)) {
+                return observe(req.optInt("limit", 120)).toString();
+            }
+            if ("diagnostics".equals(act)) {
+                JSONObject d = new JSONObject();
+                d.put("ok", true);
+                d.put("accessibility", SilongControlService.isReady());
+                d.put("w", sw); d.put("h", sh);
+                d.put("sdk", Build.VERSION.SDK_INT);
+                d.put("package", SilongControlService.currentPackageName());
+                d.put("screen", currentScreenId);
+                d.put("knownRefs", REF_RECTS.size());
+                d.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+                d.put("time", System.currentTimeMillis());
+                return d.toString();
+            }
+            if ("clipboard".equals(act)) {
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null) { out.put("ok", false); out.put("error", "系统剪贴板不可用"); return out.toString(); }
+                String op = req.optString("op", "get");
+                if ("set".equals(op) || "write".equals(op)) {
+                    cm.setPrimaryClip(ClipData.newPlainText("silong", req.optString("text", "")));
+                    out.put("ok", true); out.put("set", true);
+                } else {
+                    String val = "";
+                    try {
+                        if (cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                            CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(ctx);
+                            val = cs == null ? "" : cs.toString();
+                        }
+                    } catch (Throwable ignore) {}
+                    out.put("ok", true); out.put("text", val);
+                }
+                return out.toString();
+            }
+            if ("intent".equals(act)) return handleIntent(ctx, req).toString();
+            if ("wait".equals(act)) return waitFor(req).toString();
             if ("open_url".equals(act)) {
                 String url = req.optString("url", "");
                 if (!(url.startsWith("http://") || url.startsWith("https://"))) {
@@ -93,6 +158,41 @@ public final class SilongAgentBridge {
                 out.put("needAccessibility", true);
                 out.put("error", "请先开启无障碍服务（设置 → 无障碍 → 巳泷资源库），再回到酒馆重试");
                 return out.toString();
+            }
+            if ("tap_ref".equals(act) || "click_ref".equals(act)) {
+                String sid = req.optString("screen", "");
+                String ref = String.valueOf(req.opt("ref") == null ? req.opt("id") : req.opt("ref"));
+                if (!sid.isEmpty() && !currentScreenId.isEmpty() && !sid.equals(currentScreenId)) {
+                    out.put("ok", false); out.put("error", "屏幕快照已过期（当前为 " + currentScreenId + "），请先重新 observe"); out.put("stale_screen", true);
+                    return out.toString();
+                }
+                Rect r = null; String label = "";
+                synchronized (OBS_LOCK) {
+                    r = REF_RECTS.get(currentScreenId + ":" + ref);
+                    if (r == null) r = REF_RECTS.get(ref);
+                    label = REF_LABELS.get(currentScreenId + ":" + ref);
+                }
+                if (r == null) { out.put("ok", false); out.put("error", "找不到编号元素 [" + ref + "]，请重新 observe"); return out.toString(); }
+                float cx = r.exactCenterX(), cy = r.exactCenterY();
+                boolean ok;
+                if (req.optBoolean("long", false) || req.optLong("duration", 0) > 0) ok = SilongControlService.longPress(cx, cy, (long) req.optDouble("duration", 650d));
+                else ok = SilongControlService.tap(cx, cy);
+                out.put("ok", ok); out.put("ref", ref); out.put("label", label == null ? "" : label); out.put("x", cx); out.put("y", cy);
+                if (!ok) out.put("error", "点击被系统拒绝");
+                return out.toString();
+            }
+            if ("run".equals(act) || "batch".equals(act)) return handleBatch(ctx, req).toString();
+            if ("scroll_to_text".equals(act) || "find_scroll".equals(act)) return scrollToText(ctx, req, sw, sh).toString();
+            if ("open".equals(act)) {
+                if (!req.optString("url", "").trim().isEmpty()) {
+                    JSONObject r2 = new JSONObject(); r2.put("action", "open_url"); r2.put("url", req.optString("url"));
+                    return deviceAction(ctx, r2.toString());
+                }
+                return launchApp(ctx, req.optString("package", ""), req.optString("app", req.optString("name", "")));
+            }
+            if ("tap_xy".equals(act)) {
+                JSONObject r2 = new JSONObject(); r2.put("action", "tap"); r2.put("x", req.optDouble("x", 500)); r2.put("y", req.optDouble("y", 500));
+                return deviceAction(ctx, r2.toString());
             }
             if ("tap".equals(act) || "click".equals(act)) {
                 float x = normToPx((float) req.optDouble("x", 500d), sw, req.optBoolean("px", false));
@@ -177,6 +277,318 @@ public final class SilongAgentBridge {
         static final int ACTION_HOME = 3;
         static final int ACTION_NOTIFICATIONS = 4;
         static final int ACTION_RECENTS = 6;
+    }
+
+    private static JSONObject observe(int limit) {
+        JSONObject out = new JSONObject();
+        try {
+            String raw = SilongControlService.uiSnapshot(limit);
+            JSONObject ui = new JSONObject(raw);
+            if (!ui.optBoolean("ok", false)) { ui.put("needAccessibility", false); return ui; }
+            JSONArray nodes = ui.optJSONArray("nodes");
+            List<JSONObject> items = new ArrayList<JSONObject>();
+            if (nodes != null) for (int i = 0; i < nodes.length(); i++) { JSONObject n = nodes.optJSONObject(i); if (n != null) items.add(n); }
+            Collections.sort(items, new Comparator<JSONObject>() {
+                @Override public int compare(JSONObject a, JSONObject b) {
+                    JSONArray ba = a.optJSONArray("bounds"), bb = b.optJSONArray("bounds");
+                    int ay = ba != null && ba.length() >= 4 ? ba.optInt(1) : 0, by = bb != null && bb.length() >= 4 ? bb.optInt(1) : 0;
+                    if (ay != by) return ay < by ? -1 : 1;
+                    int ax = ba != null && ba.length() >= 4 ? ba.optInt(0) : 0, bx = bb != null && bb.length() >= 4 ? bb.optInt(0) : 0;
+                    return ax < bx ? -1 : (ax == bx ? 0 : 1);
+                }
+            });
+            String sid; String pkg = ui.optString("package", "");
+            synchronized (OBS_LOCK) {
+                sid = "s" + (++screenSeq);
+                REF_RECTS.clear(); REF_LABELS.clear();
+                JSONArray arr = new JSONArray();
+                StringBuilder lines = new StringBuilder();
+                int idx = 0;
+                for (JSONObject n : items) {
+                    if (idx >= Math.max(20, Math.min(200, limit <= 0 ? 120 : limit))) break;
+                    JSONArray b = n.optJSONArray("bounds");
+                    if (b == null || b.length() < 4) continue;
+                    int l = b.optInt(0), t = b.optInt(1), r = b.optInt(2), bo = b.optInt(3);
+                    if (r <= l || bo <= t) continue;
+                    idx++;
+                    String ref = String.valueOf(idx);
+                    Rect rect = new Rect(l, t, r, bo);
+                    REF_RECTS.put(sid + ":" + ref, rect); REF_RECTS.put(ref, rect);
+                    String label = n.optString("text", "");
+                    if (label.isEmpty()) label = n.optString("desc", "");
+                    if (label.isEmpty()) label = n.optString("hint", "");
+                    if (label.isEmpty()) label = n.optString("id", "");
+                    REF_LABELS.put(sid + ":" + ref, label);
+                    JSONObject o = new JSONObject();
+                    o.put("ref", idx);
+                    if (n.has("text")) o.put("text", n.optString("text"));
+                    if (n.has("desc")) o.put("desc", n.optString("desc"));
+                    if (n.has("hint")) o.put("hint", n.optString("hint"));
+                    if (n.has("id")) o.put("id", n.optString("id"));
+                    if (n.has("cls")) o.put("cls", n.optString("cls"));
+                    o.put("bounds", b);
+                    o.put("center", new JSONArray().put(rect.centerX()).put(rect.centerY()));
+                    if (n.optBoolean("click", false)) o.put("click", true);
+                    if (n.optBoolean("edit", false)) o.put("edit", true);
+                    if (n.optBoolean("focus", false)) o.put("focus", true);
+                    if (n.optBoolean("checkable", false)) o.put("checkable", true);
+                    if (n.optBoolean("checked", false)) o.put("checked", true);
+                    if (n.optBoolean("enabled", false)) o.put("enabled", true);
+                    arr.put(o);
+                    String role = n.optString("cls", "");
+                    int dot = role.lastIndexOf('.');
+                    if (dot >= 0 && dot + 1 < role.length()) role = role.substring(dot + 1);
+                    lines.append("[").append(idx).append("] ").append(role.isEmpty() ? "元素" : role);
+                    if (n.optBoolean("click", false)) lines.append(" 可点");
+                    if (n.optBoolean("edit", false)) lines.append(" 可输入");
+                    String show = n.optString("text", "");
+                    if (show.isEmpty()) show = n.optString("desc", "");
+                    if (show.isEmpty()) show = n.optString("hint", "");
+                    if (!show.isEmpty()) lines.append("「").append(show.length() > 50 ? show.substring(0, 50) + "…" : show).append("」");
+                    if (n.has("id") && !n.optString("id").isEmpty()) lines.append(" id=").append(n.optString("id"));
+                    lines.append("\n");
+                }
+                currentScreenId = sid; currentScreenPkg = pkg;
+                out.put("ok", true);
+                out.put("screen", sid);
+                out.put("package", pkg);
+                out.put("w", ui.optInt("w", 0)); out.put("h", ui.optInt("h", 0));
+                out.put("count", arr.length());
+                out.put("nodes", arr);
+                out.put("lines", lines.toString());
+                out.put("summary", "屏幕 " + sid + " · " + (pkg.isEmpty() ? "未知应用" : pkg) + " · 共 " + arr.length() + " 项");
+            }
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage())); } catch (Throwable ignore) {}
+        }
+        return out;
+    }
+
+    private static JSONObject waitFor(JSONObject req) {
+        JSONObject out = new JSONObject();
+        try {
+            long ms = req.optLong("ms", 0);
+            String text = req.optString("text", "").trim();
+            String vid = req.optString("id", "").trim();
+            boolean gone = req.optBoolean("gone", false);
+            long timeout = Math.max(300, Math.min(20000, req.optLong("timeoutMs", req.optLong("timeout_ms", 5000))));
+            if (ms > 0 && text.isEmpty() && vid.isEmpty()) {
+                Thread.sleep(Math.min(ms, 15000));
+                out.put("ok", true); out.put("waited", Math.min(ms, 15000)); return out;
+            }
+            if (text.isEmpty() && vid.isEmpty()) { out.put("ok", true); return out; }
+            long start = System.currentTimeMillis();
+            boolean matched = false;
+            while (System.currentTimeMillis() - start < timeout) {
+                String raw = SilongControlService.uiSnapshot(140);
+                boolean present = false;
+                try {
+                    JSONObject ui = new JSONObject(raw);
+                    JSONArray ns = ui.optJSONArray("nodes");
+                    if (ns != null) for (int i = 0; i < ns.length(); i++) {
+                        JSONObject n = ns.optJSONObject(i); if (n == null) continue;
+                        String hay = (n.optString("text", "") + "\n" + n.optString("desc", "") + "\n" + n.optString("id", "") + "\n" + n.optString("hint", "")).toLowerCase(Locale.ROOT);
+                        if (!text.isEmpty() && hay.contains(text.toLowerCase(Locale.ROOT))) { present = true; break; }
+                        if (!vid.isEmpty() && n.optString("id", "").toLowerCase(Locale.ROOT).contains(vid.toLowerCase(Locale.ROOT))) { present = true; break; }
+                    }
+                } catch (Throwable ignore) {}
+                matched = gone ? !present : present;
+                if (matched) break;
+                Thread.sleep(400);
+            }
+            out.put("ok", matched);
+            out.put("matched", matched);
+            out.put("elapsedMs", System.currentTimeMillis() - start);
+            if (!matched) out.put("error", "等待超时：" + (gone ? "界面仍存在 " : "未出现 ") + (text.isEmpty() ? vid : text));
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage())); } catch (Throwable ignore) {}
+        }
+        return out;
+    }
+
+    private static JSONObject handleBatch(Context ctx, JSONObject req) {
+        JSONObject out = new JSONObject();
+        try {
+            JSONArray steps = req.optJSONArray("steps");
+            if (steps == null) steps = req.optJSONArray("actions");
+            if (steps == null) { out.put("ok", false); out.put("error", "缺少 steps 数组"); return out; }
+            JSONArray results = new JSONArray();
+            boolean allOk = true;
+            int max = Math.min(12, steps.length());
+            for (int i = 0; i < max; i++) {
+                JSONObject st = steps.optJSONObject(i);
+                if (st == null) continue;
+                String d = st.optString("do", st.optString("action", "")).toLowerCase(Locale.ROOT);
+                boolean optional = st.optBoolean("optional", false);
+                JSONObject r = new JSONObject();
+                r.put("step", i + 1); r.put("do", d);
+                try {
+                    if ("expect".equals(d)) {
+                        JSONObject wq = new JSONObject(st.toString());
+                        wq.put("action", "wait");
+                        r = waitFor(wq);
+                        if (st.has("present")) { wq.put("gone", !st.optBoolean("present", true)); r = waitFor(wq); }
+                    } else if ("wait".equals(d)) {
+                        if (st.optLong("ms", 0) > 0) { Thread.sleep(Math.min(10000, st.optLong("ms"))); r.put("ok", true); r.put("waited", st.optLong("ms")); }
+                        else { JSONObject wq = new JSONObject(st.toString()); wq.put("action", "wait"); r = waitFor(wq); }
+                    } else if ("screen".equals(d) || "observe".equals(d)) {
+                        r = observe(st.optInt("limit", 100));
+                    } else {
+                        JSONObject call = new JSONObject(st.toString());
+                        String mapped = d;
+                        if ("open_app".equals(d) || "launch".equals(d)) mapped = "launch_app";
+                        else if ("open_url".equals(d)) mapped = "open_url";
+                        else if ("scroll".equals(d) || "swipe".equals(d)) mapped = "swipe";
+                        else if ("type".equals(d) || "input".equals(d) || "set_text".equals(d)) mapped = "input_text";
+                        else if ("back".equals(d) || "home".equals(d) || "recents".equals(d) || "notifications".equals(d)) { mapped = "key"; call.put("name", d); }
+                        else if ("tap_xy".equals(d) || "tap".equals(d)) mapped = "tap";
+                        else if ("long".equals(d) || "longpress".equals(d)) mapped = "longpress";
+                        else if ("intent".equals(d)) mapped = "intent";
+                        else mapped = d;
+                        call.put("action", mapped);
+                        call.remove("do");
+                        r = new JSONObject(deviceAction(ctx, call.toString()));
+                    }
+                } catch (Throwable se) {
+                    r = new JSONObject(); r.put("ok", false); r.put("error", String.valueOf(se.getMessage())); r.put("step", i + 1); r.put("do", d);
+                }
+                boolean ok = r.optBoolean("ok", true);
+                r.put("ok", ok);
+                results.put(r);
+                if (!ok && !optional) { allOk = false; break; }
+            }
+            out.put("ok", allOk);
+            out.put("done", results.length());
+            out.put("results", results);
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage())); } catch (Throwable ignore) {}
+        }
+        return out;
+    }
+
+    private static JSONObject scrollToText(Context ctx, JSONObject req, int sw, int sh) {
+        JSONObject out = new JSONObject();
+        try {
+            String text = req.optString("text", "").trim();
+            if (text.isEmpty()) { out.put("ok", false); out.put("error", "缺少 text"); return out; }
+            String dir = req.optString("direction", "up").toLowerCase(Locale.ROOT);
+            int maxPages = Math.max(1, Math.min(6, req.optInt("maxPages", req.optInt("max_pages", 3))));
+            for (int p = 0; p <= maxPages; p++) {
+                JSONObject ob = observe(140);
+                JSONArray ns = ob.optJSONArray("nodes");
+                if (ns != null) for (int i = 0; i < ns.length(); i++) {
+                    JSONObject n = ns.optJSONObject(i); if (n == null) continue;
+                    String hay = (n.optString("text", "") + "\n" + n.optString("desc", "")).toLowerCase(Locale.ROOT);
+                    if (hay.contains(text.toLowerCase(Locale.ROOT))) {
+                        out.put("ok", true); out.put("found", true); out.put("screen", ob.optString("screen"));
+                        out.put("ref", n.optInt("ref")); out.put("node", n);
+                        if (req.optBoolean("tap", false) || req.optBoolean("click", false)) {
+                            JSONObject tq = new JSONObject(); tq.put("action", "tap_ref"); tq.put("ref", n.optInt("ref")); tq.put("screen", ob.optString("screen"));
+                            out.put("tapped", new JSONObject(deviceAction(ctx, tq.toString())));
+                        }
+                        return out;
+                    }
+                }
+                if (p < maxPages) {
+                    float cx = sw / 2f, cy = sh / 2f, dx = sw * 0.28f, dy = sh * 0.28f;
+                    float x1 = cx, y1 = cy, x2 = cx, y2 = cy;
+                    if ("down".equals(dir)) { y1 = cy - dy; y2 = cy + dy; }
+                    else if ("left".equals(dir)) { x1 = cx + dx; x2 = cx - dx; }
+                    else if ("right".equals(dir)) { x1 = cx - dx; x2 = cx + dx; }
+                    else { y1 = cy + dy; y2 = cy - dy; }
+                    SilongControlService.swipe(x1, y1, x2, y2, 320);
+                    Thread.sleep(650);
+                }
+            }
+            out.put("ok", false); out.put("found", false); out.put("error", "翻页 " + maxPages + " 次后仍未找到「" + text + "」");
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage())); } catch (Throwable ignore) {}
+        }
+        return out;
+    }
+
+    private static JSONObject handleIntent(Context ctx, JSONObject req) {
+        JSONObject out = new JSONObject();
+        try {
+            String kind = req.optString("kind", "").toLowerCase(Locale.ROOT);
+            Intent i = null;
+            if ("alarm".equals(kind)) {
+                i = new Intent(AlarmClock.ACTION_SET_ALARM);
+                i.putExtra(AlarmClock.EXTRA_HOUR, req.optInt("hour", req.optInt("hour_of_day", 7)));
+                i.putExtra(AlarmClock.EXTRA_MINUTES, req.optInt("minutes", req.optInt("minute", 0)));
+                String msg = req.optString("message", req.optString("label", ""));
+                if (!msg.isEmpty()) i.putExtra(AlarmClock.EXTRA_MESSAGE, msg);
+                i.putExtra(AlarmClock.EXTRA_SKIP_UI, false);
+            } else if ("timer".equals(kind)) {
+                i = new Intent(AlarmClock.ACTION_SET_TIMER);
+                long sec = req.optLong("seconds", 0);
+                if (sec <= 0 && req.has("minutes")) sec = req.optLong("minutes") * 60L;
+                if (sec <= 0) sec = 300;
+                i.putExtra(AlarmClock.EXTRA_LENGTH, (int) Math.min(86400, sec));
+                String msg = req.optString("message", req.optString("label", ""));
+                if (!msg.isEmpty()) i.putExtra(AlarmClock.EXTRA_MESSAGE, msg);
+                i.putExtra(AlarmClock.EXTRA_SKIP_UI, false);
+            } else if ("calendar".equals(kind) || "event".equals(kind)) {
+                i = new Intent(Intent.ACTION_INSERT);
+                i.setData(CalendarContract.Events.CONTENT_URI);
+                String title = req.optString("title", req.optString("summary", ""));
+                if (!title.isEmpty()) i.putExtra(CalendarContract.Events.TITLE, title);
+                long begin = req.optLong("beginTime", req.optLong("start", 0));
+                if (begin <= 0) begin = System.currentTimeMillis() + 3600000L;
+                long end = req.optLong("endTime", req.optLong("end", 0));
+                if (end <= begin) end = begin + Math.max(600000L, req.optLong("durationMin", 60) * 60000L);
+                i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin);
+                i.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end);
+                String loc = req.optString("location", "");
+                if (!loc.isEmpty()) i.putExtra(CalendarContract.Events.EVENT_LOCATION, loc);
+            } else if ("dial".equals(kind) || "phone".equals(kind)) {
+                String num = req.optString("number", req.optString("phone", ""));
+                if (num.isEmpty()) { out.put("ok", false); out.put("error", "缺少 number"); return out; }
+                i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(num)));
+            } else if ("sms_draft".equals(kind) || "sms".equals(kind)) {
+                String num = req.optString("number", req.optString("phone", ""));
+                if (num.isEmpty()) { out.put("ok", false); out.put("error", "缺少 number"); return out; }
+                i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(num)));
+                i.putExtra("sms_body", req.optString("text", req.optString("message", "")));
+            } else if ("share".equals(kind)) {
+                i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TEXT, req.optString("text", ""));
+                String title = req.optString("title", "");
+                if (!title.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, title);
+            } else if ("navigate".equals(kind) || "map".equals(kind)) {
+                String q = req.optString("query", req.optString("address", ""));
+                double lat = req.optDouble("lat", Double.NaN), lng = req.optDouble("lng", Double.NaN);
+                if (!q.isEmpty()) i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q)));
+                else if (!Double.isNaN(lat) && !Double.isNaN(lng)) i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + lat + "," + lng));
+                else { out.put("ok", false); out.put("error", "缺少 query 或 lat/lng"); return out; }
+            } else if ("settings".equals(kind)) {
+                String sec = req.optString("section", "").toLowerCase(Locale.ROOT);
+                String action = Settings.ACTION_SETTINGS;
+                if ("wifi".equals(sec)) action = Settings.ACTION_WIFI_SETTINGS;
+                else if ("bluetooth".equals(sec)) action = Settings.ACTION_BLUETOOTH_SETTINGS;
+                else if ("sound".equals(sec)) action = Settings.ACTION_SOUND_SETTINGS;
+                else if ("display".equals(sec)) action = Settings.ACTION_DISPLAY_SETTINGS;
+                else if ("accessibility".equals(sec)) action = Settings.ACTION_ACCESSIBILITY_SETTINGS;
+                else if ("apps".equals(sec) || "app".equals(sec)) {
+                    action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS;
+                    String pkg = req.optString("package", "");
+                    i = pkg.isEmpty() ? new Intent(Settings.ACTION_APPLICATION_SETTINGS) : new Intent(action, Uri.parse("package:" + pkg));
+                } else if ("storage".equals(sec)) action = Settings.ACTION_INTERNAL_STORAGE_SETTINGS;
+                else if ("battery".equals(sec)) action = "android.settings.BATTERY_SAVER_SETTINGS";
+                if (i == null) i = new Intent(action);
+            } else {
+                out.put("ok", false); out.put("error", "intent.kind 仅支持 alarm/timer/calendar/dial/sms_draft/share/navigate/settings");
+                return out;
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            out.put("ok", true); out.put("started", true); out.put("kind", kind);
+            out.put("note", "系统意图已拉起，部分系统应用会弹确认框，请 observe 查看并确认");
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("error", "拉起系统意图失败：" + t.getMessage()); } catch (Throwable ignore) {}
+        }
+        return out;
     }
 
     public static String listApps(Context ctx) {

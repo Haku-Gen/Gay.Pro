@@ -94,6 +94,7 @@ KERNEL_CLASSES="$WORK/kernel-classes"
 HOT_CLASSES="$WORK/hot-classes"
 mkdir -p "$KERNEL_CLASSES" "$HOT_CLASSES"
 mapfile -t KERNEL_JAVA < <(find "$ROOT/kernel-src" "$ROOT/java-src/app/stubs" -name '*.java' -type f | sort)
+mapfile -t HOT_STUB_JAVA < <( [ -d "$ROOT/hot-stubs" ] && find "$ROOT/hot-stubs" -name '*.java' -type f | sort || true )
 [ "${#KERNEL_JAVA[@]}" -gt 0 ] || { echo "错误：未找到 kernel-src Java 源码"; exit 1; }
 echo "[1/6] javac 编译内核 ${#KERNEL_JAVA[@]} 个 Java 文件..."
 "$JAVAC_BIN" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
@@ -116,11 +117,19 @@ mv "$DEX_DIR/classes.dex" "$DEX_DIR/classes3.dex"
 # 3. 编译可热更业务模块（hot-src）为 bootstrap.dex，放进 assets/hot/ 供 HotRuntime 加载
 KERNEL_JAR="$WORK/kernel-classes.jar"
 ( cd "$KERNEL_CLASSES" && zip -q -r "$KERNEL_JAR" . )
+HOT_STUB_CLASSES="$WORK/hot-stub-classes"
+mkdir -p "$HOT_STUB_CLASSES"
+HOT_STUB_CP=""
+if [ "${#HOT_STUB_JAVA[@]}" -gt 0 ]; then
+  "$JAVAC_BIN" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
+    -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR" -d "$HOT_STUB_CLASSES" "${HOT_STUB_JAVA[@]}"
+  HOT_STUB_CP=":$HOT_STUB_CLASSES"
+fi
 mapfile -t HOT_JAVA < <(find "$ROOT/hot-src" -name '*.java' -type f | sort)
 [ "${#HOT_JAVA[@]}" -gt 0 ] || { echo "错误：未找到 hot-src 热更源码"; exit 1; }
 echo "[3/6] javac 编译热更模块 ${#HOT_JAVA[@]} 个 Java 文件..."
 "$JAVAC_BIN" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
-  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR:$KERNEL_CLASSES" -d "$HOT_CLASSES" "${HOT_JAVA[@]}"
+  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR:$KERNEL_CLASSES$HOT_STUB_CP" -d "$HOT_CLASSES" "${HOT_JAVA[@]}"
 
 HOT_DEX_DIR="$WORK/hot-dex"
 mkdir -p "$HOT_DEX_DIR"
