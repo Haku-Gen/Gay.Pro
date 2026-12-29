@@ -11184,7 +11184,11 @@ async function slRestoreNativeBackupStoresIfNeeded() {
     for (const c of characters) await tvPut('characters', c);
     for (const p of personas) await tvPut('personas', p);
     for (const c of chats) await tvPut('chats', c);
-    for (const m of metaRaw) await tvPut('meta', m);
+    for (const m of metaRaw) {
+      if (m.key === 'bgm' && m.value && typeof m.value.dataUrl === 'string') {
+        try { await tvPut('meta', { key: 'bgm', value: { name: m.value.name || '背景音乐', type: m.value.type || '', blob: dataUrlToBlob(m.value.dataUrl) } }); } catch (e) {}
+      } else await tvPut('meta', m);
+    }
     for (const sess of sessions) { const rec = normalizeSessionRecord(sess); if (rec) await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(rec.messages) }); }
     logOperation('自动恢复本地备份', `${characters.length} 个角色 · ${chats.length} 份聊天`);
     return characters.length;
@@ -12871,8 +12875,9 @@ async function slRunAgent(userText, opts = {}) {
       ? `你是巳泷酒馆的 SkyPhone 手机接管智能体（参考开源 SkyPhone/Skydive 的“看屏-编号元素-动作”循环）。你可以通过无障碍服务观察并操作这台安卓手机。可用工具：\n${docs}\n规则：1) 先调用 phone_observe 获取屏幕号 screen、元素编号 ref 和实时画面；再用 phone_tap_ref 按编号点击；动作后屏幕会变化，必须重新 observe 再操作，不要背着旧编号连续点。2) 观察结果里有 texts 文本和 elements 编号列表；坐标统一 0-1000，非必要不用坐标点。3) 需要连续简单步骤时用 phone_run 一次给 1-12 步；需要找列表项时用 phone_scroll_to_text；打电话/定闹钟/发短信草稿/导航/分享可直接用 phone_intent 一步直达。4) 输入文字前先点输入框（tap_ref），再用 phone_input_text；可用 phone_wait 等待页面或元素出现。5) 涉及支付、删除、发送消息给陌生人、修改密码、授权登录等敏感动作，必须先停下来向用户说明并请求确认。6) 最多 12 步，不要重复无效操作。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成任务后输出 {"final":"给用户的最终答复"}。`
       : `你是巳泷酒馆的完整智能体，拥有手机上全部可用能力（当前能力面板已开启：${capOn}）。你可以自主规划、自动根据用户意图选择对应工具，不需要用户二次切换模式。可用工具：\n${docs}\n规则：1) 先想清楚步骤，每一步只调用一个工具；提到手机/其他应用/游戏/桌面/屏幕时，先用 phone_launch_app、phone_observe 或 screen_look 看实时画面，再操作；动作后必须重新 observe。2) 观察结果里的 dataUrl 是你的实时屏幕画面，下一步会作为视觉输入给你自己看；需要看其他应用或游戏时使用 screen_look 或 phone_observe。3) 提到查资料/搜索/看网页/找资源时，优先用 AI 浏览器工具 web_search + web_fetch，再给结论和链接。4) 文件默认写入酒馆工作区（相对路径）；可使用 downloads/ 读写公共下载目录。5) 你还可以用 tavern_ui 给酒馆加组件/改主题，但这只影响酒馆界面，绝不影响资源库主页。6) 涉及支付、删除、发消息给陌生人、修改密码、授权登录等敏感动作，必须先停下来向用户说明并请求确认。7) 最多 14 步。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成后输出 {"final":"给用户的最终答复"}。`;
     const scratch = [];
-    // 11.3.0：完整智能体开始前自动看一眼当前屏幕（有权限时），让后续每一步都基于真实画面决策
-    if (mode === 'agent' && slAgentCaps.screen) {
+    // 11.3.0：完整智能体遇到手机/屏幕/其他应用任务时先自动看一眼当前屏幕，让后续每一步都基于真实画面决策
+    const wantsScreenTask = /手机|屏幕|共享|画面|看屏|应用|软件|游戏|桌面|操作|点击|打开|输入|滑动|接管|微信|抖音|设置|亮屏|界面/.test(String(userText || ''));
+    if (mode === 'agent' && slAgentCaps.screen && slAgentCaps.phone && wantsScreenTask) {
       try {
         const obs0 = await slExecTool('phone_observe', { limit: 100 });
         if (obs0 && obs0.ok) {
@@ -12887,8 +12892,9 @@ async function slRunAgent(userText, opts = {}) {
     const appendShotMaybe = (msgs) => {
       if (!lastShot) return;
       const url = lastShot; lastShot = '';
-      if (state.settings.connectionMode === 'api') msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image_url', image_url: { url } }] });
-      else { try { const buf = typeof dataUrlToArrayBuffer === 'function' ? dataUrlToArrayBuffer(url) : null; if (buf) msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image', data: buf }] }); } catch (e) {} }
+      if (state.settings.connectionMode === 'api') { msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image_url', image_url: { url } }] }); return; }
+      if (!slVisionReady()) { msgs.push({ role: 'user', content: '（当前本地模型未配置视觉能力，已跳过截图；请根据上面的界面文字快照和工具结果继续）' }); return; }
+      try { const buf = typeof dataUrlToArrayBuffer === 'function' ? dataUrlToArrayBuffer(url) : null; if (buf) msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image', data: buf }] }); } catch (e) {}
     };
     for (let step = 0; step < 14; step++) {
       const msgs = [{ role: 'system', content: sys }, { role: 'user', content: `用户任务：${userText}\n\n已执行记录：\n${scratch.length ? scratch.join('\n') : '（还没有执行任何工具）'}\n\n请输出下一步 JSON。` }];
@@ -13030,7 +13036,7 @@ async function slScreenStart() {
     if (nativeApi) {
       slState.screenNative = true;
       window.Android.screenShareStart(slState.screenMode || 'full');
-      const st = await slScreenWaitNativeActive(15000);
+      const st = await slScreenWaitNativeActive(40000);
       if (!st.ok) throw new Error(st.error || '屏幕共享未授权');
       slState.screenActive = true; slState.screenStream = null;
     } else if (await slHasDeviceBridge()) {
@@ -13038,7 +13044,7 @@ async function slScreenStart() {
       const st = await slDeviceAction({ action: 'screen_start', mode: slState.screenMode || 'full' });
       if (st && st.ok) {
         slState.screenNative = true; slState.screenActive = true;
-        await slScreenWaitNativeActive(15000);
+        await slScreenWaitNativeActive(40000);
         slState.screenActive = true;
       } else {
         slState.screenActive = true; slState.screenStream = null;
@@ -14523,6 +14529,7 @@ function sl1090PatchNavAndHeader() {
         }
       } else if (ev === 'voiceError') {
         const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (d && d.canceled) { if (slState.callActive) slCallShowLive('已取消语音输入'); return; }
         if (slState.callActive) {
           slCallShowLive('语音识别：' + (d.message || '出错了，请重试'));
           if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(), 1100);

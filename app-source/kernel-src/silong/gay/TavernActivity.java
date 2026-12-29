@@ -58,6 +58,7 @@ import java.util.Locale;
  */
 public class TavernActivity extends Activity {
     private static volatile TavernActivity sCurrent;
+    private static volatile String screenShareLastError = "";
     private Object localTtsObj = null;
     private silong.gay.LocalTts localTts = null;
     private static final int REQ_FILE = 4101;
@@ -728,7 +729,7 @@ public class TavernActivity extends Activity {
                         evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, message:'没有听清，请再说一次'})");
                     }
                 } else {
-                    evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, message:'已取消语音输入'})");
+                    evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, canceled:true, message:'已取消语音输入'})");
                 }
             } catch (Throwable t) {
                 evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:14, message:" + q(String.valueOf(t.getMessage())) + "})");
@@ -738,6 +739,7 @@ public class TavernActivity extends Activity {
         if (requestCode == REQ_SCREEN) {
             try {
                 if (resultCode == RESULT_OK && data != null) {
+                    screenShareLastError = "";
                     Intent svc = new Intent(TavernActivity.this, SilongScreenService.class);
                     svc.putExtra("resultCode", resultCode);
                     svc.putExtra("data", data);
@@ -745,6 +747,7 @@ public class TavernActivity extends Activity {
                     evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:true})");
                     toast("屏幕共享已开启");
                 } else {
+                    screenShareLastError = "你取消了系统录屏授权";
                     evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:'你取消了系统录屏授权'})");
                 }
             } catch (Throwable t) {
@@ -988,6 +991,7 @@ public class TavernActivity extends Activity {
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 try {
+                    screenShareLastError = "";
                     MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                     if (mpm == null) {
                         evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:'本机系统不支持屏幕共享'})");
@@ -1012,6 +1016,7 @@ public class TavernActivity extends Activity {
         });
     }
     private void stopScreenShareFlow() {
+        screenShareLastError = "";
         try { stopService(new Intent(this, SilongScreenService.class)); } catch (Throwable ignore) {}
     }
     public static boolean requestScreenShareFromBridge(String mode) {
@@ -1663,7 +1668,18 @@ public class TavernActivity extends Activity {
         @JavascriptInterface
         public void screenShareStop() { stopScreenShareFlow(); }
         @JavascriptInterface
-        public String screenShareStatus() { return SilongScreenService.statusJson(); }
+        public String screenShareStatus() {
+            try {
+                String st = SilongScreenService.statusJson();
+                org.json.JSONObject o = new org.json.JSONObject(st);
+                if (!o.optBoolean("active", false) && !o.optBoolean("running", false)) {
+                    String err = screenShareLastError;
+                    if ((err == null || err.isEmpty()) && SilongScreenService.lastError() != null) err = SilongScreenService.lastError();
+                    if (err != null && !err.isEmpty()) o.put("error", err);
+                }
+                return o.toString();
+            } catch (Throwable t) { return SilongScreenService.statusJson(); }
+        }
 
         @JavascriptInterface
         public void finishActivity() {
