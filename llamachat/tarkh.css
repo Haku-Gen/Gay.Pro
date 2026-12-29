@@ -1232,3 +1232,52 @@ html[data-theme="dark"] .tk-chip, html[data-theme="dark"] .sl-panel, html[data-t
 .voice-upload-box{margin-top:14px;padding-top:12px;border-top:1px dashed var(--tk-line)}
 .voice-upload-box .model-actions{margin-top:10px}
 .voice-upload-box .voice-path-box{margin-bottom:0}
+
+/* 11.2.1：恢复聊天气泡完整操作栏（删除 / 复制 / 朗读 / 创建分支）与时间戳 */
+.msg--assistant .msg-meta,
+.msg--user .msg-meta {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin-bottom: 5px !important;
+  color: var(--tk-muted, #a1a1aa) !important;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+}
+.msg--assistant .msg-meta { justify-content: flex-start !important; }
+.msg--user .msg-meta { justify-content: flex-end !important; margin-bottom: 4px !important; opacity: .82; }
+.msg--assistant .msg-meta strong,
+.msg--user .msg-meta strong { color: var(--tk-ink, #fafafa) !important; font-weight: 650 !important; }
+.msg--user .msg-meta strong { color: #fafafa !important; }
+.msg--user .msg-footer,
+.msg--assistant .msg-footer {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 6px 12px !important;
+  margin-top: 8px !important;
+  opacity: 1 !important;
+}
+.msg--user .msg-footer {
+  justify-content: flex-end !important;
+  border-top: 1px solid rgba(255,255,255,.08) !important;
+  padding-top: 6px !important;
+}
+.msg--assistant .msg-footer .copy-btn:not([data-regenerate-index]),
+.msg--assistant .msg-footer .copy-btn,
+.msg--user .msg-footer .copy-btn,
+.msg-footer button.copy-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 2px 4px !important;
+  font-size: 11.5px !important;
+  color: #a1a1aa !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  opacity: 1 !important;
+}
+.msg--assistant .msg-footer .copy-btn:hover,
+.msg--user .msg-footer .copy-btn:hover { color: #fafafa !important; }
+.msg--assistant .msg-footer .copy-btn.is-speaking,
+.msg--user .msg-footer .copy-btn.is-speaking { color: #fafafa !important; text-decoration: underline; }
