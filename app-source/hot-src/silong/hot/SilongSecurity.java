@@ -72,6 +72,10 @@ public final class SilongSecurity {
 
     /** 挂载到 shouldOverrideUrlLoading 开头；返回 true 表示已拦截并处理。 */
     public static boolean interceptUrl(final WebView webView, final String url) {
+        // 11.3.0：资源库内所有网站直接访问，不再用风险弹窗拦截跳转（安全检测仅保留在下载流程里手动使用）
+        return false;
+    }
+    public static boolean interceptUrlLegacy(final WebView webView, final String url) {
         if (webView == null || !isRiskyUrl(url)) return false;
         final Context ctx = webView.getContext();
         if (!isWebEnabled(ctx)) return false;

@@ -13,6 +13,8 @@ import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import org.json.JSONArray;
@@ -34,8 +36,20 @@ public class SilongControlService extends AccessibilityService {
     private static volatile SilongControlService sInstance;
 
     @Override
+    public void onCreate() {
+        super.onCreate();
+        sInstance = this;
+    }
+
+    @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        sInstance = this;
+    }
+
+    @Override
+    public void onRebind(android.content.Intent intent) {
+        super.onRebind(intent);
         sInstance = this;
     }
 
@@ -48,7 +62,8 @@ public class SilongControlService extends AccessibilityService {
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         if (sInstance == this) sInstance = null;
-        return super.onUnbind(intent);
+        // 返回 true 让系统下次重新绑定无障碍服务时回调 onRebind，减少退出/刷新后服务“掉线”
+        return true;
     }
 
     @Override
@@ -58,6 +73,27 @@ public class SilongControlService extends AccessibilityService {
     }
 
     public static boolean isReady() { return sInstance != null; }
+
+    /** 系统设置里是否已经勾选本应用的无障碍服务（即使服务实例暂时还没连上也能判断） */
+    public static boolean isEnabledInSettings(Context ctx) {
+        try {
+            if (ctx == null) return false;
+            AccessibilityManager am = (AccessibilityManager) ctx.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (am == null) return false;
+            List<AccessibilityServiceInfo> list = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+            if (list == null) return false;
+            String pkg = ctx.getPackageName();
+            for (AccessibilityServiceInfo info : list) {
+                if (info == null || info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) continue;
+                String p = info.getResolveInfo().serviceInfo.packageName;
+                String n = info.getResolveInfo().serviceInfo.name;
+                if (pkg.equals(p) && n != null && n.contains("SilongControlService")) return true;
+            }
+        } catch (Throwable ignore) {}
+        return false;
+    }
+
+    public static boolean isEnabledOrReady(Context ctx) { return isReady() || isEnabledInSettings(ctx); }
 
     public static boolean tap(float x, float y) {
         final SilongControlService svc = sInstance;

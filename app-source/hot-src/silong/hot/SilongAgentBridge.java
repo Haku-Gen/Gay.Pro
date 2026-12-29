@@ -25,6 +25,11 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Pattern;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -53,6 +58,22 @@ public final class SilongAgentBridge {
 
     // ------------------------------------------------------------------ 屏幕 / 设备操控
 
+    // 11.3.0：通过反射访问内核屏幕服务，兼容尚未升级 11.3.0 APK 的旧内核（旧包热更也不会崩）
+    private static Object screenCall(String method, Class<?>[] types, Object... args) {
+        try {
+            Class<?> c = Class.forName("silong.gay.SilongScreenService");
+            java.lang.reflect.Method m = c.getMethod(method, types);
+            return m.invoke(null, args);
+        } catch (Throwable ignore) { return null; }
+    }
+    private static boolean screenIsActive() { Object o = screenCall("isActive", new Class<?>[0]); return o instanceof Boolean && (Boolean) o; }
+    private static boolean screenIsRunning() { Object o = screenCall("isRunning", new Class<?>[0]); return o instanceof Boolean && (Boolean) o; }
+    private static byte[] screenLatest() { Object o = screenCall("latestJpeg", new Class<?>[0]); return o instanceof byte[] ? (byte[]) o : null; }
+    private static int screenW() { Object o = screenCall("frameWidth", new Class<?>[0]); return o instanceof Integer ? (Integer) o : 0; }
+    private static int screenH() { Object o = screenCall("frameHeight", new Class<?>[0]); return o instanceof Integer ? (Integer) o : 0; }
+    private static long screenLatestAt() { Object o = screenCall("latestAt", new Class<?>[0]); return o instanceof Long ? (Long) o : 0L; }
+    private static String screenStatusJson() { Object o = screenCall("statusJson", new Class<?>[0]); return o instanceof String ? (String) o : "{\"active\":false,\"running\":false}"; }
+
     public static String deviceAction(Context ctx, String jsonStr) {
         JSONObject out = new JSONObject();
         try {
@@ -64,7 +85,9 @@ public final class SilongAgentBridge {
             if ("status".equals(act) || "info".equals(act)) {
                 out.put("ok", true);
                 out.put("native", true);
-                out.put("accessibility", SilongControlService.isReady());
+                out.put("accessibility", SilongControlService.isEnabledOrReady(ctx));
+                out.put("accessibilityReady", SilongControlService.isReady());
+                out.put("screenShare", screenIsActive());
                 out.put("w", sw);
                 out.put("h", sh);
                 out.put("sdk", Build.VERSION.SDK_INT);
@@ -72,14 +95,63 @@ public final class SilongAgentBridge {
                 out.put("device", Build.MANUFACTURER + " " + Build.MODEL);
                 return out.toString();
             }
+            if ("screen_status".equals(act)) {
+                return screenStatusJson();
+            }
+            if ("screen_start".equals(act)) {
+                String mode = req.optString("mode", "full");
+                if (ctx instanceof android.app.Activity) {
+                    final Context fctx = ctx; final String fmode = mode;
+                    ((android.app.Activity) ctx).runOnUiThread(new Runnable() { @Override public void run() {
+                        try {
+                            android.media.projection.MediaProjectionManager mpm = (android.media.projection.MediaProjectionManager) fctx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                            Intent i = mpm.createScreenCaptureIntent();
+                            ((android.app.Activity) fctx).startActivityForResult(i, 4105);
+                        } catch (Throwable ignore) {}
+                    }});
+                    out.put("ok", true); out.put("pending", true); out.put("message", "请在系统弹窗里允许录屏"); return out.toString();
+                }
+                boolean requested = false;
+                try { Object r = TavernActivity.class.getMethod("requestScreenShareFromBridge", String.class).invoke(null, mode); requested = r instanceof Boolean && (Boolean) r; } catch (Throwable ignore) {}
+                if (requested) { out.put("ok", true); out.put("pending", true); out.put("message", "已请求手机端弹出录屏授权"); }
+                else { out.put("ok", false); out.put("error", "请先在手机上打开一次巳泷资源库 APP 并保持后台运行，再在网页版开启共享屏幕"); }
+                return out.toString();
+            }
+            if ("screen_stop".equals(act)) {
+                try { TavernActivity.class.getMethod("stopScreenShareFromBridge").invoke(null); } catch (Throwable ignore) {}
+                if (ctx instanceof android.app.Activity) { try { Class<?> sc = Class.forName("silong.gay.SilongScreenService"); ctx.stopService(new Intent(ctx, sc)); } catch (Throwable ignore) {} }
+                out.put("ok", true); return out.toString();
+            }
+            if ("live_frame".equals(act)) {
+                byte[] live = screenLatest();
+                if (live != null && live.length > 0) {
+                    out.put("ok", true);
+                    out.put("live", true);
+                    out.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(live, Base64.NO_WRAP));
+                    out.put("w", screenW());
+                    out.put("h", screenH());
+                    out.put("ageMs", screenLatestAt() > 0 ? (System.currentTimeMillis() - screenLatestAt()) : -1);
+                    return out.toString();
+                }
+                out.put("ok", false);
+                out.put("error", screenIsRunning() ? "屏幕共享正在启动，请稍等一秒" : "实时屏幕共享未开启");
+                return out.toString();
+            }
             if ("screenshot".equals(act)) {
-                byte[] jpg = SilongControlService.captureJpeg(4500);
+                byte[] jpg = screenLatest();
+                boolean live = false;
+                if (jpg != null && jpg.length > 0 && screenLatestAt() > 0 && System.currentTimeMillis() - screenLatestAt() < 8000L) {
+                    live = true;
+                } else {
+                    jpg = SilongControlService.captureJpeg(4500);
+                }
                 if (jpg == null) {
                     out.put("ok", false);
-                    out.put("error", SilongControlService.isReady() ? "截屏失败（系统可能禁止当前页面截屏）" : "请先开启无障碍服务（设置 → 无障碍 → 巳泷资源库）");
+                    out.put("error", SilongControlService.isReady() ? "截屏失败（系统可能禁止当前页面截屏，请先开启实时共享屏幕）" : "请先开启无障碍服务或「共享屏幕」（设置 → 无障碍 → 巳泷资源库）");
                     return out.toString();
                 }
                 out.put("ok", true);
+                out.put("live", live);
                 out.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(jpg, Base64.NO_WRAP));
                 out.put("w", sw);
                 out.put("h", sh);
@@ -111,7 +183,7 @@ public final class SilongAgentBridge {
             if ("diagnostics".equals(act)) {
                 JSONObject d = new JSONObject();
                 d.put("ok", true);
-                d.put("accessibility", SilongControlService.isReady());
+                d.put("accessibility", SilongControlService.isEnabledOrReady(ctx));
                 d.put("w", sw); d.put("h", sh);
                 d.put("sdk", Build.VERSION.SDK_INT);
                 d.put("package", SilongControlService.currentPackageName());
@@ -358,6 +430,16 @@ public final class SilongAgentBridge {
                 out.put("lines", lines.toString());
                 out.put("summary", "屏幕 " + sid + " · " + (pkg.isEmpty() ? "未知应用" : pkg) + " · 共 " + arr.length() + " 项");
             }
+            // 11.3.0：observe 直接附带当前屏幕画面，Agent 每步操作都能“实时看见”其他应用/游戏
+            try {
+                byte[] jpg = screenLatest();
+                if (jpg == null || jpg.length == 0) jpg = SilongControlService.captureJpeg(3500);
+                if (jpg != null && jpg.length > 0) {
+                    out.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(jpg, Base64.NO_WRAP));
+                    out.put("shotW", screenW() > 0 ? screenW() : out.optInt("w", 0));
+                    out.put("shotH", screenH() > 0 ? screenH() : out.optInt("h", 0));
+                }
+            } catch (Throwable ignore) {}
         } catch (Throwable t) {
             try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage())); } catch (Throwable ignore) {}
         }
@@ -951,5 +1033,55 @@ public final class SilongAgentBridge {
             try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage())); } catch (Throwable ignore) {}
         }
         return out.toString();
+    }
+
+    // ------------------------------------------------------------------ 11.3.0 AI 浏览器：原生网页读取（免 CORS）
+    public static String webFetch(String url) {
+        JSONObject out = new JSONObject();
+        HttpURLConnection conn = null;
+        try {
+            if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+                out.put("ok", false); out.put("error", "需要 http/https 链接"); return out.toString();
+            }
+            URL u = new URL(url);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(12000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36");
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8");
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            int code = conn.getResponseCode();
+            InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            if (is == null) { out.put("ok", false); out.put("error", "HTTP " + code); return out.toString(); }
+            BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(); String line; int total = 0;
+            while ((line = br.readLine()) != null && total < 140000) { sb.append(line).append('\n'); total += line.length() + 1; }
+            try { br.close(); } catch (Throwable ignore) {}
+            String html = sb.toString();
+            String title = "";
+            try {
+                java.util.regex.Matcher tm = Pattern.compile("<title[^>]*>([\\s\\S]*?)</title>", Pattern.CASE_INSENSITIVE).matcher(html);
+                if (tm.find()) title = tm.group(1).replaceAll("\\s+", " ").trim();
+            } catch (Throwable ignore) {}
+            String text = html;
+            try {
+                text = text.replaceAll("(?is)<script[^>]*>.*?</script>", " ");
+                text = text.replaceAll("(?is)<style[^>]*>.*?</style>", " ");
+                text = text.replaceAll("(?is)<noscript[^>]*>.*?</noscript>", " ");
+                text = text.replaceAll("(?is)<!--.*?-->", " ");
+                text = text.replaceAll("(?i)<br\\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>", "\n");
+                text = text.replaceAll("(?s)<[^>]+>", " ");
+                text = text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
+                text = text.replaceAll("[ \t\\x0B\\f\\r]+", " ");
+                text = text.replaceAll("\\n[ \\t]*\\n+", "\n");
+            } catch (Throwable ignore) {}
+            if (text.length() > 12000) text = text.substring(0, 12000) + "…";
+            out.put("ok", true); out.put("url", conn.getURL().toString()); out.put("title", title); out.put("content", text.trim());
+            return out.toString();
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("error", String.valueOf(t.getMessage() == null ? "网页读取失败" : t.getMessage())); } catch (Throwable ignore) {}
+            return out.toString();
+        } finally { try { if (conn != null) conn.disconnect(); } catch (Throwable ignore) {} }
     }
 }

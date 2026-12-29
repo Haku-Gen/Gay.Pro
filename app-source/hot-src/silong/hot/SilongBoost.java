@@ -383,6 +383,8 @@ public final class SilongBoost {
                 cm.setAcceptCookie(true);
                 try { cm.setAcceptThirdPartyCookies(wv, true); } catch (Throwable ignore) {}
             }
+            try { wv.setBackgroundColor(0xFF0E0923); } catch (Throwable ignore) {}
+            try { s.setCacheMode(WebSettings.LOAD_DEFAULT); } catch (Throwable ignore) {}
             if (PREPARED.add(wv)) {
                 wv.addJavascriptInterface(new CorsBridge(wv), "SilongCors");
             }

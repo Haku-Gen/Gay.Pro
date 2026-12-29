@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.media.projection.MediaProjectionManager;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -47,6 +48,7 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -55,15 +57,21 @@ import java.util.Locale;
  * Hosts the local TavernServer UI with model scanning / upload / API / multimodal / terminal.
  */
 public class TavernActivity extends Activity {
+    private static volatile TavernActivity sCurrent;
     private Object localTtsObj = null;
     private silong.gay.LocalTts localTts = null;
     private static final int REQ_FILE = 4101;
     private static final int REQ_MODEL = 4102;
     private static final int REQ_STORAGE = 4103;
     private static final int REQ_MIC = 4104;
+    private static final int REQ_SCREEN = 4105;
+    private static final int REQ_SPEECH_PROMPT = 4106;
     private SpeechRecognizer speechRecognizer;
     private boolean speechActive = false;
     private boolean pendingSpeechStart = false;
+    private int speechErrors = 0;
+    private final Handler speechHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingStartRunnable;
     private TextToSpeech systemTts;
     private boolean systemTtsReady = false;
     private String pendingSystemTtsText;
@@ -98,6 +106,7 @@ public class TavernActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sCurrent = this;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setStatusBarColor(Color.parseColor("#08080A"));
         getWindow().setNavigationBarColor(Color.parseColor("#181327"));
@@ -706,6 +715,43 @@ public class TavernActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SPEECH_PROMPT) {
+            try {
+                if (resultCode == RESULT_OK && data != null) {
+                    ArrayList<String> list = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                    String text = (list != null && !list.isEmpty()) ? String.valueOf(list.get(0)) : "";
+                    if (!text.trim().isEmpty()) {
+                        speechErrors = 0;
+                        JSONObject o = new JSONObject(); o.put("text", text); o.put("final", true); o.put("engine", "prompt");
+                        evalJs("window.__tavernEvent && window.__tavernEvent('voiceResult', " + o.toString() + ")");
+                    } else {
+                        evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, message:'没有听清，请再说一次'})");
+                    }
+                } else {
+                    evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:7, message:'已取消语音输入'})");
+                }
+            } catch (Throwable t) {
+                evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:14, message:" + q(String.valueOf(t.getMessage())) + "})");
+            }
+            return;
+        }
+        if (requestCode == REQ_SCREEN) {
+            try {
+                if (resultCode == RESULT_OK && data != null) {
+                    Intent svc = new Intent(TavernActivity.this, SilongScreenService.class);
+                    svc.putExtra("resultCode", resultCode);
+                    svc.putExtra("data", data);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+                    evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:true})");
+                    toast("屏幕共享已开启");
+                } else {
+                    evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:'你取消了系统录屏授权'})");
+                }
+            } catch (Throwable t) {
+                evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:" + q(String.valueOf(t.getMessage())) + "})");
+            }
+            return;
+        }
         if (requestCode == REQ_FILE) {
             Uri[] result = null;
             try {
@@ -759,7 +805,36 @@ public class TavernActivity extends Activity {
         super.onBackPressed();
     }
 
-    // ================= 10.9.0 语音通话桥：系统语音识别 + 系统 TTS（离线优先） =================
+    // ================= 11.3.0 语音通话桥：常驻识别器 + 错误恢复 + 系统语音弹窗兜底 =================
+    private boolean hasPromptSpeechActivity() {
+        try {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            return i.resolveActivity(getPackageManager()) != null;
+        } catch (Throwable t) { return false; }
+    }
+    private void startPromptSpeech() {
+        try {
+            speechActive = false;
+            resetSpeechRecognizer();
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "请说话，巳泷酒馆正在听…");
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            startActivityForResult(i, REQ_SPEECH_PROMPT);
+        } catch (Throwable t) {
+            evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:13, message:" + q("系统语音识别不可用：" + String.valueOf(t.getMessage())) + "})");
+        }
+    }
+    private void emitSpeechError(int error, String msg) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("code", error); o.put("message", msg);
+            evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', " + o.toString() + ")");
+        } catch (Throwable ignore) {}
+    }
     private void startVoiceListening() {
         runOnUiThread(new Runnable() {
             @Override public void run() {
@@ -769,29 +844,51 @@ public class TavernActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
                         return;
                     }
-                    // 每次开始都重建识别器：部分机型在 onError / ERROR_CLIENT 后旧实例永久失效，
-                    // 表现为一直“识别失败/听不到”。重建 + Android 11 <queries> 一起修复。
-                    resetSpeechRecognizer();
-                    ensureSpeechRecognizer();
-                    if (speechRecognizer == null) {
-                        evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:13, message:'语音识别初始化失败，请检查系统语音服务'})");
+                    if (pendingStartRunnable != null) { speechHandler.removeCallbacks(pendingStartRunnable); pendingStartRunnable = null; }
+                    boolean available = false;
+                    try { available = SpeechRecognizer.isRecognitionAvailable(TavernActivity.this); } catch (Throwable ignore) {}
+                    // 11.3.0：系统没有可用 SpeechRecognizer（部分国产 ROM 没有 Google 语音服务）时，直接用系统语音识别弹窗兜底
+                    if (!available && speechErrors >= 1) { startPromptSpeech(); return; }
+                    if (!available && !hasPromptSpeechActivity()) {
+                        emitSpeechError(13, "本机没有可用的语音识别服务，请安装/启用系统语音服务后再试");
                         return;
                     }
-                    Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
-                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
-                    i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-                    i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-                    i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-                    i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
-                    try { i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L); } catch (Throwable ignore) {}
-                    try { i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L); } catch (Throwable ignore) {}
-                    speechActive = true;
-                    speechRecognizer.startListening(i);
+                    if (!available) { startPromptSpeech(); return; }
+                    ensureSpeechRecognizer();
+                    if (speechRecognizer == null) {
+                        if (hasPromptSpeechActivity()) { startPromptSpeech(); return; }
+                        emitSpeechError(13, "语音识别初始化失败，请在系统设置里启用语音识别服务");
+                        return;
+                    }
+                    // 不每次销毁重建：先 cancel 再延迟 120ms 重新 start，避免刚 destroy 立刻 create 触发 ERROR_CLIENT / BUSY
+                    try { speechRecognizer.cancel(); } catch (Throwable ignore) {}
+                    pendingStartRunnable = new Runnable() {
+                        @Override public void run() {
+                            pendingStartRunnable = null;
+                            try {
+                                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+                                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
+                                i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                                i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                                i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                                i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
+                                try { i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L); } catch (Throwable ignore2) {}
+                                try { i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L); } catch (Throwable ignore2) {}
+                                speechActive = true;
+                                speechRecognizer.startListening(i);
+                            } catch (Throwable t) {
+                                speechActive = false;
+                                speechErrors++;
+                                emitSpeechError(14, "启动语音识别失败：" + String.valueOf(t.getMessage()));
+                            }
+                        }
+                    };
+                    speechHandler.postDelayed(pendingStartRunnable, 120L);
                 } catch (Throwable t) {
                     speechActive = false;
-                    evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:14, message:" + q(String.valueOf(t.getMessage())) + "})");
+                    emitSpeechError(14, String.valueOf(t.getMessage()));
                 }
             }
         });
@@ -799,9 +896,20 @@ public class TavernActivity extends Activity {
 
     private void ensureSpeechRecognizer() {
         if (speechRecognizer != null) return;
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    if (SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                        speechRecognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+                    }
+                } catch (Throwable ignore) {}
+            }
+            if (speechRecognizer == null) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        } catch (Throwable t) { speechRecognizer = null; }
+        if (speechRecognizer == null) return;
         speechRecognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) {
+                speechErrors = 0;
                 evalJs("window.__tavernEvent && window.__tavernEvent('speechState', {state:'listening'})");
             }
             @Override public void onBeginningOfSpeech() {}
@@ -812,8 +920,6 @@ public class TavernActivity extends Activity {
             }
             @Override public void onError(int error) {
                 speechActive = false;
-                // 出错后销毁旧识别器，下一次 start 会重建，避免 ERROR_CLIENT 后永久失效。
-                resetSpeechRecognizer();
                 String msg = "语音识别失败（错误 " + error + "）";
                 if (error == SpeechRecognizer.ERROR_NO_MATCH) msg = "没有听清，请再说一次";
                 else if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) msg = "等待说话超时";
@@ -821,12 +927,25 @@ public class TavernActivity extends Activity {
                 else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) msg = "没有麦克风权限";
                 else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) msg = "系统语音识别服务网络错误";
                 else if (error == SpeechRecognizer.ERROR_CLIENT) msg = "语音识别已停止";
-                JSONObject o = new JSONObject();
-                try { o.put("code", error); o.put("message", msg); } catch (Throwable ignore) {}
-                evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', " + o.toString() + ")");
+                // 11.3.0：NO_MATCH/TIMEOUT 不销毁识别器；网络/客户端/音频错误累计 2 次后改用系统语音识别弹窗兜底
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    speechErrors = 0;
+                    emitSpeechError(error, msg);
+                    return;
+                }
+                speechErrors++;
+                if (speechErrors >= 2 && hasPromptSpeechActivity()) {
+                    speechErrors = 0;
+                    try { resetSpeechRecognizer(); } catch (Throwable ignore) {}
+                    startPromptSpeech();
+                    return;
+                }
+                // 只销毁识别器，下一次 start 重建
+                resetSpeechRecognizer();
+                emitSpeechError(error, msg);
             }
             @Override public void onResults(Bundle results) {
-                speechActive = false;
+                speechActive = false; speechErrors = 0;
                 try {
                     ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String text = (list != null && !list.isEmpty()) ? String.valueOf(list.get(0)) : "";
@@ -850,6 +969,7 @@ public class TavernActivity extends Activity {
     }
 
     private void resetSpeechRecognizer() {
+        try { if (pendingStartRunnable != null) { speechHandler.removeCallbacks(pendingStartRunnable); pendingStartRunnable = null; } } catch (Throwable ignore) {}
         try { if (speechRecognizer != null) { speechRecognizer.cancel(); speechRecognizer.destroy(); } } catch (Throwable ignore) {}
         speechRecognizer = null;
     }
@@ -861,6 +981,53 @@ public class TavernActivity extends Activity {
                 resetSpeechRecognizer();
             }
         });
+    }
+
+    // ================= 11.3.0 实时屏幕共享（MediaProjection，可选全屏 / 单应用） =================
+    private void startScreenShareFlow(final String mode) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                    if (mpm == null) {
+                        evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:'本机系统不支持屏幕共享'})");
+                        return;
+                    }
+                    Intent i;
+                    boolean fullOnly = "full".equalsIgnoreCase(String.valueOf(mode));
+                    if (Build.VERSION.SDK_INT >= 34 && fullOnly) {
+                        try {
+                            Class<?> cfgCls = Class.forName("android.media.projection.MediaProjectionConfig");
+                            Object cfg = cfgCls.getMethod("createConfigForDefaultDisplay").invoke(null);
+                            i = mpm.createScreenCaptureIntent((android.media.projection.MediaProjectionConfig) cfg);
+                        } catch (Throwable t) { i = mpm.createScreenCaptureIntent(); }
+                    } else {
+                        i = mpm.createScreenCaptureIntent();
+                    }
+                    startActivityForResult(i, REQ_SCREEN);
+                } catch (Throwable t) {
+                    evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:" + q(String.valueOf(t.getMessage())) + "})");
+                }
+            }
+        });
+    }
+    private void stopScreenShareFlow() {
+        try { stopService(new Intent(this, SilongScreenService.class)); } catch (Throwable ignore) {}
+    }
+    public static boolean requestScreenShareFromBridge(String mode) {
+        final TavernActivity a = sCurrent;
+        if (a == null) return false;
+        a.startScreenShareFlow(mode);
+        return true;
+    }
+    public static boolean stopScreenShareFromBridge() {
+        final TavernActivity a = sCurrent;
+        if (a == null) return false;
+        a.stopScreenShareFlow();
+        return true;
+    }
+    public static boolean screenShareSupported() {
+        return Build.VERSION.SDK_INT >= 21;
     }
 
     private void speakSystemTts(final String text) {
@@ -1380,7 +1547,7 @@ public class TavernActivity extends Activity {
         }
 
         @JavascriptInterface
-        public boolean isAccessibilityEnabled() { return SilongControlService.isReady(); }
+        public boolean isAccessibilityEnabled() { return SilongControlService.isEnabledOrReady(TavernActivity.this); }
 
         @JavascriptInterface
         public void openAccessibilitySettings() {
@@ -1390,6 +1557,23 @@ public class TavernActivity extends Activity {
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
                 } catch (Throwable t) { toast("打开无障碍设置失败：" + t.getMessage()); }
+            }});
+        }
+
+        @JavascriptInterface
+        public void requestIgnoreBatteryOptimization() {
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try {
+                    Intent i;
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
+                    } else i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Throwable t) {
+                    try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+                    catch (Throwable t2) { toast("打开电池优化设置失败：" + t2.getMessage()); }
+                }
             }});
         }
 
@@ -1425,6 +1609,61 @@ public class TavernActivity extends Activity {
 
         @JavascriptInterface
         public void systemTtsStop() { stopSystemTts(); }
+
+        @JavascriptInterface
+        public void setKv(String key, String value) {
+            try {
+                if (key == null || key.isEmpty()) return;
+                getSharedPreferences("tavern_kv", Context.MODE_PRIVATE).edit().putString(key, value == null ? "" : value).apply();
+            } catch (Throwable ignore) {}
+        }
+        @JavascriptInterface
+        public void removeKv(String key) {
+            try { if (key != null) getSharedPreferences("tavern_kv", Context.MODE_PRIVATE).edit().remove(key).apply(); } catch (Throwable ignore) {}
+        }
+        @JavascriptInterface
+        public String getKvAll() {
+            try { return new JSONObject(getSharedPreferences("tavern_kv", Context.MODE_PRIVATE).getAll()).toString(); }
+            catch (Throwable t) { return "{}"; }
+        }
+        @JavascriptInterface
+        public void saveBackupSnapshot(String json) {
+            try {
+                if (json == null || json.length() < 10) return;
+                File f = new File(getFilesDir(), "tavern_backup_latest.json");
+                File tmp = new File(getFilesDir(), "tavern_backup_latest.tmp");
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp);
+                fos.write(json.getBytes("UTF-8")); fos.flush(); fos.close();
+                if (f.exists()) f.delete();
+                tmp.renameTo(f);
+            } catch (Throwable ignore) {}
+        }
+        @JavascriptInterface
+        public String loadBackupSnapshot() {
+            try {
+                File f = new File(getFilesDir(), "tavern_backup_latest.json");
+                if (!f.exists() || f.length() <= 0 || f.length() > 80L * 1024L * 1024L) return "";
+                java.io.FileInputStream fis = new java.io.FileInputStream(f);
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+                fis.close();
+                return new String(bos.toByteArray(), "UTF-8");
+            } catch (Throwable t) { return ""; }
+        }
+        @JavascriptInterface
+        public String webFetch(String url) {
+            try { return SilongAgentBridge.webFetch(url); } catch (Throwable t) { return "{\"ok\":false,\"error\":\"web fetch error\"}"; }
+        }
+        @JavascriptInterface
+        public void screenShareStart(String mode) {
+            try { startScreenShareFlow(mode == null ? "full" : mode); }
+            catch (Throwable t) { evalJs("window.__tavernEvent && window.__tavernEvent('screenShareState', {active:false, error:" + q(String.valueOf(t.getMessage())) + "})"); }
+        }
+        @JavascriptInterface
+        public void screenShareStop() { stopScreenShareFlow(); }
+        @JavascriptInterface
+        public String screenShareStatus() { return SilongScreenService.statusJson(); }
 
         @JavascriptInterface
         public void finishActivity() {
