@@ -12798,7 +12798,7 @@ async function slScreenAnalyze(userText, quiet) {
 }
 
 /* ============================================================================
- * 11.1.1 语音模式插件（移植 dsh-voice-mode 思路）：
+ * 11.1.2 语音模式插件（移植 dsh-voice-mode 思路）：
  * Edge / 本地 VITS 五音色 / 系统语音 / 自定义 API 统一路由；
  * 逐句朗读、打断、实时字幕、连续对话、唤醒词、离线包内置下载路径。
  * ============================================================================ */
@@ -13799,7 +13799,7 @@ function sl1090PatchNavAndHeader() {
     gear.title = '设置'; gear.setAttribute('aria-label', '设置');
     gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   }
-  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.1';
+  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.2';
   // 替换原生底栏桥：收藏 / 菜单 / 标签 / 设置 / 首页
   window.__silongNav = function (action) {
     try {
@@ -13934,7 +13934,7 @@ function sl1090Boot() {
   try { slCallRenderStatus(); } catch (e) {}
   // 通知其余模块/调试
   window.__SL_1090__ = {
-    version: '11.1.1', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
+    version: '11.1.2', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
     slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
     slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,
   };
