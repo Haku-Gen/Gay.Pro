@@ -12940,6 +12940,7 @@ function slVpSyncDom() {
   const ra = $('vpReadAloud'); if (ra) ra.value = st.readAloud;
   const wk = $('vpWake'); if (wk) wk.value = st.wakeWord;
   chk('vpAutoSend', st.autoSend); chk('vpCaptions', st.captions); chk('vpSpoken', st.spokenFormat); chk('vpBackchannel', st.backchannel);
+  chk('slCallAutoSend', st.autoSend); chk('slCallShowText', st.captions);
   const mu = $('vpModelUrl'); if (mu) mu.textContent = `${st.modelHost}/${SL_VP_MODEL_REPO}/resolve/main/`;
   const mp = $('vpModelPath'); if (mp) mp.textContent = `/data/data/silong.gay/files/models/tts/${SL_VP_MODEL_DIRNAME}`;
   slVpUpdatePanels();
@@ -12960,6 +12961,8 @@ function slVpReadDom() {
   st.wakeWord = String(val('vpWake') || '').trim();
   if ($('vpAutoSend')) st.autoSend = chk('vpAutoSend');
   if ($('vpCaptions')) st.captions = chk('vpCaptions');
+  const cas = $('slCallAutoSend'); if (cas) cas.checked = st.autoSend;
+  const cst = $('slCallShowText'); if (cst) cst.checked = st.captions;
   if ($('vpSpoken')) st.spokenFormat = chk('vpSpoken');
   if ($('vpBackchannel')) st.backchannel = chk('vpBackchannel');
   slVpState = slVpNormalize(st);
@@ -13351,6 +13354,44 @@ function slVpBindUI() {
     mic.addEventListener('pointerup', endHold);
     mic.addEventListener('pointercancel', endHold);
     mic.addEventListener('click', (e) => { if (slVpHoldTriggered) { e.preventDefault(); e.stopPropagation(); } });
+  }
+  bindClick('slVoiceInterruptBtn', () => {
+    if (slState.callActive) {
+      slVpStopPlayback();
+      slState.callBusy = false;
+      slCallShowLive('正在听你说…');
+      slVoiceBar('正在聆听', '已打断 AI，请直接说', true, false);
+      slSpeechStartCapture();
+    } else {
+      slCallStart();
+    }
+  });
+  bindClick('slVoiceDraftSendBtn', async () => {
+    const txt = (els.input && els.input.value.trim()) || '';
+    if (!txt) { showToast('输入框里还没有草稿文字', 1800); return; }
+    if (slState.callBusy) { showToast('AI 正在回复，请先点「打断并说」或稍等', 2200); return; }
+    if (!slState.callActive) await slCallStart(true);
+    if (slState.callActive) { if (els.input) els.input.value = ''; slVoiceHandleResult(txt, true); }
+  });
+  bindClick('slVoiceOpenSettings', () => {
+    try { openSettings('voice'); } catch (e) {}
+  });
+  const casEl = $('slCallAutoSend');
+  if (casEl && !casEl.__vpBound) {
+    casEl.__vpBound = true;
+    casEl.addEventListener('change', () => {
+      slVpState.autoSend = !!casEl.checked; slVpSave();
+      const vp = $('vpAutoSend'); if (vp) vp.checked = slVpState.autoSend;
+    });
+  }
+  const cstEl = $('slCallShowText');
+  if (cstEl && !cstEl.__vpBound) {
+    cstEl.__vpBound = true;
+    cstEl.addEventListener('change', () => {
+      slVpState.captions = !!cstEl.checked; slVpSave();
+      const vp = $('vpCaptions'); if (vp) vp.checked = slVpState.captions;
+      if (!slVpState.captions) slCallHideLive();
+    });
   }
   const barStop = $('tkVoiceBarStop');
   if (barStop && !barStop.__vpBound) {

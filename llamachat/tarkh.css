@@ -1220,3 +1220,10 @@ html[data-theme="dark"] .tk-chip, html[data-theme="dark"] .sl-panel, html[data-t
   .voice-grid, .voice-checks { grid-template-columns: 1fr; }
   .sl-voice-quick .btn, .sl-voice-quick .tk-primary-pill { min-width: 0; flex-basis: calc(50% - 4px); }
 }
+
+/* 11.1.0 黑白极简：表单控件统一使用前景色，不出现蓝/紫等彩色勾选框 */
+#app input[type="checkbox"], #app input[type="radio"], #app input[type="range"],
+.modal input[type="checkbox"], .modal input[type="radio"], .modal input[type="range"] {
+  accent-color: var(--tk-ink, #111111);
+}
+#app select, .modal select { color-scheme: inherit; }
