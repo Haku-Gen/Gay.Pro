@@ -12798,7 +12798,7 @@ async function slScreenAnalyze(userText, quiet) {
 }
 
 /* ============================================================================
- * 11.1.0 语音模式插件（移植 dsh-voice-mode 思路）：
+ * 11.1.1 语音模式插件（移植 dsh-voice-mode 思路）：
  * Edge / 本地 VITS 五音色 / 系统语音 / 自定义 API 统一路由；
  * 逐句朗读、打断、实时字幕、连续对话、唤醒词、离线包内置下载路径。
  * ============================================================================ */
@@ -12887,6 +12887,7 @@ let slVpJobSeq = 0;
 let slVpEpoch = 0;
 let slVpSpeaking = false;
 let slVpDlRunning = false;
+let slVpUploadRunning = false;
 let slVpMicHoldTimer = null;
 let slVpHolding = false;
 let slVpHoldTriggered = false;
@@ -13059,6 +13060,95 @@ async function slVpDownloadModel() {
     slVpDlRunning = false;
     if (btn) btn.disabled = false;
     setTimeout(() => { const b = $('vpDownloadProgress'); if (b) b.hidden = true; }, 2200);
+  }
+}
+function slVpUploadXhr(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.timeout = 30 * 60 * 1000;
+      xhr.upload.onprogress = (ev) => { if (onProgress && ev && ev.lengthComputable) { try { onProgress(ev.loaded); } catch (e) {} } };
+      xhr.onload = () => {
+        let j = null;
+        try { j = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300 && j && j.ok) resolve(j);
+        else reject(new Error((j && j.error) || ('HTTP ' + xhr.status)));
+      };
+      xhr.onerror = () => reject(new Error('网络错误或连接中断'));
+      xhr.ontimeout = () => reject(new Error('上传超时'));
+      xhr.onabort = () => reject(new Error('上传已取消'));
+      xhr.send(file);
+    } catch (e) { reject(e); }
+  });
+}
+function slVpUploadTarget(file) {
+  const name = String(file && file.name || '');
+  const low = name.toLowerCase();
+  const exts = ['.onnx', '.txt', '.json', '.fst', '.utf8', '.bin', '.model'];
+  if (!exts.some(e => low.endsWith(e))) return null;
+  const rel = String(file.webkitRelativePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  let p = rel && rel.includes('/') ? rel : name;
+  if (p.includes('/')) {
+    const parts = p.split('/').filter(Boolean);
+    if (parts[0] === 'vits-zh-ll') parts.shift();
+    else if (parts.length > 2) parts.shift();
+    if (parts[0] === 'vits-zh-ll') parts.shift();
+    p = parts.join('/');
+  }
+  const base = (p.split('/').pop() || name).toLowerCase();
+  const posNames = ['char_state_tab.utf8', 'prob_emit.utf8', 'prob_start.utf8', 'prob_trans.utf8'];
+  const dictNames = ['hmm_model.utf8', 'idf.utf8', 'jieba.dict.utf8', 'stop_words.utf8', 'user.dict.utf8'];
+  let subdir = 'vits-zh-ll';
+  if (p.startsWith('dict/pos_dict/') || posNames.includes(base)) subdir = 'vits-zh-ll/dict/pos_dict';
+  else if (p.startsWith('dict/') || dictNames.includes(base)) subdir = 'vits-zh-ll/dict';
+  return { name: name.replace(/[\\/:*?"<>|]/g, '_'), subdir };
+}
+async function slVpUploadFileList(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  if (slVpUploadRunning) { showToast('本地语音文件正在上传，请稍候', 2200); return; }
+  if (!window.Android || typeof window.Android.deviceAction !== 'function') { showToast('上传本地语音文件需要在巳泷资源库 APP 内操作', 3200); return; }
+  const base = (typeof nativeOrigin === 'function') ? nativeOrigin() : '';
+  if (!base) { showToast('本地服务地址不可用，请从 APP 内打开酒馆', 3200); return; }
+  slVpUploadRunning = true;
+  const hint = $('vpUploadHint');
+  const total = files.reduce((a, f) => a + (Number(f.size) || 0), 0) || 1;
+  let done = 0, uploaded = 0, skipped = 0, lastDir = '';
+  try {
+    if (files.length === 1 && /\.zip$/i.test(files[0].name || '')) {
+      const f = files[0];
+      slVpSetProgress(0, total, `正在上传语音压缩包：${f.name}`);
+      const url = `${base}/api/models/upload-tts?name=${encodeURIComponent(f.name)}&zip=1`;
+      const j = await slVpUploadXhr(url, f, loaded => slVpSetProgress(loaded, total, `正在上传语音压缩包：${f.name} ${Math.round(loaded / Math.max(1, f.size) * 100)}%`));
+      uploaded = 1; done = total; lastDir = j.dir || '';
+    } else {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        if (/\.zip$/i.test(f.name || '')) { skipped++; done += Number(f.size) || 0; continue; }
+        const info = slVpUploadTarget(f);
+        if (!info) { skipped++; done += Number(f.size) || 0; continue; }
+        slVpSetProgress(done, total, `正在上传本地语音文件 ${i + 1}/${files.length}：${info.name}`);
+        const url = `${base}/api/models/upload-tts?name=${encodeURIComponent(info.name)}&subdir=${encodeURIComponent(info.subdir)}`;
+        const j = await slVpUploadXhr(url, f, loaded => slVpSetProgress(done + loaded, total, `正在上传本地语音文件 ${i + 1}/${files.length}：${info.name} ${Math.round(loaded / Math.max(1, f.size) * 100)}%`));
+        uploaded++; done += Number(f.size) || 0; lastDir = j.dir || lastDir;
+      }
+    }
+    if (!uploaded) throw new Error('没有可上传的语音模型文件（支持 .onnx/.txt/.json/.fst/.utf8 或 ZIP 压缩包）');
+    slVpSetProgress(total, total, '本地语音文件已上传，正在检查模型状态…');
+    slVpRefreshModelStatus();
+    if (hint) hint.textContent = `已上传 ${uploaded} 个文件${skipped ? `，跳过 ${skipped} 个不支持的文件` : ''}。模型目录：${lastDir || '/data/data/silong.gay/files/models/tts/vits-zh-ll'}`;
+    showToast('本地语音文件已上传，可切换到「本地离线 VITS」使用', 3600);
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e);
+    if (hint) hint.textContent = '上传失败：' + msg;
+    showToast('上传本地语音文件失败：' + msg, 4200);
+  } finally {
+    slVpUploadRunning = false;
+    setTimeout(() => { const b = $('vpDownloadProgress'); if (b && !slVpDlRunning) b.hidden = true; }, 2200);
+    const uf = $('vpUploadFiles'); if (uf) { try { uf.value = ''; } catch (e) {} }
+    const ud = $('vpUploadDir'); if (ud) { try { ud.value = ''; } catch (e) {} }
   }
 }
 function slVpNumZh(n) {
@@ -13318,6 +13408,12 @@ function slVpBindUI() {
   const bindClick = (id, fn) => { const el = $(id); if (el && !el.__vpBound) { el.__vpBound = true; el.addEventListener('click', fn); } };
   bindClick('vpDownloadBtn', () => slVpDownloadModel());
   bindClick('vpCheckBtn', () => { slVpRefreshModelStatus(); showToast('已刷新离线语音包状态', 1600); });
+  bindClick('vpUploadFilesBtn', () => { const el = $('vpUploadFiles'); if (el) { try { el.value = ''; } catch (e) {} el.click(); } });
+  bindClick('vpUploadDirBtn', () => { const el = $('vpUploadDir'); if (el) { try { el.value = ''; } catch (e) {} el.click(); } });
+  const upFiles = $('vpUploadFiles');
+  if (upFiles && !upFiles.__vpBound) { upFiles.__vpBound = true; upFiles.addEventListener('change', () => { if (upFiles.files && upFiles.files.length) slVpUploadFileList(upFiles.files); }); }
+  const upDir = $('vpUploadDir');
+  if (upDir && !upDir.__vpBound) { upDir.__vpBound = true; upDir.addEventListener('change', () => { if (upDir.files && upDir.files.length) slVpUploadFileList(upDir.files); }); }
   bindClick('vpOpenVoiceMode', () => { try { closeModal('settings'); } catch (e) {} setWorkMode('call'); setTimeout(() => { try { const p = document.querySelector('.composer-wrap'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (e) {} }, 180); });
   bindClick('tkVoiceBtn', () => {}); // pointer handlers below
   const mic = $('tkVoiceBtn');
@@ -13703,7 +13799,7 @@ function sl1090PatchNavAndHeader() {
     gear.title = '设置'; gear.setAttribute('aria-label', '设置');
     gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   }
-  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.0';
+  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.1';
   // 替换原生底栏桥：收藏 / 菜单 / 标签 / 设置 / 首页
   window.__silongNav = function (action) {
     try {
@@ -13838,7 +13934,7 @@ function sl1090Boot() {
   try { slCallRenderStatus(); } catch (e) {}
   // 通知其余模块/调试
   window.__SL_1090__ = {
-    version: '11.1.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel,
+    version: '11.1.1', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
     slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
     slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,
   };

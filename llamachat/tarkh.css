@@ -1227,3 +1227,8 @@ html[data-theme="dark"] .tk-chip, html[data-theme="dark"] .sl-panel, html[data-t
   accent-color: var(--tk-ink, #111111);
 }
 #app select, .modal select { color-scheme: inherit; }
+
+/* 本地语音文件上传 */
+.voice-upload-box{margin-top:14px;padding-top:12px;border-top:1px dashed var(--tk-line)}
+.voice-upload-box .model-actions{margin-top:10px}
+.voice-upload-box .voice-path-box{margin-bottom:0}
