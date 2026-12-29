@@ -38,6 +38,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -46,8 +48,8 @@ import java.util.regex.Pattern;
  * Serves the SillyTavern-style UI and OpenAI-compatible local/remote chat APIs.
  */
 public final class TavernServer {
-    public static final String VERSION = "11.1.0";
-    public static final String WEB_VERSION = "11.1.0";
+    public static final String VERSION = "11.1.1";
+    public static final String WEB_VERSION = "11.1.1";
     private static final int[] PORTS = new int[]{18090, 18091, 18092, 18093, 18094, 18095};
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean AUTO_LOADING = new AtomicBoolean(false);
@@ -361,6 +363,10 @@ public final class TavernServer {
             }
             if ("POST".equals(method) && "/api/models/upload".equals(path)) {
                 handleUpload(in, out, query, headers);
+                return;
+            }
+            if ("POST".equals(method) && "/api/models/upload-tts".equals(path)) {
+                handleTtsUpload(in, out, query, headers);
                 return;
             }
             byte[] body = readBody(in, headers);
@@ -1034,6 +1040,197 @@ public final class TavernServer {
         // 只列应用自己的模型目录：不再扫描手机公共目录，用户通过「导入 GGUF」或下载添加。
         JSONArray internal = LocalModelStore.list(app, LocalModelStore.llmDir(app));
         return internal == null ? new JSONArray() : internal;
+    }
+
+    // ------------------------------------------------------------------ upload (local TTS model)
+
+    private static final String[] TTS_EXT = {".onnx", ".txt", ".json", ".fst", ".utf8", ".bin", ".model", ".zip"};
+
+    private static boolean ttsFileNameOk(String n) {
+        String l = n.toLowerCase(Locale.US);
+        for (String e : TTS_EXT) if (l.endsWith(e)) return true;
+        return false;
+    }
+
+    private static void handleTtsUpload(InputStream in, OutputStream out, String query, Map<String, String> headers) throws IOException {
+        File tmpZip = null;
+        try {
+            Map<String, String> qm = parseQuery(query);
+            String name = qm.containsKey("name") ? qm.get("name") : "model.onnx";
+            name = new File(name).getName().replaceAll("[\\\\/:*?\"<>|]", "_");
+            boolean isZip = "1".equals(qm.get("zip")) || name.toLowerCase(Locale.US).endsWith(".zip");
+            long contentLength = 0;
+            try { contentLength = Long.parseLong(headers.get("content-length")); } catch (Throwable ignore) {}
+            if (isZip) {
+                if (contentLength > 420L * 1024 * 1024) { sendError(out, 413, "压缩包过大"); return; }
+                File cache = app.getCacheDir();
+                if (cache == null) cache = app.getFilesDir();
+                tmpZip = new File(cache, "tts_upload_" + System.currentTimeMillis() + ".zip");
+                long total = streamToFile(in, tmpZip, contentLength);
+                if (!tmpZip.exists() || tmpZip.length() < 22) { sendError(out, 400, "压缩包为空或上传中断"); return; }
+                File ttsRoot = kindDir("tts");
+                File target = new File(ttsRoot, "vits-zh-ll");
+                if (!target.exists()) target.mkdirs();
+                File work = new File(cache, "tts_unzip_" + System.currentTimeMillis());
+                if (!work.exists()) work.mkdirs();
+                int files = unzipTo(tmpZip, work);
+                if (files <= 0) { deleteTree(work); sendError(out, 400, "压缩包内没有可用文件"); return; }
+                File model = findFile(work, "model.onnx", 0);
+                File srcRoot = model != null ? model.getParentFile() : work;
+                int copied = copyTree(srcRoot, target);
+                deleteTree(work);
+                log("tts zip uploaded " + name + " (" + total + " bytes, " + copied + " files)");
+                JSONObject r = new JSONObject();
+                r.put("ok", true);
+                r.put("zip", true);
+                r.put("files", copied);
+                r.put("size", total);
+                r.put("dir", target.getAbsolutePath());
+                sendJson(out, 200, r);
+                return;
+            }
+            if (!ttsFileNameOk(name)) { sendError(out, 400, "不支持的文件类型：" + name); return; }
+            String subdir = qm.containsKey("subdir") ? qm.get("subdir") : "vits-zh-ll";
+            if (subdir == null) subdir = "vits-zh-ll";
+            subdir = subdir.replace("\\", "/");
+            while (subdir.startsWith("/")) subdir = subdir.substring(1);
+            if (!subdir.startsWith("vits-zh-ll") || !safeSubdir(subdir)) { sendError(out, 400, "非法的模型目录"); return; }
+            if (contentLength > 520L * 1024 * 1024) { sendError(out, 413, "文件过大"); return; }
+            File dir = new File(kindDir("tts"), subdir);
+            if (!dir.exists()) dir.mkdirs();
+            File target = new File(dir, name);
+            File part = new File(target.getAbsolutePath() + ".part");
+            long total = streamToFile(in, part, contentLength);
+            if (total <= 0) { part.delete(); sendError(out, 400, "上传内容为空"); return; }
+            if (!part.renameTo(target)) {
+                try { copyFile(part, target); part.delete(); } catch (Throwable e) { part.delete(); sendError(out, 500, "无法保存文件：" + name); return; }
+            }
+            log("tts file uploaded " + subdir + "/" + name + " (" + total + " bytes)");
+            JSONObject r = new JSONObject();
+            r.put("ok", true);
+            r.put("name", name);
+            r.put("subdir", subdir);
+            r.put("size", total);
+            r.put("dir", dir.getAbsolutePath());
+            sendJson(out, 200, r);
+        } catch (Throwable e) {
+            try { sendError(out, 500, "上传失败：" + e); } catch (Throwable ignore) {}
+        } finally {
+            if (tmpZip != null && tmpZip.exists()) tmpZip.delete();
+        }
+    }
+
+    private static long streamToFile(InputStream in, File target, long contentLength) throws IOException {
+        FileOutputStream fos = new FileOutputStream(target);
+        byte[] buf = new byte[65536];
+        long total = 0;
+        try {
+            if (contentLength > 0) {
+                long left = contentLength;
+                while (left > 0) {
+                    int r = in.read(buf, 0, (int) Math.min(buf.length, left));
+                    if (r < 0) break;
+                    fos.write(buf, 0, r);
+                    left -= r; total += r;
+                }
+            } else {
+                int r;
+                while ((r = in.read(buf)) > 0) { fos.write(buf, 0, r); total += r; }
+            }
+            fos.flush();
+        } finally { try { fos.close(); } catch (Throwable ignore) {} }
+        return total;
+    }
+
+    private static int unzipTo(File zip, File dir) throws IOException {
+        int count = 0;
+        long total = 0;
+        ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)));
+        try {
+            ZipEntry e;
+            byte[] buf = new byte[65536];
+            while ((e = zis.getNextEntry()) != null) {
+                String n = e.getName() == null ? "" : e.getName().replace("\\", "/");
+                if (n.isEmpty() || e.isDirectory()) continue;
+                if (n.startsWith("/") || n.contains("../") || n.startsWith("..") || n.contains(":")) continue;
+                if (++count > 600) throw new IOException("压缩包文件过多");
+                File f = new File(dir, n);
+                String cp = dir.getCanonicalPath();
+                if (!f.getCanonicalPath().startsWith(cp + File.separator)) continue;
+                File parent = f.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                FileOutputStream fos = new FileOutputStream(f);
+                try {
+                    int r;
+                    while ((r = zis.read(buf)) > 0) {
+                        total += r;
+                        if (total > 520L * 1024 * 1024) throw new IOException("压缩包解压后过大");
+                        fos.write(buf, 0, r);
+                    }
+                    fos.flush();
+                } finally { try { fos.close(); } catch (Throwable ignore) {} }
+                zis.closeEntry();
+            }
+        } finally { try { zis.close(); } catch (Throwable ignore) {} }
+        return count;
+    }
+
+    private static File findFile(File dir, String name, int depth) {
+        if (dir == null || depth > 4) return null;
+        File direct = new File(dir, name);
+        if (direct.isFile()) return direct;
+        File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        for (File k : kids) {
+            if (k.isDirectory()) {
+                File r = findFile(k, name, depth + 1);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    private static int copyTree(File src, File dst) throws IOException {
+        int n = 0;
+        if (src.isFile()) {
+            if (!dst.exists()) { File p = dst.getParentFile(); if (p != null && !p.exists()) p.mkdirs(); }
+            copyFile(src, dst);
+            return 1;
+        }
+        File[] kids = src.listFiles();
+        if (kids == null) return 0;
+        if (!dst.exists()) dst.mkdirs();
+        for (File k : kids) {
+            if (k.isDirectory()) n += copyTree(k, new File(dst, k.getName()));
+            else {
+                copyFile(k, new File(dst, k.getName()));
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static void copyFile(File src, File dst) throws IOException {
+        FileInputStream fis = new FileInputStream(src);
+        FileOutputStream fos = new FileOutputStream(dst);
+        try {
+            byte[] buf = new byte[65536];
+            int r;
+            while ((r = fis.read(buf)) > 0) fos.write(buf, 0, r);
+            fos.flush();
+        } finally {
+            try { fis.close(); } catch (Throwable ignore) {}
+            try { fos.close(); } catch (Throwable ignore) {}
+        }
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) for (File k : kids) deleteTree(k);
+        }
+        f.delete();
     }
 
     // ------------------------------------------------------------------ upload
