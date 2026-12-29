@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
-<meta name="tavern-version" content="11.1.2">
+<meta name="tavern-version" content="11.2.0">
 <meta name="tavern-path" content="/Gay.Pro/llamachat/index.html">
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=11.1.2">
-<link rel="stylesheet" href="./tarkh.css?v=11.1.2">
+<link rel="stylesheet" href="./styles.css?v=11.2.0">
+<link rel="stylesheet" href="./tarkh.css?v=11.2.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -244,7 +244,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.2</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.2.0</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -813,6 +813,14 @@
             <label class="check-line" for="vpCaptions"><input id="vpCaptions" type="checkbox"> <span>显示实时字幕</span></label>
             <label class="check-line" for="vpSpoken"><input id="vpSpoken" type="checkbox"> <span>朗读前口语化处理数字与符号</span></label>
             <label class="check-line" for="vpBackchannel"><input id="vpBackchannel" type="checkbox"> <span>思考等待时播报简短应答</span></label>
+          </div>
+          <div class="sub-panel voice-punct-panel" style="margin-top:12px">
+            <div class="section-title"><span>标点处理与整条气泡朗读</span><span class="muted">整条念完 · 可逐项调停顿/跳过</span></div>
+            <p class="settings-note">默认从 AI 气泡第一句一直念到最后一句，不会在句号处中断。下面可以单独设置每个标点：<b>停顿</b>按毫秒数停一下再接着念，<b>跳过</b>直接忽略，<b>连读</b>按原样交给语音引擎。</p>
+            <div id="vpPunctRules" class="vp-punct-rules"></div>
+            <div class="model-actions">
+              <button class="btn btn--sm" id="vpPunctReset" type="button">恢复默认标点处理</button>
+            </div>
           </div>
           <div class="voice-api-box" id="vpApiBox" hidden>
             <div class="field">
@@ -1383,7 +1391,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=11.1.2"></script>
-<script type="module" src="./app.js?v=11.1.2"></script>
+<script src="./resource_data.js?v=11.2.0"></script>
+<script type="module" src="./app.js?v=11.2.0"></script>
 </body>
 </html>

@@ -8207,6 +8207,73 @@ function nativeOrigin() {
   return location.origin;
 }
 
+/* ---------- 网页版本机服务桥（让手机浏览器里的线上酒馆也能接管同一台手机） ---------- */
+const SL_LOCAL_BRIDGE_PORTS = [18090, 18091, 18092, 18093, 18094, 18095];
+let slLocalBridgeBase = '';
+let slLocalBridgeProbe = null;
+
+function slHasNativeHost() {
+  return !!(window.Android && typeof window.Android.deviceAction === 'function');
+}
+async function slFetchWithTimeout(url, opts, ms) {
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms || 1400) : null;
+  try {
+    const o = Object.assign({ cache: 'no-store' }, opts || {});
+    if (ctl) o.signal = ctl.signal;
+    return await fetch(url, o);
+  } finally { if (timer) clearTimeout(timer); }
+}
+async function slDiscoverLocalBridge(force) {
+  if (slHasNativeHost()) return '';
+  if (slLocalBridgeBase && !force) return slLocalBridgeBase;
+  if (slLocalBridgeProbe && !force) return slLocalBridgeProbe;
+  const probe = (async () => {
+    // 先尝试网页地址里显式指定的本机服务地址（?local=http://127.0.0.1:18090）。
+    const candidates = [];
+    try { const q = new URLSearchParams(location.search).get('local'); if (q && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(q)) candidates.push(q.replace(/\/$/, '')); } catch (e) {}
+    try { if (window.__SILONG_LOCAL_ORIGIN && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(String(window.__SILONG_LOCAL_ORIGIN))) candidates.push(String(window.__SILONG_LOCAL_ORIGIN).replace(/\/$/, '')); } catch (e) {}
+    SL_LOCAL_BRIDGE_PORTS.forEach(p => { const u = 'http://127.0.0.1:' + p; if (!candidates.includes(u)) candidates.push(u); });
+    const results = await Promise.all(candidates.map(async base => {
+      try {
+        const r = await slFetchWithTimeout(base + '/api/device/status', { method: 'GET', mode: 'cors' }, 900);
+        if (!r.ok) return '';
+        const d = await r.json();
+        if (d && (d.ok === true || typeof d.accessibility !== 'undefined' || d.native === true)) return base;
+      } catch (e) {}
+      return '';
+    }));
+    const hit = results.find(Boolean) || '';
+    if (hit) slLocalBridgeBase = hit;
+    return hit;
+  })();
+  slLocalBridgeProbe = probe;
+  try { return await probe; } finally { if (slLocalBridgeProbe === probe) slLocalBridgeProbe = null; }
+}
+async function slHasDeviceBridge() {
+  if (slHasNativeHost()) return true;
+  return !!(await slDiscoverLocalBridge(false));
+}
+async function slDeviceAction(payload) {
+  const req = payload && typeof payload === 'object' ? payload : {};
+  if (slHasNativeHost()) {
+    try { return JSON.parse(window.Android.deviceAction(JSON.stringify(req))); }
+    catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
+  }
+  const base = await slDiscoverLocalBridge(false);
+  if (!base) return { ok: false, error: '网页版未检测到手机本机服务：请先在手机上打开巳泷资源库 APP（保持酒馆运行），再刷新本页；线上网页与 APP 在同一台手机时可接管。' };
+  try {
+    const r = await slFetchWithTimeout(base + '/api/device/action', {
+      method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req),
+    }, 30000);
+    if (!r.ok) return { ok: false, error: '本机服务返回 HTTP ' + r.status };
+    return await r.json();
+  } catch (e) {
+    slLocalBridgeBase = '';
+    return { ok: false, error: '连接本机服务失败：' + String(e && e.message ? e.message : e) };
+  }
+}
+
 function isNativeAppHost() {
   try {
     if (window.Android && typeof window.Android.getDeviceInfo === 'function') return true;
@@ -12079,9 +12146,16 @@ async function slRequirePerm(key, customTitle) {
   const ok = await slRiskConfirm(customTitle || `开启「${meta.label}」`, meta.risk, '确认开启');
   if (!ok) return false;
   slPerms[key] = true; slSavePerms(); slRenderAgentPermPanel();
-  if (key === 'accessibility' && window.Android && typeof window.Android.openAccessibilitySettings === 'function') {
-    showToast('授权已记录：接着请在系统无障碍页面打开「巳泷资源库」服务', 3600);
-    try { window.Android.openAccessibilitySettings(); } catch (e) {}
+  if (key === 'accessibility') {
+    try {
+      if (window.Android && typeof window.Android.openAccessibilitySettings === 'function') {
+        window.Android.openAccessibilitySettings();
+        showToast('授权已记录：接着请在系统无障碍页面打开「巳泷资源库」服务', 3600);
+      } else if (await slHasDeviceBridge()) {
+        const r = await slDeviceAction({ action: 'intent', section: 'accessibility' });
+        showToast(r && r.ok ? '已在手机上打开系统无障碍设置，请开启「巳泷资源库」' : '请在手机系统设置 → 无障碍里开启「巳泷资源库」', 3600);
+      }
+    } catch (e) {}
   }
   return true;
 }
@@ -12536,11 +12610,13 @@ async function slExecTool(name, args) {
   }
   if (name.startsWith('phone_')) {
     if (name === 'phone_status') {
-      const acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
-      return { ok: true, inApp: !!window.Android, accessibility: acc, note: acc ? '无障碍已开启' : '无障碍未开启，需要用户授权并开启系统无障碍服务' };
+      const st = await slDeviceAction({ action: 'status' });
+      const acc = !!(st && st.accessibility);
+      const inApp = slHasNativeHost();
+      return { ok: !!(st && st.ok !== false), inApp, viaLocalBridge: !inApp && !!slLocalBridgeBase, accessibility: acc, note: acc ? '无障碍已开启' : (st && st.error ? st.error : '无障碍未开启，需要用户授权并开启系统无障碍服务') };
     }
     if (!(await slRequirePerm('accessibility'))) return { ok: false, error: '用户拒绝了手机接管（无障碍）授权', denied: true };
-    if (!window.Android || typeof window.Android.deviceAction !== 'function') return { ok: false, error: '手机接管需要在巳泷资源库 APP 内使用（网页版没有系统无障碍权限）' };
+    if (!(await slHasDeviceBridge())) return { ok: false, error: '网页版接管手机需要同一台手机上先打开巳泷资源库 APP（开启本机服务与无障碍）；检测不到本机服务时请在 APP 内使用手机接管。' };
     const map = {
       phone_screenshot: { action: 'screenshot' },
       phone_ui: { action: 'ui', limit: args.limit || 130 },
@@ -12563,7 +12639,7 @@ async function slExecTool(name, args) {
       phone_apps: { action: 'apps', query: args.query },
     };
     const payload = map[name]; if (!payload) return { ok: false, error: '未知手机工具 ' + name };
-    try { return JSON.parse(window.Android.deviceAction(JSON.stringify(payload))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+    try { return await slDeviceAction(payload); } catch (e) { return { ok: false, error: String(e.message || e) }; }
   }
   if (name.startsWith('file_')) {
     const perm = name === 'file_list' || name === 'file_read' ? 'fileRead' : name === 'file_delete' ? 'fileDelete' : 'fileWrite';
@@ -12706,8 +12782,8 @@ async function slVisionAsk(prompt, imageDataUrl, uiTreeText) {
   return String((res && res.content) || '').trim();
 }
 async function slScreenCapture() {
-  if (window.Android && typeof window.Android.deviceAction === 'function') {
-    const out = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'screenshot' })));
+  if (await slHasDeviceBridge()) {
+    const out = await slDeviceAction({ action: 'screenshot' });
     if (!out || !out.ok || !out.dataUrl) throw new Error((out && out.error) || '截屏失败，请确认无障碍服务已开启');
     return out.dataUrl;
   }
@@ -12726,7 +12802,7 @@ async function slScreenStart() {
   const ok = await slRiskConfirm('开启共享屏幕', '共享屏幕会读取当前屏幕画面并交给视觉模型识别，画面里可能有聊天记录、验证码等隐私内容。请只在需要时开启，用完及时停止；AI 只做识别和回答，不会擅自操作其他应用。', '确认开启');
   if (!ok) return;
   try {
-    if (window.Android && typeof window.Android.deviceAction === 'function') {
+    if (await slHasDeviceBridge()) {
       slState.screenActive = true; slState.screenStream = null;
     } else {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('当前浏览器不支持共享屏幕');
@@ -12777,10 +12853,11 @@ async function slScreenAnalyze(userText, quiet) {
   try {
     if (resultEl) resultEl.textContent = '正在截取并识别当前屏幕…';
     const shot = await slScreenCapture();
-    const uiTree = (window.Android && typeof window.Android.deviceAction === 'function') ? (JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'ui', limit: 110 }))).nodes || '').toString() : '';
+    let uiTree = '';
+    try { const u = await slDeviceAction({ action: 'ui', limit: 110 }); if (u && u.ok) uiTree = (u.nodes || '').toString(); } catch (e) {}
     if (prev) { prev.src = shot; prev.hidden = false; }
     let uiText = ''; if (uiTree) { try { uiText = typeof uiTree === 'string' ? uiTree : JSON.stringify(uiTree); } catch (e) {} }
-    if (window.Android && typeof window.Android.deviceAction === 'function' && !uiText) { try { const u = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'ui', limit: 110 }))); uiText = JSON.stringify(u.nodes || u); } catch (e) {} }
+    if (!uiText && await slHasDeviceBridge()) { try { const u = await slDeviceAction({ action: 'ui', limit: 110 }); if (u && u.ok) uiText = JSON.stringify(u.nodes || u); } catch (e) {} }
     const ans = await slVisionAsk(userText || '请识别当前屏幕画面并回答用户的问题。', shot, uiText);
     slState.screenLast = ans;
     if (resultEl) resultEl.textContent = ans || '视觉模型没有返回内容';
@@ -12798,7 +12875,7 @@ async function slScreenAnalyze(userText, quiet) {
 }
 
 /* ============================================================================
- * 11.1.2 语音模式插件（移植 dsh-voice-mode 思路）：
+ * 11.2.0 语音模式插件（移植 dsh-voice-mode 思路）：
  * Edge / 本地 VITS 五音色 / 系统语音 / 自定义 API 统一路由；
  * 逐句朗读、打断、实时字幕、连续对话、唤醒词、离线包内置下载路径。
  * ============================================================================ */
@@ -12846,6 +12923,18 @@ const SL_VP_MODEL_FILES = [
   { path: 'dict/pos_dict/prob_start.utf8', subdir: 'vits-zh-ll/dict/pos_dict' },
   { path: 'dict/pos_dict/prob_trans.utf8', subdir: 'vits-zh-ll/dict/pos_dict' },
 ];
+const SL_VP_PUNCT_DEFAULT = {
+  '。': { mode: 'pause', ms: 340 },
+  '！': { mode: 'pause', ms: 340 },
+  '？': { mode: 'pause', ms: 340 },
+  '；': { mode: 'pause', ms: 240 },
+  '，': { mode: 'pause', ms: 120 },
+  '、': { mode: 'pause', ms: 100 },
+  '：': { mode: 'pause', ms: 160 },
+  '…': { mode: 'pause', ms: 280 },
+  '—': { mode: 'pause', ms: 160 },
+  '\n': { mode: 'pause', ms: 300 },
+};
 const SL_VP_DEFAULTS = {
   enabled: true,
   engine: 'edge',
@@ -12858,16 +12947,37 @@ const SL_VP_DEFAULTS = {
   silenceMs: 900,
   wakeWord: '',
   captions: true,
-  readAloud: 'voice',
+  // 11.2.0：默认每条 AI 助手回复都自动朗读（原来是仅语音模式）。
+  readAloud: 'always',
   spokenFormat: true,
   backchannel: false,
   modelHost: SL_VP_DEFAULT_HOST,
+  autoAlwaysV2: true,
+  punctRules: SL_VP_PUNCT_DEFAULT,
 };
+function slVpNormalizePunctRules(raw) {
+  const out = {};
+  Object.keys(SL_VP_PUNCT_DEFAULT).forEach(k => {
+    const d = SL_VP_PUNCT_DEFAULT[k];
+    const r = raw && typeof raw === 'object' ? raw[k] : null;
+    let mode = r && ['pause', 'skip', 'read'].includes(r.mode) ? r.mode : d.mode;
+    let ms = r && r.ms != null ? Math.max(0, Math.min(3000, Math.round(Number(r.ms) || 0))) : d.ms;
+    out[k] = { mode, ms };
+  });
+  return out;
+}
 function slVpNormalize(o) {
-  const d = Object.assign({}, SL_VP_DEFAULTS, o && typeof o === 'object' ? o : {});
+  const raw = o && typeof o === 'object' ? o : {};
+  const d = Object.assign({}, SL_VP_DEFAULTS, raw);
   if (!['edge', 'vits', 'system', 'api'].includes(d.engine)) d.engine = 'edge';
   if (!['toggle', 'hold', 'once'].includes(d.mode)) d.mode = 'toggle';
-  if (!['voice', 'always', 'manual'].includes(d.readAloud)) d.readAloud = 'voice';
+  if (!['voice', 'always', 'manual'].includes(d.readAloud)) d.readAloud = 'always';
+  // 旧版默认「仅语音模式中朗读」升级为默认「每条助手回复自动朗读」；用户主动选过手动则保留。
+  if (!raw.autoAlwaysV2) {
+    if (raw.readAloud === undefined || raw.readAloud === 'voice') d.readAloud = 'always';
+    d.autoAlwaysV2 = true;
+  }
+  d.punctRules = slVpNormalizePunctRules(raw.punctRules);
   if (!SL_VP_EDGE_VOICES.some(v => v.key === d.edgeVoice)) d.edgeVoice = 'yunxi';
   d.vitsSid = Math.max(0, Math.min(4, Math.round(Number(d.vitsSid) || 0)));
   d.rate = clampNumber(d.rate, 0.5, 2, 1);
@@ -12918,6 +13028,32 @@ function slVpFillSelects() {
   const vs = $('vpVitsSid');
   if (vs && !vs.options.length) vs.innerHTML = SL_VP_VITS_SPEAKERS.map(v => `<option value="${v.sid}">${escapeHtml(v.name)}</option>`).join('');
 }
+function slVpPunctLabel(ch) {
+  return ch === '\n' ? '换行' : ch;
+}
+function slVpRenderPunctRules() {
+  const host = $('vpPunctRules'); if (!host) return;
+  const rules = slVpState.punctRules || slVpNormalizePunctRules();
+  host.innerHTML = Object.keys(SL_VP_PUNCT_DEFAULT).map(ch => {
+    const r = rules[ch] || SL_VP_PUNCT_DEFAULT[ch];
+    const key = escapeAttr(ch);
+    const label = escapeHtml(slVpPunctLabel(ch));
+    const sel = (v, t) => `<option value="${v}"${r.mode === v ? ' selected' : ''}>${t}</option>`;
+    return `<div class="vp-punct-row" data-punct="${key}" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">` +
+      `<span style="min-width:44px;font-weight:700">${label}</span>` +
+      `<select class="text-input vp-punct-mode" style="max-width:110px;flex:0 0 auto">${sel('pause', '停顿')}${sel('skip', '跳过')}${sel('read', '连读')}</select>` +
+      `<input class="text-input vp-punct-ms" type="number" min="0" max="3000" step="20" value="${Number(r.ms) || 0}" style="max-width:92px;flex:0 0 auto" ${r.mode === 'pause' ? '' : 'disabled'}>` +
+      `<span class="muted" style="font-size:11px">毫秒</span></div>`;
+  }).join('');
+  host.querySelectorAll('.vp-punct-row').forEach(row => {
+    const modeEl = row.querySelector('.vp-punct-mode');
+    const msEl = row.querySelector('.vp-punct-ms');
+    if (modeEl && msEl) {
+      modeEl.addEventListener('change', () => { msEl.disabled = modeEl.value !== 'pause'; slVpReadDom(); });
+      msEl.addEventListener('change', () => slVpReadDom());
+    }
+  });
+}
 function slVpUpdatePanels() {
   const st = slVpState;
   const ef = $('vpEdgeVoiceField'); if (ef) ef.hidden = st.engine !== 'edge';
@@ -12944,6 +13080,7 @@ function slVpSyncDom() {
   chk('slCallAutoSend', st.autoSend); chk('slCallShowText', st.captions);
   const mu = $('vpModelUrl'); if (mu) mu.textContent = `${st.modelHost}/${SL_VP_MODEL_REPO}/resolve/main/`;
   const mp = $('vpModelPath'); if (mp) mp.textContent = `/data/data/silong.gay/files/models/tts/${SL_VP_MODEL_DIRNAME}`;
+  try { slVpRenderPunctRules(); } catch (e) {}
   slVpUpdatePanels();
   slVpRefreshModelStatus();
   try { slCallRenderStatus(); } catch (e) {}
@@ -12966,6 +13103,22 @@ function slVpReadDom() {
   const cst = $('slCallShowText'); if (cst) cst.checked = st.captions;
   if ($('vpSpoken')) st.spokenFormat = chk('vpSpoken');
   if ($('vpBackchannel')) st.backchannel = chk('vpBackchannel');
+  // 11.2.0：读取标点处理规则（每个标点可设停顿毫秒 / 跳过 / 连读）。
+  const prHost = $('vpPunctRules');
+  if (prHost) {
+    const rules = {};
+    prHost.querySelectorAll('.vp-punct-row').forEach(row => {
+      const ch = row.getAttribute('data-punct');
+      if (!ch) return;
+      const modeEl = row.querySelector('.vp-punct-mode');
+      const msEl = row.querySelector('.vp-punct-ms');
+      rules[ch] = {
+        mode: modeEl && ['pause', 'skip', 'read'].includes(modeEl.value) ? modeEl.value : 'pause',
+        ms: msEl ? Math.max(0, Math.min(3000, Math.round(Number(msEl.value) || 0))) : 0,
+      };
+    });
+    if (Object.keys(rules).length) st.punctRules = rules;
+  }
   slVpState = slVpNormalize(st);
   slVpSave();
   slVpUpdatePanels();
@@ -13174,29 +13327,57 @@ function slVpCleanSpoken(text) {
   t = t.replace(/(\d+)\s*(?:km|公里)/gi, (m, a) => slVpNumZh(a) + '公里');
   t = t.replace(/(\d+)\s*(?:kg|公斤)/gi, (m, a) => slVpNumZh(a) + '公斤');
   t = t.replace(/\b(\d{3,})\b/g, (m, a) => slVpNumZh(a));
-  t = t.replace(/[#*_>`~\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/[#*_>`~\[\]()]/g, ' ').replace(/[ \t\f\v]+/g, ' ').replace(/ *\n+ */g, '\n').trim();
   return t;
 }
-function slVpSplitSentences(text) {
+function slVpSplitSpeech(text) {
   const clean = slVpCleanSpoken(text);
   if (!clean) return [];
-  const parts = clean.split(/([。！？!?；;\n]+)/).filter(x => x != null && x !== '');
+  const rules = slVpState.punctRules || slVpNormalizePunctRules();
+  const items = [];
+  let buf = '';
+  const pushPause = (ms) => {
+    if (items.length) items[items.length - 1].pauseMs = Math.max(items[items.length - 1].pauseMs || 0, ms);
+  };
+  const flush = (pauseMs) => {
+    if (buf.trim()) { items.push({ text: buf.trim(), pauseMs: 0 }); buf = ''; }
+    if (pauseMs > 0) pushPause(pauseMs);
+  };
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const key = ch === '\r' ? '\n' : ch;
+    const rule = rules[key];
+    if (rule) {
+      if (rule.mode === 'skip') { flush(0); continue; }
+      if (rule.mode === 'pause') { flush(Math.max(0, Math.min(3000, Number(rule.ms) || 0))); continue; }
+      buf += ch; // read：按原样交给语音引擎
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf.trim()) items.push({ text: buf.trim(), pauseMs: 0 });
+  // 防止某些引擎对超长单句截断：只在过长时切分，绝不丢弃任何内容、绝不限制句数。
   const out = [];
-  let cur = '';
-  for (const p of parts) {
-    if (/^[。！？!?；;\n]+$/.test(p)) { cur += p; if (cur.trim()) out.push(cur.trim()); cur = ''; }
-    else cur += p;
-    if (cur.length > 95) { const sub = cur.match(/[^，,、：:]+[，,、：:]?/g) || [cur]; let tmp = ''; for (const q of sub) { if (tmp.length + q.length > 80 && tmp) { out.push(tmp.trim()); tmp = ''; } tmp += q; } cur = tmp; }
+  for (const it of items) {
+    let t = it.text;
+    if (t.length > 180) {
+      const subs = t.match(/[^，,、：:；;\s]+[，,、：:；;\s]?/g) || [t];
+      let cur = '';
+      for (const q of subs) {
+        if (cur.length + q.length > 160 && cur) { out.push({ text: cur.trim(), pauseMs: 0 }); cur = ''; }
+        cur += q;
+      }
+      if (cur.trim()) out.push({ text: cur.trim(), pauseMs: 0 });
+      out[out.length - 1].pauseMs = Math.max(out[out.length - 1].pauseMs || 0, it.pauseMs || 0);
+    } else if (t.trim()) {
+      out.push({ text: t.trim(), pauseMs: it.pauseMs || 0 });
+    }
   }
-  if (cur.trim()) out.push(cur.trim());
-  // 合并过短的片段
-  const merged = [];
-  for (const s of out) {
-    if (merged.length && (merged[merged.length - 1].length < 18 || s.length < 10) && merged[merged.length - 1].length + s.length <= 90) merged[merged.length - 1] += s;
-    else merged.push(s);
-  }
-  return merged.slice(0, 40);
+  return out.filter(x => x.text && x.text.trim());
 }
+// 兼容旧调用名
+function slVpSplitSentences(text) { return slVpSplitSpeech(text).map(x => x.text); }
+function slVpSleep(ms) { return new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(3000, Number(ms) || 0)))); }
 function slVpWaitTts(jobId, timeoutMs) {
   return new Promise(resolve => {
     let done = false;
@@ -13329,32 +13510,44 @@ function slVpSetCaption(stateText, text, mode, live) {
 }
 async function slVpSpeakQueue(text, opts) {
   opts = opts || {};
-  const sentences = slVpSplitSentences(text);
-  if (!sentences.length) return { ok: true, empty: true };
+  const items = slVpSplitSpeech(text);
+  if (!items.length) return { ok: true, empty: true };
   slVpStopPlayback();
   const my = ++slVpEpoch;
   slVpSpeaking = true;
   slVpUpdatePanels();
-  let allOk = true;
-  for (let i = 0; i < sentences.length; i++) {
+  let failed = 0;
+  let lastErr = '';
+  for (let i = 0; i < items.length; i++) {
     if (my !== slVpEpoch) return { ok: false, cancelled: true };
-    const s = sentences[i];
-    const caption = `正在朗读 ${i + 1}/${sentences.length}：${s.slice(0, 70)}${s.length > 70 ? '…' : ''}`;
+    const it = items[i];
+    const s = it.text;
+    const caption = `正在朗读 ${i + 1}/${items.length}：${s.slice(0, 70)}${s.length > 70 ? '…' : ''}`;
     slVpSetCaption(slState.callActive ? 'AI 正在说' : '正在朗读', s, 'speak', true);
     if (slState.callActive && slVpState.captions) slCallShowLive('AI：' + s);
-    if (opts.onSentence) { try { opts.onSentence(s, i, sentences.length); } catch (e) {} }
+    if (opts.onSentence) { try { opts.onSentence(s, i, items.length); } catch (e) {} }
     let r;
     try { r = await slVpSpeakOne(s, { epoch: my, engine: opts.engine || undefined }); }
     catch (e) { r = { ok: false, message: String(e && e.message ? e.message : e) }; }
     if (my !== slVpEpoch) return { ok: false, cancelled: true };
-    if (r && r.ok === false) { allOk = false; break; }
+    if (r && r.ok === false) {
+      // 11.2.0：某一段失败也继续念下一段，绝不因为标点断句/某段超时把整条气泡停掉。
+      failed++;
+      lastErr = String((r && r.message) || '');
+      try { if (typeof showToast === 'function' && failed === 1) showToast('有一段语音未播成功，已继续朗读后续内容' + (lastErr ? '：' + lastErr : ''), 2200); } catch (e) {}
+    }
+    // 按用户设置的标点停顿，在句子之间真正停一下再继续整条气泡。
+    if (it.pauseMs > 0 && i < items.length - 1) {
+      await slVpSleep(it.pauseMs);
+      if (my !== slVpEpoch) return { ok: false, cancelled: true };
+    }
   }
   if (my === slVpEpoch) {
     slVpSpeaking = false;
     slVpUpdatePanels();
     if (!slState.callActive) slVoiceBarHide();
   }
-  return { ok: allOk, cancelled: my !== slVpEpoch };
+  return { ok: failed === 0, failed, total: items.length, cancelled: my !== slVpEpoch };
 }
 function slVoiceBar(stateText, caption, live, speak) {
   const bar = $('tkVoiceBar'); if (!bar) return;
@@ -13406,6 +13599,11 @@ function slVpBindUI() {
     if (el.type === 'range' || el.type === 'number') el.addEventListener('input', () => { const ro = $('vpRateOut'); if (ro && id === 'vpRate') ro.textContent = Number(el.value).toFixed(2); });
   });
   const bindClick = (id, fn) => { const el = $(id); if (el && !el.__vpBound) { el.__vpBound = true; el.addEventListener('click', fn); } };
+  bindClick('vpPunctReset', () => {
+    slVpState.punctRules = slVpNormalizePunctRules();
+    slVpSave(); slVpRenderPunctRules();
+    showToast('已恢复默认标点处理', 1600);
+  });
   bindClick('vpDownloadBtn', () => slVpDownloadModel());
   bindClick('vpCheckBtn', () => { slVpRefreshModelStatus(); showToast('已刷新离线语音包状态', 1600); });
   bindClick('vpUploadFilesBtn', () => { const el = $('vpUploadFiles'); if (el) { try { el.value = ''; } catch (e) {} el.click(); } });
@@ -13735,7 +13933,7 @@ function sl1090BuildSettingsAgentUI() {
     const body = modal.querySelector('.modal-body'); if (body) body.appendChild(sec);
   }
   slRenderAgentPermPanel();
-  const b1 = document.getElementById('slOpenAccessibilityBtn2'); if (b1 && !b1.__b) { b1.__b = true; b1.addEventListener('click', () => { if (window.Android && window.Android.openAccessibilitySettings) window.Android.openAccessibilitySettings(); else showToast('网页版没有系统无障碍设置，请在 APP 内使用手机接管', 3000); }); }
+  const b1 = document.getElementById('slOpenAccessibilityBtn2'); if (b1 && !b1.__b) { b1.__b = true; b1.addEventListener('click', async () => { if (window.Android && window.Android.openAccessibilitySettings) window.Android.openAccessibilitySettings(); else { const r = await slDeviceAction({ action: 'intent', section: 'accessibility' }); if (!(r && r.ok)) showToast((r && r.error) || '请先在手机打开巳泷资源库 APP，再使用网页版接管', 3200); } }); }
   const b2 = document.getElementById('slClearTavernUI'); if (b2 && !b2.__b) { b2.__b = true; b2.addEventListener('click', () => { slSaveTavernPlugins([]); try { localStorage.removeItem(SL_THEME_KEY); } catch (e) {} slApplyTavernUI(); showToast('已清除 AI 添加的酒馆组件和主题', 2400); }); }
   const b3 = document.getElementById('slOpenTavernModels'); if (b3 && !b3.__b) { b3.__b = true; b3.addEventListener('click', () => { try { closeModal('settings'); openModelModal(); } catch (e) {} }); }
 }
@@ -13778,11 +13976,21 @@ function sl1090BindPanels() {
   const rec = document.getElementById('recommendSection');
   if (rec && !rec.__slTierBound) { rec.__slTierBound = true; rec.addEventListener('click', (e) => { const b = e.target.closest('[data-sl-tier]'); if (!b) return; state.recTier = b.getAttribute('data-sl-tier') || 'all'; slSyncTierUI(); renderRecommended(); }); }
 }
-function slUpdateSkyStatus() {
+async function slUpdateSkyStatus() {
   const el = document.getElementById('slSkyNeed'); if (!el) return;
-  const acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
-  const host = !!window.Android;
-  el.textContent = !host ? '网页版无法接管手机，请在 APP 内使用' : (acc ? '无障碍已开启' : '无障碍服务未开启 · 点左侧按钮去开启');
+  let acc = false, host = slHasNativeHost(), via = '';
+  if (host) {
+    acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
+  } else {
+    const base = await slDiscoverLocalBridge(false);
+    if (base) {
+      host = true; via = '本机服务';
+      try { const st = await slDeviceAction({ action: 'status' }); acc = !!(st && st.accessibility); } catch (e) {}
+    }
+  }
+  el.textContent = !host
+    ? '网页版未检测到本机服务：先在手机打开巳泷资源库 APP，再刷新本页；同一台手机的浏览器即可接管（无需重装）'
+    : (acc ? (via ? '网页版已连接手机本机服务（' + via + '）· 无障碍已开启' : '无障碍已开启') : '无障碍服务未开启 · 点左侧按钮去开启');
   el.classList.toggle('is-ok', acc); el.classList.toggle('is-missing', !acc);
   const auto = document.getElementById('slSkyAutoBtn'); if (auto) auto.textContent = `无需确认：${slPerms.autoApprove ? '开' : '关'}`;
   const perm = document.getElementById('slSkyPermBtn'); if (perm) perm.textContent = slPerms.accessibility ? '打开无障碍设置' : '开启无障碍服务';
@@ -13799,7 +14007,7 @@ function sl1090PatchNavAndHeader() {
     gear.title = '设置'; gear.setAttribute('aria-label', '设置');
     gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   }
-  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.1.2';
+  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.2.0';
   // 替换原生底栏桥：收藏 / 菜单 / 标签 / 设置 / 首页
   window.__silongNav = function (action) {
     try {
@@ -13916,6 +14124,8 @@ async function sl1090InterceptSend() {
 function sl1090Boot() {
   if (sl1090Booted) return;
   sl1090Booted = true;
+  // 11.2.0：网页版尝试发现同一手机上的 APP 本机服务，用于接管手机。
+  try { slDiscoverLocalBridge(false).then(() => { try { slUpdateSkyStatus(); } catch (e) {} }); } catch (e) {}
   if (state.recCategory === 'all') state.recTier = state.recTier || 'all';
   sl1090ExtendModels();
   try { loadSlotAssignments(); } catch (e) {}
@@ -13934,7 +14144,7 @@ function sl1090Boot() {
   try { slCallRenderStatus(); } catch (e) {}
   // 通知其余模块/调试
   window.__SL_1090__ = {
-    version: '11.1.2', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
+    version: '11.2.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
     slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
     slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,
   };
