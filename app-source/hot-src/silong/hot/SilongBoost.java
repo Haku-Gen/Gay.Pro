@@ -227,10 +227,9 @@ public final class SilongBoost {
     }
 
     private static boolean isAdBlockEnabled(Context c) {
-        try {
-            SharedPreferences sp = c.getSharedPreferences("adblock_prefs", Context.MODE_PRIVATE);
-            return sp.getBoolean("adblock_master_enabled", true);
-        } catch (Throwable t) { return true; }
+        // 11.2.0：用户要求所有网站无限制正常访问，关闭内置广告/追踪域名拦截与元素隐藏，
+        // 避免误伤正常页面导致空白、黑屏或按钮点击失效。
+        return false;
     }
 
     /** 增强版通用广告 CSS + 动态清理 JS，不依赖开源规则同步，离线立即生效。 */
@@ -578,6 +577,8 @@ public final class SilongBoost {
 
     /** 由 SilongAdRules.isBlocked 调用：补充内置广告域名，离线也立即拦截。 */
     public static boolean isExtraBlockedHost(String host) {
+        return false;
+        /* 11.2.0：不再按内置广告域名列表拦截网络请求，确保所有网站资源都能加载。
         if (host == null) return false;
         String h = host.trim().toLowerCase(Locale.US);
         if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
@@ -589,6 +590,7 @@ public final class SilongBoost {
             if (h.endsWith("." + d)) return true;
         }
         return false;
+        */
     }
 
     private static boolean isTrustedUrl(String s) {

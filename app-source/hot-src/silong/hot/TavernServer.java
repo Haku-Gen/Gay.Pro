@@ -48,8 +48,8 @@ import java.util.regex.Pattern;
  * Serves the SillyTavern-style UI and OpenAI-compatible local/remote chat APIs.
  */
 public final class TavernServer {
-    public static final String VERSION = "11.1.2";
-    public static final String WEB_VERSION = "11.1.2";
+    public static final String VERSION = "11.2.0";
+    public static final String WEB_VERSION = "11.2.0";
     private static final int[] PORTS = new int[]{18090, 18091, 18092, 18093, 18094, 18095};
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean AUTO_LOADING = new AtomicBoolean(false);
@@ -167,6 +167,10 @@ public final class TavernServer {
                 // 10.8.5：上下文压缩比例改为用户自定义（默认 90%，范围 50-98）
                 p.edit().putInt("compress_ratio", clamp(p.getInt("compress_ratio", 90), 50, 98)).putBoolean("cfg_v17", true).apply();
             }
+            if (!p.getBoolean("cfg_v18", false)) {
+                // 11.2.0：按设备核数自动全速多线程，告别写死 4 线程。
+                p.edit().putInt("threads", defaultThreads()).putBoolean("cfg_v18", true).apply();
+            }
             String prevId = p.getString("active_id", "");
             String prevPath = p.getString("active_path", "");
             File d = LocalModelStore.llmDir(app);
@@ -193,7 +197,11 @@ public final class TavernServer {
     }
 
     private static int defaultThreads() {
-        return 4;
+        // 11.2.0：按设备 CPU 核数自动全速多线程（2~8 线程），不再写死 4 线程拖慢生成。
+        try {
+            int c = Runtime.getRuntime().availableProcessors();
+            return Math.max(2, Math.min(8, c));
+        } catch (Throwable ignore) { return 4; }
     }
 
     /** Find the first usable GGUF already present on the device (internal dir first, then Download/Documents). */
@@ -457,7 +465,7 @@ public final class TavernServer {
     }
 
     private static void writeCorsPreflight(OutputStream out) throws IOException {
-        String s = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        String s = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         out.write(s.getBytes("UTF-8"));
         out.flush();
     }
@@ -466,9 +474,10 @@ public final class TavernServer {
         StringBuilder h = new StringBuilder();
         h.append("HTTP/1.1 ").append(code).append(" ").append(code == 200 ? "OK" : (code == 404 ? "Not Found" : code == 204 ? "No Content" : "Status")).append("\r\n");
         h.append("Access-Control-Allow-Origin: *\r\n");
-        h.append("Access-Control-Allow-Headers: *\r\n");
+        h.append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, *\r\n");
         h.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
         h.append("Access-Control-Expose-Headers: *\r\n");
+        h.append("Access-Control-Allow-Private-Network: true\r\n");
         if (type != null) h.append("Content-Type: ").append(type).append("\r\n");
         if (length >= 0) h.append("Content-Length: ").append(length).append("\r\n");
         h.append("Cache-Control: no-store\r\n");
@@ -606,6 +615,28 @@ public final class TavernServer {
 
     private static void routeApi(String method, String path, String query, Map<String, String> headers, byte[] body, OutputStream out) throws IOException {
         try {
+            if ("/api/device/status".equals(path)) {
+                JSONObject o = new JSONObject();
+                try {
+                    String r = (app != null) ? SilongAgentBridge.deviceAction(app, "{\"action\":\"status\"}") : "{}";
+                    o = new JSONObject(r);
+                } catch (Throwable e) { o.put("ok", false); o.put("error", String.valueOf(e.getMessage())); }
+                sendJson(out, 200, o);
+                return;
+            }
+            if ("/api/device/action".equals(path)) {
+                if (!"POST".equals(method)) { sendError(out, 405, "请使用 POST"); return; }
+                String js = "";
+                try { js = new String(body, "UTF-8").trim(); } catch (Throwable ignore) {}
+                if (js.isEmpty()) js = "{\"action\":\"status\"}";
+                JSONObject o = new JSONObject();
+                try {
+                    String r = (app != null) ? SilongAgentBridge.deviceAction(app, js) : "{\"ok\":false,\"error\":\"本机服务未就绪\"}";
+                    o = new JSONObject(r);
+                } catch (Throwable e) { o.put("ok", false); o.put("error", String.valueOf(e.getMessage())); }
+                sendJson(out, 200, o);
+                return;
+            }
             if ("/api/status".equals(path)) {
                 JSONObject o = statusJson();
                 sendJson(out, 200, o);

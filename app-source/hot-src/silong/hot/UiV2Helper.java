@@ -193,7 +193,8 @@ public final class UiV2Helper {
             box.setBackground(new RippleDrawable(ColorStateList.valueOf(0x337C4DFF), null, new ColorDrawable(0xFFFFFFFF)));
         } catch (Throwable ignore) { box.setBackground(rippleFlat()); }
         box.setLayoutParams(new LinearLayout.LayoutParams(0, dp(a, 52), 1f));
-        int col = active ? 0xFFFFFFFF : 0xFFB6A8DA;
+        // 11.2.0：所有底栏按钮统一为「图标 + 文字」，去掉当前页的紫色圆角色块和独立胶囊背景。
+        int col = active ? 0xFFFFFFFF : 0xFFE2DAF5;
         TextView iconHost = new TextView(a);
         iconHost.setText("");
         NavIcon navIcon = new NavIcon(iconText, col, dp(a, 1) * 1.8f);
@@ -201,18 +202,10 @@ public final class UiV2Helper {
         navIcon.setBounds(0, 0, iconPx, iconPx);
         iconHost.setCompoundDrawables(navIcon, null, null, null);
         iconHost.setGravity(Gravity.CENTER);
-        LinearLayout pill = new LinearLayout(a);
-        pill.setGravity(Gravity.CENTER);
-        if (active) {
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{COL_ACCENT, 0xFFB25CF0});
-            g.setCornerRadius(dp(a, 15));
-            pill.setBackground(g);
-        }
-        pill.addView(iconHost, new LinearLayout.LayoutParams(iconPx, iconPx));
-        box.addView(pill, new LinearLayout.LayoutParams(dp(a, 50), dp(a, 30)));
+        box.addView(iconHost, new LinearLayout.LayoutParams(iconPx, iconPx));
         TextView lb = new TextView(a);
         lb.setText(labelText);
-        lb.setTextColor(active ? COL_ACCENT_LIGHT : 0xFF9C8FC0);
+        lb.setTextColor(active ? 0xFFFFFFFF : 0xFFD8CFEA);
         lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         lb.setGravity(Gravity.CENTER);
         lb.setSingleLine(true);
@@ -223,10 +216,6 @@ public final class UiV2Helper {
         box.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (action != null) action.run(); }
         });
-        // 保持与旧版相同的子视图索引约定：child(0) 是隐藏的 TextView 锚点
-        TextView anchor = new TextView(a);
-        anchor.setVisibility(View.GONE);
-        box.addView(anchor, 0);
         return box;
     }
 
@@ -234,10 +223,9 @@ public final class UiV2Helper {
     private static LinearLayout buildNavShell(final Activity a) {
         LinearLayout shell = new LinearLayout(a);
         shell.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF221A3A, 0xFF151022});
-        float r = dp(a, 20);
-        bg.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
-        bg.setStroke(Math.max(1, dp(a, 1)), 0x55806AD8);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1B1430, 0xFF151022});
+        // 11.2.0：直角极简底栏，不要顶部大圆角，不要描边。
+        bg.setCornerRadius(0f);
         shell.setBackground(bg);
         shell.setPadding(0, 0, 0, 0);
         shell.setTag("silong_no_gap");

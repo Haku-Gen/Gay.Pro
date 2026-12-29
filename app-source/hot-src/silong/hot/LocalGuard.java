@@ -35,6 +35,9 @@ public final class LocalGuard {
     public static boolean originOk(String origin) {
         if (origin == null) return true; // 无 Origin：顶层导航/普通 GET
         String lower = origin.trim().toLowerCase(Locale.US);
+        // 11.2.0：允许巳泷资源库官方网页版连接同一手机上的本机服务（用于网页版接管手机）。
+        // 只放行官方 GitHub Pages 源，其他网站依旧被拦截，避免任意网页读取本机无障碍能力。
+        if ("https://haku-gen.github.io".equals(lower)) return true;
         if (!lower.startsWith("http://")) return false;
         String rest = lower.substring(7);
         int slash = rest.indexOf('/');

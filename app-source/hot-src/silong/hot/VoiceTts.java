@@ -242,7 +242,7 @@ public final class VoiceTts {
             if (dict != null) vits.setDictDir(dict.getAbsolutePath());
             OfflineTtsModelConfig mc = new OfflineTtsModelConfig();
             mc.setVits(vits);
-            mc.setNumThreads(4);
+            mc.setNumThreads(Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors())));
             mc.setDebug(false);
             mc.setProvider("cpu");
             OfflineTtsConfig cfg = new OfflineTtsConfig();

@@ -769,20 +769,24 @@ public class TavernActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
                         return;
                     }
-                    if (!SpeechRecognizer.isRecognitionAvailable(TavernActivity.this)) {
-                        evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:12, message:'当前设备没有可用的系统语音识别服务，请安装系统语音服务或在网页版使用支持语音的浏览器'})");
-                        return;
-                    }
+                    // 每次开始都重建识别器：部分机型在 onError / ERROR_CLIENT 后旧实例永久失效，
+                    // 表现为一直“识别失败/听不到”。重建 + Android 11 <queries> 一起修复。
+                    resetSpeechRecognizer();
                     ensureSpeechRecognizer();
                     if (speechRecognizer == null) {
-                        evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:13, message:'语音识别初始化失败'})");
+                        evalJs("window.__tavernEvent && window.__tavernEvent('voiceError', {code:13, message:'语音识别初始化失败，请检查系统语音服务'})");
                         return;
                     }
                     Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                     i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                     i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
                     i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                     i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                    i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                    i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
+                    try { i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L); } catch (Throwable ignore) {}
+                    try { i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L); } catch (Throwable ignore) {}
                     speechActive = true;
                     speechRecognizer.startListening(i);
                 } catch (Throwable t) {
@@ -808,6 +812,8 @@ public class TavernActivity extends Activity {
             }
             @Override public void onError(int error) {
                 speechActive = false;
+                // 出错后销毁旧识别器，下一次 start 会重建，避免 ERROR_CLIENT 后永久失效。
+                resetSpeechRecognizer();
                 String msg = "语音识别失败（错误 " + error + "）";
                 if (error == SpeechRecognizer.ERROR_NO_MATCH) msg = "没有听清，请再说一次";
                 else if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) msg = "等待说话超时";
@@ -843,11 +849,16 @@ public class TavernActivity extends Activity {
         });
     }
 
+    private void resetSpeechRecognizer() {
+        try { if (speechRecognizer != null) { speechRecognizer.cancel(); speechRecognizer.destroy(); } } catch (Throwable ignore) {}
+        speechRecognizer = null;
+    }
+
     private void stopVoiceListening() {
         runOnUiThread(new Runnable() {
             @Override public void run() {
-                try { if (speechRecognizer != null) speechRecognizer.cancel(); } catch (Throwable ignore) {}
                 speechActive = false;
+                resetSpeechRecognizer();
             }
         });
     }
@@ -897,7 +908,7 @@ public class TavernActivity extends Activity {
 
     private void speakSystemNow(String t) {
         try {
-            systemTts.speak(t.length() > 1200 ? t.substring(0, 1200) : t, TextToSpeech.QUEUE_FLUSH, null, "silong_call_" + System.currentTimeMillis());
+            systemTts.speak(t.length() > 6000 ? t.substring(0, 6000) : t, TextToSpeech.QUEUE_FLUSH, null, "silong_call_" + System.currentTimeMillis());
         } catch (Throwable e) {
             evalJs("window.__tavernEvent && window.__tavernEvent('ttsDone', {ok:false, engine:'system'})");
         }

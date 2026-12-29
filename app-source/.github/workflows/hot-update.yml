@@ -1,0 +1,120 @@
+name: Silong Hot Update & APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app-source/**'
+      - '.github/workflows/hot-update.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  hot-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Checkout gh-pages
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 0
+
+      - name: Build signed hot-update artifacts (UI zip + DEX + manifest)
+        id: hot_build
+        env:
+          HOT_ED25519_PRIVATE_KEY: ${{ secrets.HOT_ED25519_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOT_ED25519_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少 GitHub Secret HOT_ED25519_PRIVATE_KEY，无法签名热更新清单"
+            exit 1
+          fi
+          KEY="$RUNNER_TEMP/hot_ed25519_priv.pem"
+          printf '%s\n' "$HOT_ED25519_PRIVATE_KEY" > "$KEY"
+          chmod 600 "$KEY"
+          VER=$((1000 + GITHUB_RUN_NUMBER))
+          echo "HOT_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          export JAVA=java JAVAC=javac
+          python3 app-source/scripts/build_hot_update.py \
+            --version "$VER" \
+            --key "$KEY" \
+            --out "$RUNNER_TEMP/hot-update" \
+            --notes "GitHub Actions #${GITHUB_RUN_NUMBER} · ${GITHUB_SHA::7}"
+
+      - name: Publish to gh-pages + sync pages UI + manifest
+        run: |
+          set -euo pipefail
+          cd pages
+          mkdir -p update
+          cp "$RUNNER_TEMP/hot-update/"* update/
+          # 同步 APP 内置首页资源到 gh-pages 根目录，保证网页版与热更 ui.zip 同源
+          cp -a ../app-source/project/assets/home/. .
+          python3 - <<'PY'
+          import json, os
+          ver = os.environ.get('HOT_VERSION', '')
+          p = 'web_update.json'
+          try:
+              data = json.load(open(p, encoding='utf-8'))
+          except Exception:
+              data = {}
+          data['version'] = '2026.12.27.' + (ver or '0')
+          data['releasedAt'] = '2026-12-27'
+          data['title'] = '巳泷资源库 11.0.0：AI 超分引擎（图片/视频）+ 真·热更新（网页 + 原生 DEX）'
+          data['note'] = 'GitHub Actions 自动发布热更新：网页 ui.zip 与原生 modules DEX，客户端检查签名清单后热切换，无需重装 APK。'
+          data['files'] = ['index.html', 'apps/superres/index.html']
+          json.dump(data, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+          PY
+          git config user.name "silong-hot-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "hot: publish 11.0.0 ui/dex update v${HOT_VERSION}" || echo "no changes to commit"
+          git push origin HEAD:gh-pages
+
+      - name: Build signed APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export JAVA=java JAVAC=javac
+          export WORK_DIR="$RUNNER_TEMP/apkwork"
+          export KEYSTORE_PASS="${ANDROID_KEYSTORE_PASS:-haku2026}"
+          export KEY_ALIAS="${ANDROID_KEY_ALIAS:-haku}"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/haku.keystore"
+            export KEYSTORE="$RUNNER_TEMP/haku.keystore"
+          else
+            echo "::warning::未设置 ANDROID_KEYSTORE_BASE64，将输出未签名 APK 工件"
+          fi
+          cd app-source
+          chmod +x build-apk.sh tools/zipalign 2>/dev/null || true
+          ./build-apk.sh
+          mkdir -p "$RUNNER_TEMP/apk-artifact"
+          cp dist/SilongResource-*.apk "$RUNNER_TEMP/apk-artifact/" 2>/dev/null || true
+
+      - name: Upload update artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hot-update-${{ steps.hot_build.outputs.version }}
+          path: ${{ runner.temp }}/hot-update/**
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilongResource-APK-${{ steps.hot_build.outputs.version }}
+          path: ${{ runner.temp }}/apk-artifact/*.apk
+          if-no-files-found: warn

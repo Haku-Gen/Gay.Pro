@@ -23805,18 +23805,10 @@
     .line 3596
     invoke-virtual {v0, v1}, Landroid/webkit/WebSettings;->setAllowUniversalAccessFromFileURLs(Z)V
 
-    iget-boolean v3, p0, Lsilong/gay/MainActivity;->allowMixedContent:Z
-
     const/4 v4, 0x2
 
-    if-eqz v3, :cond_4
-
+    # 11.2.0：所有网站强制允许混合内容，避免 https 页面里的 http 资源被拦导致空白/黑屏。
     move v3, v2
-
-    goto :goto_2
-
-    :cond_4
-    move v3, v4
 
     .line 3599
     :goto_2
@@ -23958,104 +23950,12 @@
 .end method
 
 .method private injectAdBlockRules()V
-    .locals 2
-
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    if-nez v0, :cond_0
-
-    return-void
-
-    .line 9807
-    :cond_0
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    iget-object v1, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    iget-object v1, v1, Lsilong/gay/MainActivity$TabInfo;->url:Ljava/lang/String;
-
-    invoke-direct {p0, v0, v1}, Lsilong/gay/MainActivity;->injectAdBlockRules(Landroid/webkit/WebView;Ljava/lang/String;)V
-
+    .locals 0
     return-void
 .end method
 
 .method private injectAdBlockRules(Landroid/webkit/WebView;Ljava/lang/String;)V
-    .locals 3
-
-    if-eqz p1, :cond_2
-
-    if-nez p2, :cond_0
-
-    goto :goto_0
-
-    .line 9813
-    :cond_0
-    invoke-direct {p0, p2}, Lsilong/gay/MainActivity;->isLocalResource(Ljava/lang/String;)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    return-void
-
-    .line 9814
-    :cond_1
-    new-instance v0, Ljava/lang/StringBuilder;
-
-    const-string v1, "(function(){if(window._silongAdBlockInstalled) return;window._silongAdBlockInstalled = true;var S=[\'.adsbygoogle\',\'ins.adsbygoogle\',\'[id^=\"google_ads\"]\',\'[id*=\"google_ads\"]\',\'[class*=\"adsbygoogle\"]\',\'iframe[src*=\"googlesyndication\"]\',\'iframe[src*=\"doubleclick\"]\',\'iframe[src*=\"googleadservices\"]\',\'iframe[src*=\"adservice\"]\',\'iframe[src*=\"popads\"]\',\'[class*=\"advert\"]\',\'[id*=\"advert\"]\',\'[class*=\"banner\"]\',\'[id*=\"banner\"]\',\'[class*=\"sponsor\"]\',\'[class*=\"popunder\"]\',\'[id*=\"popunder\"]\',\'[class*=\"popads\"]\',\'[id*=\"popads\"]\',\'[class*=\"ad-slot\"]\',\'[class*=\"ad_slot\"]\',\'[class*=\"ad-container\"]\',\'[class*=\"ad-wrapper\"]\',\'[id^=\"div-gpt-ad\"]\',\'[data-ad-slot]\',\'[data-ad-client]\',\'[data-adunit]\'];var css=S.join(\',\')+\'{display:none !important;visibility:hidden !important;height:0 !important;width:0 !important;overflow:hidden !important;pointer-events:none !important;}\';var st=document.createElement(\'style\');st.id=\'silong-adblock-css\';st.innerHTML=css;try{document.head.appendChild(st);}catch(e){}"
-
-    invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    .line 9825
-    new-instance v1, Ljava/lang/StringBuilder;
-
-    const-string v2, "var st2=document.createElement(\'style\');st2.id=\'silong-adblock-os-css\';st2.innerHTML="
-
-    invoke-direct {v1, v2}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    const-string v2, "[id^=\"ad-\"],[id^=\"ad_\"],[class^=\"ad-\"],[class^=\"ad_\"],[class*=\"-ad-\"],[class*=\"-ad_\"],.advertisement,.adsbox,.ad-placement,.ad-label,.native-ad,.sponsored-content,.sticky-ad,.floating-ad,.interstitial-ad,.pop-up-ad,.popunder-ad,.ad-popup,[id*=\"google_ads_iframe\"],[data-google-query-id]{display:none !important;visibility:hidden !important;height:0 !important;width:0 !important;overflow:hidden !important;pointer-events:none !important;}"
-
-    invoke-static {v2}, Lorg/json/JSONObject;->quote(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v2
-
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    const-string v2, ";try{document.head.appendChild(st2);}catch(e){}"
-
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v1
-
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    const-string v1, "var P=[\'adsbygoogle\',\'googlesyndication\',\'doubleclick\',\'googleadservices\',\'adservice\',\'adsense\',\'advert\',\'advertisement\',\'banner\',\'sponsor\',\'popads\',\'popunder\',\'adfox\',\'adx\',\'cpro\',\'tunion\',\'rtb\',\'dsp\',\'ssp\',\'preroll\',\'interstitial\',\'infeed\',\'native-ad\',\'rewarded\'];function hit(a){a=\' \'+(a||\'\').toLowerCase().replace(/[^a-z0-9]+/g,\' \')+\' \';for(var i=0;i<P.length;i++){if(a.indexOf(\' \'+P[i]+\' \')!==-1)return true;}return false;}function isAd(el){if(!el||!el.tagName)return false;if(el.tagName===\'SCRIPT\'||el.tagName===\'STYLE\')return false;var a=(el.className||\'\')+\' \'+(el.id||\'\');if(hit(a))return true;if(el.tagName===\'IFRAME\'){var s=(el.src||\'\').toLowerCase();if(s.indexOf(\'googlesyndication\')!==-1||s.indexOf(\'doubleclick\')!==-1||s.indexOf(\'googleadservices\')!==-1||s.indexOf(\'adservice\')!==-1||s.indexOf(\'popads\')!==-1||s.indexOf(\'adx\')!==-1||s.indexOf(\'/ad\')!==-1)return true;}return false;}function purge(){var n=0;try{var all=document.querySelectorAll(\'div,iframe,ins,section,aside,a,img,span\');for(var i=0;i<all.length;i++){if(isAd(all[i])){try{all[i].remove();n++;}catch(e){}}}}catch(e){}return n;}try{purge();}catch(e){}var mo=new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var ns=ms[i].addedNodes;for(var j=0;j<ns.length;j++){var node=ns[j];if(node&&node.nodeType===1){if(isAd(node)){try{node.remove();}catch(e){}continue;}try{if(node.querySelectorAll){var ads=node.querySelectorAll(\'div,iframe,ins,section,aside,a\');for(var k=0;k<ads.length;k++){if(isAd(ads[k])){try{ads[k].remove();}catch(e){}}}}catch(e){}}}}});try{mo.observe(document.documentElement,{childList:true,subtree:true});}catch(e){}})();"
-
-    .line 9826
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 9834
-    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v0
-
-    const/4 v1, 0x0
-
-    invoke-virtual {p1, v0, v1}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
-
-    .line 9835
-    invoke-direct {p0, p1, p2}, Lsilong/gay/MainActivity;->applyBlockedSelectors(Landroid/webkit/WebView;Ljava/lang/String;)V
-
-    invoke-static {p1, p2}, Lsilong/gay/UiV2Helper;->injectEnhancements(Landroid/webkit/WebView;Ljava/lang/String;)V
-
-    :cond_2
-    :goto_0
+    .locals 0
     return-void
 .end method
 
@@ -24141,47 +24041,7 @@
 .end method
 
 .method private injectAutoPopupBlockerJS()V
-    .locals 3
-
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    if-eqz v0, :cond_2
-
-    .line 9839
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    if-nez v0, :cond_0
-
-    goto :goto_0
-
-    :cond_0
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    .line 9840
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->url:Ljava/lang/String;
-
-    invoke-direct {p0, v0}, Lsilong/gay/MainActivity;->isLocalResource(Ljava/lang/String;)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    return-void
-
-    :cond_1
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    .line 9884
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    const/4 v1, 0x0
-
-    const-string v2, "(function(){if(window._silongPopupBlockerInstalled) return;window._silongPopupBlockerInstalled = true;var checkTimer = null;var adKeywords = [\'ad\',\'ads\',\'advert\',\'advertisement\',\'banner\',\'sponsor\',\'promo\',\'adx\',\'adfox\',\'doubleclick\',\'adsense\',\'adsbygoogle\',\'ylx\',\'cpro\',\'ssp\',\'dsp\',\'rtb\',\'tunion\',\'rewarded\',\'infeed\',\'preroll\',\'interstitial\',\'popunder\']; function isAdRelated(el){  if(!el) return false;  var txt = ((el.className||\'\')+\' \'+(el.id||\'\')+\' \'+(el.textContent||\'\').substring(0,200)).toLowerCase();  for(var i=0;i<adKeywords.length;i++){    if(txt.indexOf(adKeywords[i])!==-1) return true;  }  var iframes = el.querySelectorAll ? el.querySelectorAll(\'iframe\') : [];  for(var j=0;j<iframes.length;j++){    var src = (iframes[j].src||\'\').toLowerCase();    if(src.indexOf(\'ad\')!==-1 || src.indexOf(\'doubleclick\')!==-1 || src.indexOf(\'adsense\')!==-1) return true;  }  return false;}function isLikelyAdPopup(el){  if(!isAdRelated(el)) return false;  var cs=window.getComputedStyle(el);  if(!cs) return false;  if(cs.position===\'fixed\'||cs.position===\'absolute\'){    var zIdx=parseInt(cs.zIndex)||0;    if(zIdx>1000) return true;    if(el.offsetWidth>window.innerWidth*0.6 && el.offsetHeight>window.innerHeight*0.4) return true;  }  return false;}function cleanup(){  if(Date.now()-window._lastUserInteraction < 2000) return;  var all = document.querySelectorAll(\'div[class*=\"overlay\"],div[class*=\"popup\"],div[class*=\"mask\"],div[class*=\"dialog\"],div[id*=\"overlay\"],div[id*=\"popup\"],div[id*=\"mask\"],div[id*=\"dialog\"]\');  for(var i=0;i<all.length;i++){    if(isLikelyAdPopup(all[i])){      try{all[i].remove();}catch(e){}    }  }}var mo = new MutationObserver(function(){clearTimeout(checkTimer);checkTimer=setTimeout(cleanup,800);});mo.observe(document.documentElement,{childList:true,subtree:true});setTimeout(cleanup,1500);setTimeout(cleanup,4000);})();"
-
-    invoke-virtual {v0, v2, v1}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
-
-    :cond_2
-    :goto_0
+    .locals 0
     return-void
 .end method
 
@@ -24811,47 +24671,7 @@
 .end method
 
 .method private injectPreventAutomaticJumpJS()V
-    .locals 3
-
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    if-eqz v0, :cond_2
-
-    .line 9923
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    if-nez v0, :cond_0
-
-    goto :goto_0
-
-    :cond_0
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    .line 9924
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->url:Ljava/lang/String;
-
-    invoke-direct {p0, v0}, Lsilong/gay/MainActivity;->isLocalResource(Ljava/lang/String;)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    return-void
-
-    :cond_1
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    .line 9989
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    const/4 v1, 0x0
-
-    const-string v2, "(function(){   if(window._silongJumpBlockerInstalled) return;   window._silongJumpBlockerInstalled = true;   window._lastUserInteraction = Date.now();   window._isUserScrolling = false;   window._silongJustClicked = false;   window._silongClickTimer = null;   window._scrollTimeout = null;   var INTERACTION_TIMEOUT = 5000;   var SCROLL_TIMEOUT = 1500;   var CLICK_GRACE_PERIOD = 800;   function markUserClicked() {       window._lastUserInteraction = Date.now();       window._silongJustClicked = true;       if(window._silongClickTimer) clearTimeout(window._silongClickTimer);       window._silongClickTimer = setTimeout(function() {           window._silongJustClicked = false;       }, CLICK_GRACE_PERIOD);   }   document.addEventListener(\'click\', markUserClicked, true);   document.addEventListener(\'touchstart\', markUserClicked, true);   document.addEventListener(\'touchend\', markUserClicked, true);   document.addEventListener(\'keydown\', markUserClicked, true);   document.addEventListener(\'mousedown\', markUserClicked, true);   document.addEventListener(\'pointerdown\', markUserClicked, true);   document.addEventListener(\'scroll\', function() {       window._isUserScrolling = true;       window._lastUserInteraction = Date.now();       if(window._scrollTimeout) clearTimeout(window._scrollTimeout);       window._scrollTimeout = setTimeout(function() {           window._isUserScrolling = false;       }, SCROLL_TIMEOUT);   }, true);   function shouldBlockJump() {       if(window._silongJustClicked) return false;       if(window._isUserScrolling) return true;       return (Date.now() - window._lastUserInteraction) > INTERACTION_TIMEOUT;   }   var _origAssign = window.location.assign;   window.location.assign = function(url) {       if(shouldBlockJump()) { return; }       _origAssign.call(window.location, url);   };   var _origReplace = window.location.replace;   window.location.replace = function(url) {       if(shouldBlockJump()) { return; }       _origReplace.call(window.location, url);   };   var _origOpen = window.open;   window.open = function(url) {       if(shouldBlockJump()) { return null; }       return _origOpen ? _origOpen(url) : null;   };   var _origSetHref = Object.getOwnPropertyDescriptor(window.location, \'href\');   if(_origSetHref && _origSetHref.set) {       Object.defineProperty(window.location, \'href\', {           get: function() { return _origSetHref.get.call(window.location); },           set: function(url) {               if(shouldBlockJump()) { return; }               _origSetHref.set.call(window.location, url);           }       });   }})();"
-
-    invoke-virtual {v0, v2, v1}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
-
-    :cond_2
-    :goto_0
+    .locals 0
     return-void
 .end method
 
@@ -24901,47 +24721,7 @@
 .end method
 
 .method private injectSwipeJumpBlockerJS()V
-    .locals 3
-
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    if-eqz v0, :cond_2
-
-    .line 9888
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    if-nez v0, :cond_0
-
-    goto :goto_0
-
-    :cond_0
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    .line 9889
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->url:Ljava/lang/String;
-
-    invoke-direct {p0, v0}, Lsilong/gay/MainActivity;->isLocalResource(Ljava/lang/String;)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    return-void
-
-    :cond_1
-    iget-object v0, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
-
-    .line 9919
-    iget-object v0, v0, Lsilong/gay/MainActivity$TabInfo;->webView:Landroid/webkit/WebView;
-
-    const/4 v1, 0x0
-
-    const-string v2, "(function(){if(window._silongSwipeBlockerInstalled) return;window._silongSwipeBlockerInstalled = true;var touchStartX=0,touchStartY=0,touchMoved=false;document.addEventListener(\'touchstart\',function(e){  touchStartX=e.touches[0].clientX;  touchStartY=e.touches[0].clientY;  touchMoved=false;}, {passive:true});document.addEventListener(\'touchmove\',function(e){  if(e.touches.length===0) return;  var dx=e.touches[0].clientX-touchStartX;  var dy=e.touches[0].clientY-touchStartY;  if(Math.abs(dx)>10||Math.abs(dy)>10) touchMoved=true;}, {passive:true});document.addEventListener(\'touchend\',function(e){  if(!touchMoved) return;  var t=e.target;  while(t){    if(t.tagName===\'A\'||t.tagName===\'BUTTON\'||(t.getAttribute&&t.getAttribute(\'data-url\'))){      if(!window._silongJustClicked && Date.now()-window._lastUserInteraction>2000){        e.preventDefault();e.stopPropagation();        return;      }    }    t=t.parentNode;  }}, {passive:false});})();"
-
-    invoke-virtual {v0, v2, v1}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
-
-    :cond_2
-    :goto_0
+    .locals 0
     return-void
 .end method
 

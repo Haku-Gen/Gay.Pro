@@ -71,6 +71,29 @@ final class NavIcon extends Drawable {
             path.lineTo(20.0f, 12.0f);
             path.moveTo(4.0f, 17.0f);
             path.lineTo(20.0f, 17.0f);
+        } else if ("★".equals(this.kind)) {
+            path.moveTo(12.0f, 3.5f);
+            path.lineTo(14.7f, 9.2f);
+            path.lineTo(21.0f, 10.1f);
+            path.lineTo(16.4f, 14.6f);
+            path.lineTo(17.5f, 20.8f);
+            path.lineTo(12.0f, 17.8f);
+            path.lineTo(6.5f, 20.8f);
+            path.lineTo(7.6f, 14.6f);
+            path.lineTo(3.0f, 10.1f);
+            path.lineTo(9.3f, 9.2f);
+            path.close();
+        } else if ("⚙".equals(this.kind)) {
+            path.addCircle(12.0f, 12.0f, 3.2f, Path.Direction.CW);
+            path.addCircle(12.0f, 12.0f, 7.6f, Path.Direction.CW);
+            path.moveTo(12.0f, 2.5f);
+            path.lineTo(12.0f, 5.2f);
+            path.moveTo(12.0f, 18.8f);
+            path.lineTo(12.0f, 21.5f);
+            path.moveTo(2.5f, 12.0f);
+            path.lineTo(5.2f, 12.0f);
+            path.moveTo(18.8f, 12.0f);
+            path.lineTo(21.5f, 12.0f);
         } else {
             path.addCircle(12.0f, 12.0f, 7.0f, Path.Direction.CW);
         }

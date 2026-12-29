@@ -1,11 +1,15 @@
 package silong.gay;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Base64;
 import android.widget.Toast;
 
@@ -108,6 +112,20 @@ public final class HotRuntime {
     private static void initLocked(Context c) {
         if (c == null) return;
         SharedPreferences sp = prefs(c);
+        // 11.2.0：APK 升级后清掉旧版远程热更覆盖，确保新版内置模块与酒馆页面立即生效，
+        // 不会被上一版残留的 hot/ui 或旧 modules-*.dex 抢先覆盖。
+        try {
+            int code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode;
+            if (sp.getInt("apk_version_code", -1) != code) {
+                sp.edit().remove("dex_version").remove("dex_path").remove("ui_version").remove("ui_dir").putInt("apk_version_code", code).apply();
+                try { deleteRec(new File(hotRoot(c), "ui")); } catch (Throwable ignore) {}
+                try {
+                    File dd = new File(hotRoot(c), "dex");
+                    File[] fs = dd.listFiles();
+                    if (fs != null) for (File f : fs) if (f.isFile() && f.getName().startsWith("modules-") && f.getName().endsWith(".dex")) f.delete();
+                } catch (Throwable ignore) {}
+            }
+        } catch (Throwable ignore) {}
         currentDexVersion = sp.getLong("dex_version", 1L);
         currentUiVersion = sp.getLong("ui_version", 0L);
         File ui = new File(sp.getString("ui_dir", ""));
@@ -133,6 +151,7 @@ public final class HotRuntime {
             }
         }
         loader = loaded;
+        try { if (activeDex != null && activeDex.isFile()) cleanupOldDex(new File(hotRoot(c), "dex"), activeDex); } catch (Throwable ignore) {}
     }
 
     private static File ensureBootstrap(Context c) throws Exception {
@@ -317,25 +336,123 @@ public final class HotRuntime {
         final Context ctx = activity.getApplicationContext();
         new Thread(new Runnable() {
             @Override public void run() {
-                final JSONObject result = doCheckAndApply(ctx);
+                final JSONObject result = doCheck(ctx);
                 checking = false;
-                final boolean updated = result.optBoolean("updated", false);
-                final String msg = result.optString("message", result.optBoolean("ok") ? "已是最新版本" : "同步失败");
                 if (activity.isFinishing()) return;
                 activity.runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        toast(activity, msg);
-                        if (updated) {
-                            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                                @Override public void run() {
-                                    try { if (!activity.isFinishing()) activity.recreate(); } catch (Throwable ignore) {}
-                                }
-                            }, 900L);
-                        }
+                        if (!activity.isFinishing()) handleCheckResult(activity, result, manual);
                     }
                 });
             }
-        }, "silong-hot-sync").start();
+        }, "silong-hot-check").start();
+    }
+
+    /** 11.2.0：发现更新先弹窗确认，用户点「立即更新」才下载替换，完成后提示重启，绝不静默闪退或自动重建。 */
+    private static void handleCheckResult(final Activity activity, JSONObject result, boolean manual) {
+        try {
+            boolean ok = result.optBoolean("ok", false);
+            boolean available = result.optBoolean("available", false);
+            String msg = result.optString("message", ok ? "已是最新版本" : "同步失败");
+            if (!ok) {
+                if (manual) toast(activity, msg);
+                return;
+            }
+            if (!available) {
+                if (manual) toast(activity, msg);
+                try { SilongUpdateHelper.showWeakBadge(activity); } catch (Throwable ignore) {}
+                return;
+            }
+            SharedPreferences sp = prefs(activity);
+            String sig = result.optString("signature", "");
+            if (!manual) {
+                String lastSig = sp.getString("prompt_sig", "");
+                long lastAt = sp.getLong("prompt_time", 0L);
+                if (sig.equals(lastSig) && System.currentTimeMillis() - lastAt < 10L * 60L * 1000L) return;
+            }
+            sp.edit().putString("prompt_sig", sig).putLong("prompt_time", System.currentTimeMillis()).apply();
+            try { SilongUpdateHelper.showWeakBadge(activity); } catch (Throwable ignore) {}
+            AlertDialog.Builder b = new AlertDialog.Builder(activity);
+            b.setTitle("发现更新");
+            b.setMessage(msg + "\n\n是否现在在软件内下载并替换？点击「立即更新」后才会更新；完成后会提示你重启重进，不会自动闪退。");
+            b.setCancelable(true);
+            b.setPositiveButton("立即更新", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    applyPendingUpdate(activity, result);
+                }
+            });
+            b.setNegativeButton("暂不更新", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    toast(activity, "已暂不更新，稍后可在设置里检查更新");
+                }
+            });
+            b.show();
+        } catch (Throwable t) {
+            if (manual) toast(activity, "检查更新失败：" + t.getClass().getSimpleName());
+        }
+    }
+
+    private static void applyPendingUpdate(final Activity activity, final JSONObject result) {
+        if (activity == null || activity.isFinishing()) return;
+        synchronized (CHECK_LOCK) {
+            if (checking) { toast(activity, "正在下载更新，请稍候…"); return; }
+            checking = true;
+        }
+        final JSONObject payload = result.optJSONObject("payload");
+        if (payload == null) { checking = false; toast(activity, "更新清单无效"); return; }
+        final Context ctx = activity.getApplicationContext();
+        toast(activity, "正在下载并替换更新，请稍候…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final JSONObject applied = doApply(ctx, payload);
+                checking = false;
+                if (activity.isFinishing()) return;
+                activity.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (activity.isFinishing()) return;
+                        String msg = applied.optString("message", applied.optBoolean("ok") ? "更新完成" : "更新失败");
+                        if (!applied.optBoolean("ok", false)) {
+                            AlertDialog.Builder eb = new AlertDialog.Builder(activity);
+                            eb.setTitle("更新失败");
+                            eb.setMessage(msg + "\n\n旧版本仍可正常使用，可稍后重试。");
+                            eb.setPositiveButton("知道了", null);
+                            eb.show();
+                            return;
+                        }
+                        AlertDialog.Builder b = new AlertDialog.Builder(activity);
+                        b.setTitle("更新完成");
+                        b.setMessage(msg + "\n\n需要重启应用后生效，是否现在立即重启重进？");
+                        b.setCancelable(false);
+                        b.setPositiveButton("立即重启", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) { restartApp(activity); }
+                        });
+                        b.setNegativeButton("稍后重启", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                toast(activity, "已替换完成，下次重新打开应用时生效");
+                            }
+                        });
+                        b.show();
+                    }
+                });
+            }
+        }, "silong-hot-apply").start();
+    }
+
+    private static void restartApp(Activity activity) {
+        try {
+            Context ctx = activity.getApplicationContext();
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                ctx.startActivity(i);
+            }
+            activity.finishAffinity();
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() {
+                    try { Process.killProcess(Process.myPid()); } catch (Throwable ignore) {}
+                }
+            }, 450L);
+        } catch (Throwable ignore) {}
     }
 
     public static String statusJson(Context c) {
@@ -355,7 +472,7 @@ public final class HotRuntime {
         }
     }
 
-    private static JSONObject doCheckAndApply(Context ctx) {
+    private static JSONObject doCheck(Context ctx) {
         JSONObject out = new JSONObject();
         try {
             SharedPreferences sp = prefs(ctx);
@@ -378,9 +495,56 @@ public final class HotRuntime {
             JSONObject p = new JSONObject(new String(payloadBytes, "UTF-8"));
             sp.edit().putLong("last_check", System.currentTimeMillis()).remove("last_error").apply();
 
+            boolean uiAvailable = false, dexAvailable = false;
+            StringBuilder msg = new StringBuilder("发现新版本：");
+            JSONObject ui = p.optJSONObject("ui");
+            if (ui != null) {
+                long ver = ui.optLong("version", 0L);
+                if (ver > currentUiVersion) { uiAvailable = true; msg.append("网页资源 v").append(ver).append(" "); }
+            }
+            JSONObject dex = p.optJSONObject("dex");
+            if (dex != null) {
+                long ver = dex.optLong("version", 0L);
+                if (ver > currentDexVersion) { dexAvailable = true; msg.append("原生模块 v").append(ver).append(" "); }
+            }
+            boolean available = uiAvailable || dexAvailable;
+            if (!available) {
+                msg.setLength(0);
+                msg.append("已是最新版本（网页 ").append(currentUiVersion > 0 ? currentUiVersion : "内置")
+                        .append(" / 模块 ").append(currentDexVersion).append("）");
+            } else {
+                String sigId = (ui != null ? "u" + ui.optLong("version", 0L) : "") + "_" + (dex != null ? "d" + dex.optLong("version", 0L) : "");
+                out.put("signature", sigId);
+            }
+            out.put("ok", true);
+            out.put("available", available);
+            out.put("updated", false);
+            out.put("uiAvailable", uiAvailable);
+            out.put("dexAvailable", dexAvailable);
+            out.put("payload", p);
+            out.put("uiVersion", currentUiVersion);
+            out.put("dexVersion", currentDexVersion);
+            out.put("message", msg.toString().trim());
+            return out;
+        } catch (Throwable t) {
+            String err = t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage());
+            try { prefs(ctx).edit().putString("last_error", err).apply(); } catch (Throwable ignore) {}
+            try {
+                out.put("ok", false);
+                out.put("available", false);
+                out.put("updated", false);
+                out.put("message", "同步失败：" + err);
+            } catch (Throwable ignore) {}
+            return out;
+        }
+    }
+
+    private static JSONObject doApply(Context ctx, JSONObject p) {
+        JSONObject out = new JSONObject();
+        try {
+            SharedPreferences sp = prefs(ctx);
             boolean uiUpdated = false, dexUpdated = false;
-            StringBuilder msg = new StringBuilder();
-            // ---- UI zip ----
+            StringBuilder msg = new StringBuilder("已更新：");
             JSONObject ui = p.optJSONObject("ui");
             if (ui != null) {
                 long ver = ui.optLong("version", 0L);
@@ -391,40 +555,33 @@ public final class HotRuntime {
                         currentUiVersion = ver;
                         sp.edit().putLong("ui_version", ver).putString("ui_dir", dir.getAbsolutePath()).apply();
                         uiUpdated = true;
+                        msg.append("网页资源 v").append(ver).append(" ");
                     }
                 }
             }
-            // ---- DEX ----
             JSONObject dex = p.optJSONObject("dex");
             if (dex != null) {
                 long ver = dex.optLong("version", 0L);
                 if (ver > currentDexVersion) {
+                    // 只校验并写入磁盘，不在当前进程热切 DexClassLoader；下次冷启动由 initLocked 加载，避免闪退。
                     if (applyDex(ctx, dex, ver)) {
-                        currentDexVersion = ver;
                         dexUpdated = true;
+                        msg.append("原生模块 v").append(ver).append(" ");
                     }
                 }
             }
-            if (uiUpdated) msg.append("网页资源已更新");
-            if (dexUpdated) {
-                if (msg.length() > 0) msg.append("，");
-                msg.append("原生模块已更新");
-            }
-            if (msg.length() == 0) msg.append("已是最新版本（网页 ").append(currentUiVersion > 0 ? currentUiVersion : "内置")
-                    .append(" / 模块 ").append(currentDexVersion).append("）");
+            if (!uiUpdated && !dexUpdated) msg.append("没有需要替换的更新");
             out.put("ok", true);
             out.put("updated", uiUpdated || dexUpdated);
             out.put("uiVersion", currentUiVersion);
-            out.put("dexVersion", currentDexVersion);
-            out.put("message", msg.toString());
+            out.put("dexVersion", dexUpdated ? p.optJSONObject("dex").optLong("version", currentDexVersion) : currentDexVersion);
+            out.put("needRestart", dexUpdated);
+            out.put("message", msg.toString().trim());
             return out;
         } catch (Throwable t) {
-            String err = t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage());
-            try { prefs(ctx).edit().putString("last_error", err).apply(); } catch (Throwable ignore) {}
             try {
                 out.put("ok", false);
-                out.put("updated", false);
-                out.put("message", "同步失败：" + err);
+                out.put("message", "更新失败：" + t.getClass().getSimpleName() + ": " + t.getMessage());
             } catch (Throwable ignore) {}
             return out;
         }
@@ -493,12 +650,11 @@ public final class HotRuntime {
             if (dst.exists()) deleteRec(dst);
             if (!tmp.renameTo(dst)) throw new IllegalStateException("DEX 版本文件写入失败");
             DexClassLoader dl = createLoader(dst, ver);
-            // 记录切换；加载失败时保留旧 loader，不写 prefs
-            loader = dl;
-            boundInstances.clear();
+            // 11.2.0：只在磁盘校验新 DEX，不切换当前进程的 ClassLoader，也不删除正在使用的旧 DEX；
+            // 下次冷启动 initLocked 会加载新 DEX，彻底避免热切 loader 导致闪退。
+            if (dl == null) throw new IllegalStateException("新 DEX 加载校验失败");
+            currentDexVersion = ver;
             prefs(ctx).edit().putLong("dex_version", ver).putString("dex_path", dst.getAbsolutePath()).apply();
-            // 保留最近 2 个版本，失败可回退
-            cleanupOldDex(dir, dst);
             return true;
         } finally {
             deleteRec(tmp);
@@ -511,6 +667,15 @@ public final class HotRuntime {
             if (fs == null) return;
             for (File f : fs) if (f.isDirectory() && !f.getName().equals(keep.getName())) deleteRec(f);
         } catch (Throwable ignore) {}
+    }
+
+    private static void deleteRec(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] arr = f.listFiles();
+            if (arr != null) for (File c : arr) deleteRec(c);
+        }
+        try { f.delete(); } catch (Throwable ignore) {}
     }
 
     private static void cleanupOldDex(File dir, File keep) {
@@ -652,15 +817,6 @@ public final class HotRuntime {
         } finally {
             try { out.close(); } catch (Throwable ignore) {}
         }
-    }
-
-    private static void deleteRec(File f) {
-        if (f == null || !f.exists()) return;
-        if (f.isDirectory()) {
-            File[] fs = f.listFiles();
-            if (fs != null) for (File x : fs) deleteRec(x);
-        }
-        try { f.delete(); } catch (Throwable ignore) {}
     }
 
     private static void toast(final Activity a, final String msg) {
