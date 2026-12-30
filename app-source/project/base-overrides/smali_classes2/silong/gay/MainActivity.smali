@@ -25978,7 +25978,7 @@
 .end method
 
 
-.method private static isSilongProtectedUrl(Ljava/lang/String;)Z
+.method public static isSilongProtectedUrl(Ljava/lang/String;)Z
     .locals 5
 
     const/4 v0, 0x0
@@ -25996,6 +25996,45 @@
 
     move-result-object p0
 
+    const-string v3, "https://github.com/haku-gen/"
+
+    invoke-virtual {p0, v3}, Ljava/lang/String;->indexOf(Ljava/lang/String;)I
+
+    move-result v4
+
+    if-ltz v4, :cond_slprot_raw1
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :cond_slprot_raw1
+    const-string v3, "http://github.com/haku-gen/"
+
+    invoke-virtual {p0, v3}, Ljava/lang/String;->indexOf(Ljava/lang/String;)I
+
+    move-result v4
+
+    if-ltz v4, :cond_slprot_raw2
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :cond_slprot_raw2
+    const-string v3, "raw.githubusercontent.com/haku-gen/"
+
+    invoke-virtual {p0, v3}, Ljava/lang/String;->indexOf(Ljava/lang/String;)I
+
+    move-result v4
+
+    if-ltz v4, :cond_slprot_raw3
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :cond_slprot_raw3
     invoke-static {p0}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;
 
     move-result-object v1

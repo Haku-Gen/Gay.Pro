@@ -51,6 +51,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -115,7 +116,8 @@ public final class UiV2Helper {
     private static GradientDrawable bg(int color, float radiusDp, int strokeColor) {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.RECTANGLE);
-        g.setColor(color);
+        // 11.3.9：所有原生填充色统一走 UiGlass 的当前不透明度（默认 5%）和中性浅灰玻璃
+        g.setColor(UiGlass.surfaceColor(color));
         g.setCornerRadius(radiusDp);
         if (strokeColor != 0) g.setStroke(3, strokeColor);
         return g;
@@ -124,7 +126,7 @@ public final class UiV2Helper {
     private static GradientDrawable topBg(int color, float radiusDp, int strokeColor) {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.RECTANGLE);
-        g.setColor(color);
+        g.setColor(UiGlass.surfaceColor(color));
         g.setCornerRadii(new float[]{radiusDp, radiusDp, radiusDp, radiusDp, 0, 0, 0, 0});
         if (strokeColor != 0) g.setStroke(3, strokeColor);
         return g;
@@ -518,7 +520,10 @@ public final class UiV2Helper {
     private static void dismissQuick(Activity a) {
         View v = QUICK_PANELS.get(a);
         boolean wasOpen = v != null && v.getVisibility() != View.GONE;
-        if (v != null && v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+        if (v != null && v.getVisibility() != View.GONE) {
+            v.setVisibility(View.GONE);
+            try { UiGlass.onPanelHidden(a, v); } catch (Throwable ignore) {}
+        }
         if (wasOpen) { try { NavAutoHide.setQuickPanelOpen(a, false); } catch (Throwable ignore) {} }
     }
 
@@ -786,7 +791,9 @@ public final class UiV2Helper {
     private static LinearLayout buildQuickPanel(final Activity a) {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(topBg(0x661A1A1A, dp(a, 16), GLASS_EDGE));
+        UiGlass.init(a);
+        // 11.3.9：上拉菜单背景改用可抓取网页底图做真毛玻璃的 FrostedDrawable
+        root.setBackground(UiGlass.panelDrawable(a, 16f));
         root.setPadding(dp(a, 14), dp(a, 5), dp(a, 14), dp(a, 8));
         root.setElevation(dp(a, 6));
         root.setClickable(true);
@@ -794,7 +801,11 @@ public final class UiV2Helper {
         root.setTag("sl_quick_panel");
 
         View handle = new View(a);
-        handle.setBackground(bg(0x80FFFFFF, dp(a, 3), 0));
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setShape(GradientDrawable.RECTANGLE);
+        handleBg.setColor(0x66FFFFFF);
+        handleBg.setCornerRadius(dp(a, 3));
+        handle.setBackground(handleBg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(a, 36), dp(a, 3));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(handle, hlp);
@@ -1007,6 +1018,7 @@ public final class UiV2Helper {
         View panel = QUICK_PANELS.get(a);
         if (panel != null && panel.getParent() == host && panel.getVisibility() == View.VISIBLE) {
             panel.setVisibility(View.GONE);
+            try { UiGlass.onPanelHidden(a, panel); } catch (Throwable ignore) {}
             try { NavAutoHide.setQuickPanelOpen(a, false); } catch (Throwable ignore) {}
             return;
         }
@@ -1026,6 +1038,7 @@ public final class UiV2Helper {
             panel.setVisibility(View.VISIBLE);
             positionQuickPanel(a, panel);
             try { NavAutoHide.setQuickPanelOpen(a, true); } catch (Throwable ignore) {}
+            try { UiGlass.onPanelShown(a, panel); } catch (Throwable ignore) {}
         } else {
             if (panel.getParent() != host) {
                 int idx = host.getChildCount();
@@ -1036,6 +1049,7 @@ public final class UiV2Helper {
             }
             panel.setVisibility(View.VISIBLE);
             try { NavAutoHide.setQuickPanelOpen(a, true); } catch (Throwable ignore) {}
+            try { UiGlass.onPanelShown(a, panel); } catch (Throwable ignore) {}
         }
     }
 
@@ -1218,6 +1232,7 @@ public final class UiV2Helper {
                 w.setAttributes(lp);
             }
             dlg.show();
+            try { styleVioletDialog(dlg); } catch (Throwable ignore) {}
         } catch (Throwable t) { toast(a, "打开翻译弹窗失败：" + t.getMessage()); }
     }
 
@@ -1225,7 +1240,7 @@ public final class UiV2Helper {
         if (b == null) return;
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(b.getContext(), 10));
-        g.setColor(on ? 0x66FFFFFF : 0x331F1F1F);
+        g.setColor(on ? UiGlass.surfaceColor(0x66FFFFFF) : UiGlass.surfaceColor(0x331F1F1F));
         g.setStroke(Math.max(1, dp(b.getContext(), 1)), on ? COL_ACCENT_LIGHT : COL_BTN_STROKE);
         b.setBackground(g);
         b.setTextColor(on ? COL_TEXT : COL_MUTED);
@@ -1339,6 +1354,7 @@ public final class UiV2Helper {
                 w.setAttributes(lp);
             }
             dlg.show();
+            try { styleVioletDialog(dlg); } catch (Throwable ignore) {}
         } catch (Throwable t) { toast(a, "打开分享弹窗失败：" + t.getMessage()); }
     }
 
@@ -1559,29 +1575,31 @@ public final class UiV2Helper {
         } catch (Throwable ignore) {}
     }
 
-    /** 11.3.4：设置页统一换成半透明深灰玻璃 + 浅灰文字/图标，保留设置项文字。 */
+    /** 11.3.9：所有弹窗统一为 5% 可调不透明度 + 毛玻璃（Android 12+ 窗口模糊），去紫并保留浅灰文字。 */
     private static void applyGlassSettings(Activity a, Dialog d) {
         if (a == null || d == null || d.getWindow() == null) return;
         try {
+            UiGlass.init(a);
             Window w = d.getWindow();
-            w.setBackgroundDrawable(settingsBg(0x661A1A1A, GLASS_EDGE, 22, a));
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             View decor = w.getDecorView();
             View content = decor.findViewById(android.R.id.content);
-            android.graphics.drawable.Drawable glass = settingsBg(0x661A1A1A, GLASS_EDGE, 22, a);
             if (content != null) {
                 content.setBackgroundColor(Color.TRANSPARENT);
                 if (content instanceof ViewGroup) {
                     ViewGroup cg = (ViewGroup) content;
                     for (int i = 0; i < cg.getChildCount(); i++) {
                         View ch = cg.getChildAt(i);
-                        if (ch instanceof ViewGroup) ch.setBackground(glass);
+                        if (ch instanceof ViewGroup) ch.setBackground(UiGlass.dialogDrawable(a, 22f));
                     }
                 }
             }
             int ppId = a.getResources().getIdentifier("parentPanel", "id", "android");
             View pp = ppId != 0 ? decor.findViewById(ppId) : null;
-            if (pp != null) pp.setBackground(glass);
+            if (pp != null) pp.setBackground(UiGlass.dialogDrawable(a, 22f));
             neutralizeSettingsTree(decor);
+            UiGlass.applyTreeSurfaces(decor);
+            UiGlass.applyWindowBlur(d);
         } catch (Throwable ignore) {}
     }
 
@@ -1911,13 +1929,9 @@ public final class UiV2Helper {
         } catch (Throwable ignore) {}
     }
 
-    private static GradientDrawable dialogBg(Context c, float radiusDp) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x66262626, 0x661C1C1C, 0x66151515});
-        g.setShape(GradientDrawable.RECTANGLE);
-        g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), GLASS_EDGE);
-        return g;
+    private static Drawable dialogBg(Context c, float radiusDp) {
+        UiGlass.init(c);
+        return UiGlass.dialogDrawable(c, radiusDp);
     }
 
     /** 递归强化弹窗层次：按钮 / 可点击文字 / 输入框明显描边、阴影与对比度。 */
@@ -2018,7 +2032,7 @@ public final class UiV2Helper {
             b.setMinimumWidth(0);
             b.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
             if (primary) {
-                b.setTextColor(0xFFFFFFFF);
+                b.setTextColor(COL_TEXT);
                 b.setBackground(ripple(0x33FFFFFF, dp(c, 10), GLASS_EDGE));
             } else {
                 b.setTextColor(danger ? 0xFFFFA6BE : COL_TEXT);
@@ -2092,6 +2106,7 @@ public final class UiV2Helper {
             recolorTree(decor, c);
             enhanceDialogTree(decor, c);
             roundTree(decor, c);
+            try { UiGlass.init(c); UiGlass.applyTreeSurfaces(decor); UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
         } catch (Throwable ignore) {}
         try { if (d.getContext() instanceof Activity) applyGlassSettings((Activity) d.getContext(), d); } catch (Throwable ignore) {}
         try { SilongUpdateHelper.afterDialogStyled(d); } catch (Throwable ignore) {}
@@ -2103,6 +2118,7 @@ public final class UiV2Helper {
      *  - 智能模式（已选择过）：自动打开 巳泷酒馆 HakuTavern 界面。
      */
     public static void afterMainCreate(final Activity a) {
+        try { UiGlass.init(a); } catch (Throwable ignore) {}
         try { SilongEdition.afterMainCreate(a); } catch (Throwable ignore) {}
         // 10.9.0：用资源库首页真实底色 #0E0923 代替纯黑 WebView 背景，加载期间不再黑屏
         try { silongFixMainWebBackground(a); } catch (Throwable ignore) {}
@@ -2279,7 +2295,8 @@ public final class UiV2Helper {
         if (rel.indexOf("..") >= 0 || rel.indexOf('\\') >= 0 || rel.charAt(0) == '/' || rel.indexOf((char) 0) >= 0) return null;
         String rl = rel.toLowerCase(Locale.US);
         if (rl.equals("index.htm") || rl.equals("index.html")) return "index.html";
-        if (rl.startsWith("js/") || rl.startsWith("assets/") || rl.startsWith("apps/superres/")) return rel;
+        // 11.3.9：把 data/（分类资源脚本 data/categories/*.js 等）也纳入本地资源拦截，避免主页面框架能打开但资源列表拉取失败
+        if (rl.startsWith("js/") || rl.startsWith("data/") || rl.startsWith("assets/") || rl.startsWith("apps/superres/")) return rel;
         return null;
     }
 
@@ -2671,6 +2688,7 @@ public final class UiV2Helper {
     public static void showMenuSettingsDialog(final Activity a) {
         if (a == null || a.isFinishing()) return;
         try {
+            UiGlass.init(a);
             final Dialog dlg = new Dialog(a);
             final LinearLayout root = new LinearLayout(a);
             root.setOrientation(LinearLayout.VERTICAL);
@@ -2846,12 +2864,44 @@ public final class UiV2Helper {
             d3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             d3.setPadding(0, dp(a, 5), 0, 0);
             card3.addView(d3);
-            content.addView(card3, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams c3lp = new LinearLayout.LayoutParams(-1, -2);
+            c3lp.bottomMargin = dp(a, 10);
+            content.addView(card3, c3lp);
+
+            // 4. UI 设置（11.3.9 新增）：统一调节所有原生 Java / XML UI 的不透明度与毛玻璃模糊度
+            LinearLayout card4 = new LinearLayout(a);
+            card4.setOrientation(LinearLayout.VERTICAL);
+            card4.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            card4.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            TextView t4 = new TextView(a);
+            t4.setText("UI 设置");
+            t4.setTextColor(COL_TEXT);
+            t4.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            t4.setTypeface(null, android.graphics.Typeface.BOLD);
+            card4.addView(t4);
+            TextView d4 = new TextView(a);
+            d4.setText("统一调节底部导航栏、快捷菜单、所有弹窗、设置页、标签页的背景不透明度与毛玻璃模糊度，默认均为 5%。");
+            d4.setTextColor(COL_MUTED);
+            d4.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            d4.setPadding(0, dp(a, 4), 0, dp(a, 8));
+            card4.addView(d4);
+            Button openUi = new Button(a);
+            openUi.setText("打开 UI 设置");
+            styleSettingsBorderedButton(a, openUi);
+            openUi.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            openUi.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { dlg.dismiss(); } catch (Throwable ignore) {}
+                    showUiSettingsDialog(a);
+                }
+            });
+            card4.addView(openUi, new LinearLayout.LayoutParams(-1, dp(a, 40)));
+            content.addView(card4, new LinearLayout.LayoutParams(-1, -2));
 
             refreshMenuSettingsTexts(a, d1, d2);
             try {
                 d3.setText(NavAutoHide.isFullscreen(a)
-                        ? "已开启：底栏立即隐藏、不走计时器；手动滑动页面才会重新唤出底栏。"
+                        ? "已开启：底栏立即隐藏、不走计时器；在网页上长按 3 秒才重新唤出底栏（滑动页面不会唤出）。"
                         : "未开启：按自动隐藏设置工作，无操作超时后收起底栏。");
             } catch (Throwable ignore) {}
 
@@ -2866,7 +2916,7 @@ public final class UiV2Helper {
                     NavAutoHide.setFullscreen(a, isChecked);
                     try {
                         d3.setText(isChecked
-                                ? "已开启：底栏立即隐藏、不走计时器；手动滑动页面才会重新唤出底栏。"
+                                ? "已开启：底栏立即隐藏、不走计时器；在网页上长按 3 秒才重新唤出底栏（滑动页面不会唤出）。"
                                 : "未开启：按自动隐藏设置工作，无操作超时后收起底栏。");
                     } catch (Throwable ignore) {}
                     refreshMenuSettingsTexts(a, d1, d2);
@@ -2929,10 +2979,227 @@ public final class UiV2Helper {
             });
             NavAutoHide.beginHold(a);
             dlg.show();
+            try { UiGlass.applyWindowBlur(dlg); } catch (Throwable ignore) {}
         } catch (Throwable t) {
             toast(a, "菜单设置打开失败：" + String.valueOf(t.getMessage()));
             try { NavAutoHide.endHold(a); } catch (Throwable ignore) {}
         }
+    }
+
+    /** 11.3.9 新增：UI 设置弹窗，统一调节所有原生 Java / XML 界面的不透明度与毛玻璃模糊度。 */
+    public static void showUiSettingsDialog(final Activity a) {
+        if (a == null || a.isFinishing()) return;
+        try {
+            UiGlass.init(a);
+            final Dialog dlg = new Dialog(a);
+            final LinearLayout root = new LinearLayout(a);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 14));
+            root.setBackground(UiGlass.roundedDrawable(a, 20f, true));
+            root.setElevation(dp(a, 8));
+
+            LinearLayout header = new LinearLayout(a);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(a);
+            title.setText("UI 设置");
+            title.setTextColor(COL_TEXT);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView closeBtn = new TextView(a);
+            closeBtn.setText("×");
+            closeBtn.setTextColor(COL_MUTED);
+            closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            closeBtn.setGravity(Gravity.CENTER);
+            closeBtn.setClickable(true);
+            closeBtn.setPadding(dp(a, 8), dp(a, 2), dp(a, 8), dp(a, 4));
+            closeBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { try { dlg.dismiss(); } catch (Throwable ignore) {} }
+            });
+            header.addView(closeBtn, new LinearLayout.LayoutParams(dp(a, 38), dp(a, 38)));
+            root.addView(header);
+
+            TextView sub = new TextView(a);
+            sub.setText("统一调节底部导航栏、快捷菜单、所有弹窗、设置页与标签页等原生界面的玻璃透明度与毛玻璃模糊度，拖动即时生效。");
+            sub.setTextColor(COL_MUTED);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            sub.setPadding(0, dp(a, 2), 0, dp(a, 10));
+            root.addView(sub);
+
+            ScrollView sv = new ScrollView(a);
+            LinearLayout content = new LinearLayout(a);
+            content.setOrientation(LinearLayout.VERTICAL);
+
+            // 1. 界面不透明度
+            LinearLayout cardO = new LinearLayout(a);
+            cardO.setOrientation(LinearLayout.VERTICAL);
+            cardO.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            cardO.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            LinearLayout rowO = new LinearLayout(a);
+            rowO.setOrientation(LinearLayout.HORIZONTAL);
+            rowO.setGravity(Gravity.CENTER_VERTICAL);
+            TextView tO = new TextView(a);
+            tO.setText("界面不透明度");
+            tO.setTextColor(COL_TEXT);
+            tO.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            tO.setTypeface(null, android.graphics.Typeface.BOLD);
+            rowO.addView(tO, new LinearLayout.LayoutParams(0, -2, 1f));
+            final TextView valO = new TextView(a);
+            valO.setTextColor(COL_ACCENT_LIGHT);
+            valO.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            rowO.addView(valO);
+            cardO.addView(rowO);
+            final SeekBar sbO = new SeekBar(a);
+            sbO.setMax(100);
+            styleGlassSeekBar(sbO);
+            sbO.setProgress(UiGlass.opacityPercent());
+            LinearLayout.LayoutParams solp = new LinearLayout.LayoutParams(-1, dp(a, 36));
+            solp.topMargin = dp(a, 4);
+            cardO.addView(sbO, solp);
+            TextView dO = new TextView(a);
+            dO.setText("默认 5%（水感玻璃）。0% 完全透明，100% 不透明；底部导航栏、快捷菜单、所有弹窗、设置页和标签页统一生效。");
+            dO.setTextColor(COL_MUTED);
+            dO.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            cardO.addView(dO);
+            LinearLayout.LayoutParams colp = new LinearLayout.LayoutParams(-1, -2);
+            colp.bottomMargin = dp(a, 10);
+            content.addView(cardO, colp);
+
+            // 2. 毛玻璃模糊度
+            LinearLayout cardB = new LinearLayout(a);
+            cardB.setOrientation(LinearLayout.VERTICAL);
+            cardB.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            cardB.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            LinearLayout rowB = new LinearLayout(a);
+            rowB.setOrientation(LinearLayout.HORIZONTAL);
+            rowB.setGravity(Gravity.CENTER_VERTICAL);
+            TextView tB = new TextView(a);
+            tB.setText("毛玻璃模糊度");
+            tB.setTextColor(COL_TEXT);
+            tB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            tB.setTypeface(null, android.graphics.Typeface.BOLD);
+            rowB.addView(tB, new LinearLayout.LayoutParams(0, -2, 1f));
+            final TextView valB = new TextView(a);
+            valB.setTextColor(COL_ACCENT_LIGHT);
+            valB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            rowB.addView(valB);
+            cardB.addView(rowB);
+            final SeekBar sbB = new SeekBar(a);
+            sbB.setMax(100);
+            styleGlassSeekBar(sbB);
+            sbB.setProgress(UiGlass.blurPercent());
+            LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(-1, dp(a, 36));
+            sblp.topMargin = dp(a, 4);
+            cardB.addView(sbB, sblp);
+            TextView dB = new TextView(a);
+            dB.setText("默认 5% 轻度毛玻璃。0% 为纯半透明无模糊，数值越大背后内容越模糊；底栏/菜单抓取网页背景做模糊，弹窗在 Android 12+ 使用系统背景模糊。");
+            dB.setTextColor(COL_MUTED);
+            dB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            cardB.addView(dB);
+            content.addView(cardB, new LinearLayout.LayoutParams(-1, -2));
+
+            sv.addView(content, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            refreshUiSettingsLabels(valO, valB);
+
+            LinearLayout foot = new LinearLayout(a);
+            foot.setOrientation(LinearLayout.HORIZONTAL);
+            Button reset = new Button(a);
+            reset.setText("恢复默认 5% / 5%");
+            styleSettingsBorderedButton(a, reset);
+            reset.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            reset.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    UiGlass.resetDefaults(a);
+                    try { sbO.setProgress(5); } catch (Throwable ignore) {}
+                    try { sbB.setProgress(5); } catch (Throwable ignore) {}
+                    refreshUiSettingsLabels(valO, valB);
+                    UiGlass.updateWindowBlur(dlg);
+                    toast(a, "已恢复默认：不透明度 5%，模糊度 5%");
+                }
+            });
+            Button done = new Button(a);
+            done.setText("完成");
+            styleSettingsBorderedButton(a, done);
+            done.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            done.setTypeface(null, android.graphics.Typeface.BOLD);
+            done.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { try { dlg.dismiss(); } catch (Throwable ignore) {} }
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, dp(a, 44), 1.15f);
+            rlp.rightMargin = dp(a, 8);
+            foot.addView(reset, rlp);
+            foot.addView(done, new LinearLayout.LayoutParams(0, dp(a, 44), 0.85f));
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+            flp.topMargin = dp(a, 12);
+            root.addView(foot, flp);
+
+            sbO.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    UiGlass.setOpacityPercent(a, progress);
+                    refreshUiSettingsLabels(valO, valB);
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+            sbB.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    UiGlass.setBlurPercent(a, progress);
+                    refreshUiSettingsLabels(valO, valB);
+                    UiGlass.updateWindowBlur(dlg);
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+
+            dlg.setContentView(root);
+            Window win = dlg.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                WindowManager.LayoutParams lp = win.getAttributes();
+                int sw = a.getResources().getDisplayMetrics().widthPixels;
+                lp.width = (int) Math.min(sw * 0.92f, dp(a, 420));
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+                lp.dimAmount = 0.55f;
+                lp.gravity = Gravity.CENTER;
+                win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                win.setAttributes(lp);
+            }
+            dlg.show();
+            try { UiGlass.applyWindowBlur(dlg); } catch (Throwable ignore) {}
+            // 弹窗显示后再按当前不透明度/模糊度刷新一次
+            try { UiGlass.refreshAll(); } catch (Throwable ignore) {}
+        } catch (Throwable t) {
+            toast(a, "UI 设置打开失败：" + String.valueOf(t.getMessage()));
+        }
+    }
+
+    private static void refreshUiSettingsLabels(TextView valO, TextView valB) {
+        try {
+            if (valO != null) {
+                int p = UiGlass.opacityPercent();
+                valO.setText(p + "%" + (p == UiGlass.DEFAULT_PERCENT ? "（默认）" : ""));
+            }
+            if (valB != null) {
+                int p = UiGlass.blurPercent();
+                valB.setText(p + "%" + (p == UiGlass.DEFAULT_PERCENT ? "（默认）" : ""));
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void styleGlassSeekBar(SeekBar sb) {
+        if (sb == null) return;
+        try {
+            sb.setProgressTintList(ColorStateList.valueOf(0xFFD9D9D9));
+            sb.setThumbTintList(ColorStateList.valueOf(0xFFECECEC));
+            sb.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF));
+            try { sb.setSplitTrack(false); } catch (Throwable ignore) {}
+            sb.setPadding(0, 0, 0, 0);
+        } catch (Throwable ignore) {}
     }
 
     private static void bp_fix(Button b) {
@@ -3108,6 +3375,19 @@ public final class UiV2Helper {
             });
             buttons.add(nativeCenterEntry);
 
+            // 11.3.9：设置页常用入口也直接提供「UI 设置」（不透明度 / 毛玻璃模糊度）
+            Button uiGlassEntry = new Button(a);
+            uiGlassEntry.setText("UI设置");
+            uiGlassEntry.setTag("sl_ui_settings");
+            uiGlassEntry.setAllCaps(false);
+            uiGlassEntry.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { d.dismiss(); } catch (Throwable ignore) {}
+                    showUiSettingsDialog(a);
+                }
+            });
+            buttons.add(uiGlassEntry);
+
             // 10.7.2：更新与提醒（检查新版本 / 弱提醒 / 强提醒 / 静默更新）
             Button updateEntry = new Button(a);
             updateEntry.setText("更新与提醒");
@@ -3270,12 +3550,10 @@ public final class UiV2Helper {
         SettingsVals(String k, View v) { key = k; view = v; }
     }
 
-    private static GradientDrawable settingsBg(int fill, int stroke, int radius, Context c) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setCornerRadius(dp(c, radius));
-        g.setStroke(Math.max(1, dp(c, 1)), stroke);
-        return g;
+    private static Drawable settingsBg(int fill, int stroke, int radius, Context c) {
+        // 11.3.9：改用登记在 UiGlass 里的 FrostedDrawable，拖动 UI 设置滑条时已打开的弹窗也会实时更新
+        UiGlass.init(c);
+        return UiGlass.roundedDrawable(c, (float) radius, stroke != 0);
     }
 
     private static View settingsDivider(Activity a) {
@@ -3760,6 +4038,7 @@ public final class UiV2Helper {
             View decor = d.getWindow().getDecorView();
             List<LinearLayout> cards = new ArrayList<LinearLayout>();
             collectTabCards(decor, cards);
+            List<LinearLayout> rows = new ArrayList<LinearLayout>();
             for (LinearLayout card : cards) {
                 try {
                     card.setOrientation(LinearLayout.VERTICAL);
@@ -3767,13 +4046,20 @@ public final class UiV2Helper {
                     card.setElevation(dp(a, 4.5f));
                     card.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 10));
                     card.setClipToOutline(true);
-                    card.setMinimumHeight(dp(a, 210));
+                    card.setMinimumHeight(0);
+                    // 11.3.9：标签页卡片改为容器内权重自适应（0dp + weight=1），不再用固定宽度叠加边距导致右列被裁切
                     ViewGroup.LayoutParams lp = card.getLayoutParams();
-                    if (lp instanceof LinearLayout.LayoutParams) {
-                        LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) lp;
-                        clp.setMargins(dp(a, 7), dp(a, 7), dp(a, 7), dp(a, 7));
-                        card.setLayoutParams(clp);
-                    }
+                    LinearLayout.LayoutParams clp = lp instanceof LinearLayout.LayoutParams
+                            ? (LinearLayout.LayoutParams) lp : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    clp.width = 0;
+                    clp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    clp.weight = 1f;
+                    clp.leftMargin = dp(a, 4);
+                    clp.rightMargin = dp(a, 4);
+                    clp.topMargin = dp(a, 5);
+                    clp.bottomMargin = dp(a, 5);
+                    clp.gravity = Gravity.TOP;
+                    card.setLayoutParams(clp);
                     View first = card.getChildAt(0);
                     if (first instanceof FrameLayout) {
                         FrameLayout prev = (FrameLayout) first;
@@ -3858,27 +4144,56 @@ public final class UiV2Helper {
                     }
                     if (card.getParent() instanceof LinearLayout) {
                         LinearLayout row = (LinearLayout) card.getParent();
-                        row.setBaselineAligned(false);
-                        row.setClipChildren(false);
-                        row.setPadding(dp(a, 10), 0, dp(a, 10), dp(a, 2));
+                        if (!rows.contains(row)) rows.add(row);
                     }
                 } catch (Throwable ignore) {}
             }
 
-            // 11.3.5：标签页内容容器预留左右边缘，避免卡片紧贴弹窗边界。
+            // 11.3.9：统一每行双列卡片的左右留白、权重与单卡片半宽占位，任何屏幕宽度都不会超出弹窗容器
+            for (LinearLayout row : rows) {
+                try {
+                    if (row.getOrientation() != LinearLayout.HORIZONTAL) continue;
+                    ViewGroup.LayoutParams rlp0 = row.getLayoutParams();
+                    if (rlp0 == null) rlp0 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    else rlp0.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    row.setLayoutParams(rlp0);
+                    row.setBaselineAligned(false);
+                    row.setClipChildren(false);
+                    row.setClipToPadding(false);
+                    row.setPadding(0, 0, 0, dp(a, 2));
+                    row.setWeightSum(2f);
+                    boolean hasCard = false, hasSpacer = false;
+                    for (int i = 0; i < row.getChildCount(); i++) {
+                        View rc = row.getChildAt(i);
+                        if ("sl_tab_spacer".equals(rc.getTag())) hasSpacer = true;
+                        else if (rc instanceof LinearLayout) hasCard = true;
+                    }
+                    if (hasCard && !hasSpacer) {
+                        // 统计实际卡片数；只有 1 张时在右侧补等权重占位，保持半宽整齐排列
+                        int cardCount = 0;
+                        for (int i = 0; i < row.getChildCount(); i++) {
+                            View rc = row.getChildAt(i);
+                            if (rc instanceof LinearLayout && !"sl_tab_spacer".equals(rc.getTag())) cardCount++;
+                        }
+                        if (cardCount == 1) {
+                            View sp = new View(a);
+                            sp.setTag("sl_tab_spacer");
+                            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(a, 1), 1f);
+                            slp.leftMargin = dp(a, 4);
+                            slp.rightMargin = dp(a, 4);
+                            row.addView(sp, slp);
+                        }
+                    }
+                } catch (Throwable ignore) {}
+            }
+
+            // 11.3.9：滚动容器不再叠加左右内边距，边缘留白由弹窗根容器 14dp + 卡片 4dp 保证整齐
             try {
                 List<ScrollView> svs = new ArrayList<ScrollView>();
                 collectScrollViews(decor, svs);
                 for (ScrollView sv : svs) {
                     sv.setClipToPadding(false);
-                    sv.setPadding(dp(a, 6), dp(a, 2), dp(a, 6), dp(a, 6));
-                }
-                if (decor instanceof ViewGroup) {
-                    ViewGroup dg = (ViewGroup) decor;
-                    for (int i = 0; i < dg.getChildCount(); i++) {
-                        View ch = dg.getChildAt(i);
-                        if (ch instanceof ViewGroup) ch.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
-                    }
+                    sv.setPadding(0, dp(a, 2), 0, dp(a, 6));
                 }
             } catch (Throwable ignore) {}
             // 底部：只保留一个全宽「关闭」按钮，宽度与上方双列卡片总宽对齐；不再重复注入新建按钮
@@ -3904,7 +4219,7 @@ public final class UiV2Helper {
                 close.getPaint().setFakeBoldText(true);
                 close.setElevation(dp(a, 2.6f));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, dp(a, 46));
-                clp.setMargins(dp(a, 5), 0, dp(a, 5), 0);
+                clp.setMargins(dp(a, 4), 0, dp(a, 4), 0);
                 close.setLayoutParams(clp);
             }
             bindPerTabAccelButtons(a, d, cards);

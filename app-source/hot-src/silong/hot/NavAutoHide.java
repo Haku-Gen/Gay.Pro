@@ -21,7 +21,7 @@ import java.util.WeakHashMap;
  *
  * 默认开启自动隐藏，默认 5 秒；无操作（含滑动页面）超过设定秒数后底栏收起，
  * 页面滑动或触摸时再次显现并重新计时。全屏模式下底栏立即隐藏且不走计时器，
- * 只有手动滑动页面才会重新唤出底栏。
+ * 11.3.9 起：全屏模式下不再因滑动页面唤出底栏，改为在网页上长按 3 秒后重新唤出。
  */
 public final class NavAutoHide {
 
@@ -136,7 +136,10 @@ public final class NavAutoHide {
                 });
             } catch (Throwable ignore) {}
             final float[] downY = new float[]{0f};
+            final float[] downX = new float[]{0f};
             final boolean[] dragged = new boolean[]{false};
+            final boolean[] fingerDown = new boolean[]{false};
+            final Runnable[] longPress = new Runnable[1];
             final int slop = Math.max(24, Math.round(12f * wv.getResources().getDisplayMetrics().density));
             wv.setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent event) {
@@ -144,22 +147,49 @@ public final class NavAutoHide {
                         int action = event.getActionMasked();
                         Activity cur = activityOf(v.getContext());
                         if (cur == null) cur = act;
-                        Controller ctl = cur != null ? CONTROLLERS.get(cur) : null;
+                        final Controller ctl = cur != null ? CONTROLLERS.get(cur) : null;
                         if (ctl == null) return false;
                         if (action == MotionEvent.ACTION_DOWN) {
                             downY[0] = event.getY();
+                            downX[0] = event.getX();
                             dragged[0] = false;
+                            fingerDown[0] = true;
+                            Runnable oldPress = longPress[0];
+                            if (oldPress != null) { MAIN.removeCallbacks(oldPress); longPress[0] = null; }
                             ctl.onTouch();
+                            // 11.3.9：全屏模式按住网页任意位置 3 秒才唤出底栏；滑动/轻点不再唤出
+                            if (ctl.isFullscreenNow()) {
+                                final WebView web = (WebView) v;
+                                Runnable press = new Runnable() {
+                                    @Override public void run() {
+                                        try {
+                                            if (!fingerDown[0] || !ctl.isFullscreenNow()) return;
+                                            fingerDown[0] = false;
+                                            ctl.wakeFromFullscreen();
+                                            try { web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) {}
+                                        } catch (Throwable ignore) {}
+                                    }
+                                };
+                                longPress[0] = press;
+                                MAIN.postDelayed(press, 3000L);
+                            }
                         } else if (action == MotionEvent.ACTION_MOVE) {
-                            if (!dragged[0] && Math.abs(event.getY() - downY[0]) > slop) {
+                            float dx = event.getX() - downX[0];
+                            float dy = event.getY() - downY[0];
+                            if (!dragged[0] && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
                                 dragged[0] = true;
-                                // 全屏或内层滚动容器：手指纵向滑动也视为“手动滑动页面”，重新唤出底栏
-                                ctl.onScroll((WebView) v);
-                            } else if (!dragged[0]) {
+                                Runnable oldPress = longPress[0];
+                                if (oldPress != null) { MAIN.removeCallbacks(oldPress); longPress[0] = null; }
+                                // 非全屏：滑动页面会重新显示底栏并重新计时；全屏：忽略滑动，只认长按 3 秒
+                                if (!ctl.isFullscreenNow()) ctl.onScroll((WebView) v);
+                            } else if (!dragged[0] && !ctl.isFullscreenNow()) {
                                 ctl.onTouch();
                             }
                         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                            fingerDown[0] = false;
                             dragged[0] = false;
+                            Runnable oldPress = longPress[0];
+                            if (oldPress != null) { MAIN.removeCallbacks(oldPress); longPress[0] = null; }
                         }
                     } catch (Throwable ignore) {}
                     return false;
@@ -339,13 +369,25 @@ public final class NavAutoHide {
             schedule();
         }
 
+        boolean isFullscreenNow() {
+            Activity a = actRef.get();
+            return a != null && isFullscreen(a);
+        }
+
+        void wakeFromFullscreen() {
+            Activity a = actRef.get();
+            if (a == null || bar == null) return;
+            if (!isFullscreen(a)) return;
+            // 全屏模式：长按 3 秒后重新显示底栏；没有自动隐藏计时器
+            showNow(true);
+        }
+
         void onScroll(WebView source) {
             Activity a = actRef.get();
             if (a == null || bar == null) return;
             if (source != null && !isCurrentWebView(a, source)) return;
             if (isFullscreen(a)) {
-                // 全屏模式：无计时器，只有手动滑动页面才重新唤出底栏
-                showNow(true);
+                // 11.3.9：全屏模式滑动不再唤出底栏，只有长按 3 秒才唤出
                 return;
             }
             if (!isAutoHideEnabled(a)) {

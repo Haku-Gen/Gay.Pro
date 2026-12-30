@@ -112,6 +112,7 @@ public final class JellyNavBar extends LinearLayout {
     public JellyNavBar(Context context, AttributeSet attrs) {
         super(context, attrs);
         density = getResources().getDisplayMetrics().density;
+        try { UiGlass.init(context); } catch (Throwable ignore) {}
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setWillNotDraw(false);
@@ -148,13 +149,16 @@ public final class JellyNavBar extends LinearLayout {
         else if (themeMode == THEME_DARK) night = true;
         else night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         // 11.3.7：5% 超透水感参数直接走代码常量，确保热更模块在旧 APK 上也能立即生效，不被旧资源色覆盖。
-        colBg = night ? DEF_BG_DARK : DEF_BG_LIGHT;
+        // 11.3.9：底栏组件的实际透明度/模糊度由 UiGlass 的 FrostedDrawable 统一控制；
+        // 图标与文字保持浅灰不变，选中胶囊改成 5% 浅灰半透明（不再出现紫色）。
+        colBg = UiGlass.surfaceColor(0x331A1A1A);
         colStroke = night ? DEF_STROKE_DARK : DEF_STROKE_LIGHT;
         colIconIdle = night ? DEF_ICON_DARK : DEF_ICON_LIGHT;
         colIconSel = night ? DEF_ICON_DARK_SEL : DEF_ICON_LIGHT_SEL;
         colLabelIdle = colIconIdle;
         colLabelSel = colIconSel;
-        colIndicator = night ? DEF_IND_DARK : DEF_IND_LIGHT;
+        int indAlpha = Math.max(14, UiGlass.alphaFor(UiGlass.opacityPercent()));
+        colIndicator = Color.argb(indAlpha, 0xEC, 0xEC, 0xEC);
         colIndicatorStroke = night ? DEF_IND_STROKE_DARK : DEF_IND_STROKE_LIGHT;
         colHighlight = night ? DEF_HL_DARK : DEF_HL_LIGHT;
         indicatorPaint.setColor(colIndicator);
@@ -164,12 +168,35 @@ public final class JellyNavBar extends LinearLayout {
     }
 
     private void applyShellBackground() {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setColor(colBg);
-        bg.setCornerRadius(dp(26));
-        bg.setStroke(Math.max(1, dp(1)), colStroke);
-        setBackground(bg);
+        try {
+            UiGlass.init(getContext());
+            UiGlass.FrostedDrawable glass = UiGlass.roundedDrawable(getContext(), 26f, true);
+            setBackground(glass);
+            UiGlass.attachNavBackdrop(this);
+        } catch (Throwable t) {
+            try {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setColor(colBg);
+                bg.setCornerRadius(dp(26));
+                bg.setStroke(Math.max(1, dp(1)), colStroke);
+                setBackground(bg);
+            } catch (Throwable ignore) {}
+        }
+    }
+
+    /** 11.3.9：UI 设置里改动不透明度/模糊度后立即刷新底栏（保留毛玻璃背景）。 */
+    public void refreshGlass() {
+        UiGlass.init(getContext());
+        resolvePalette();
+        applyShellBackground();
+        for (Item it : items) applyItemVisual(it);
+        invalidate();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        UiGlass.attachNavBackdrop(this);
     }
 
     /**
@@ -181,10 +208,7 @@ public final class JellyNavBar extends LinearLayout {
         if (persist) {
             try { getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(PREF_THEME, mode).apply(); } catch (Throwable ignore) {}
         }
-        resolvePalette();
-        applyShellBackground();
-        for (Item it : items) applyItemVisual(it);
-        invalidate();
+        refreshGlass();
     }
 
     public int getThemeMode() { return themeMode; }
@@ -246,6 +270,9 @@ public final class JellyNavBar extends LinearLayout {
         it.root.setFocusable(true);
         it.root.setContentDescription(labelText);
         it.root.setBackground(rippleFlat());
+        // 11.3.9：只保留图标时上下严格居中，避免 XML 的 paddingTop/Bottom 或空文字造成上偏
+        try { it.root.setPadding(0, 0, 0, 0); it.root.setMinimumHeight(0); } catch (Throwable ignore) {}
+        try { if (it.root instanceof LinearLayout) { LinearLayout ll = (LinearLayout) it.root; ll.setGravity(Gravity.CENTER); ll.setOrientation(LinearLayout.VERTICAL); } } catch (Throwable ignore) {}
         int iconId = 0, labelId = 0;
         try {
             iconId = getResources().getIdentifier("jelly_nav_icon", "id", getContext().getPackageName());
@@ -260,6 +287,7 @@ public final class JellyNavBar extends LinearLayout {
         it.drawable.setBounds(0, 0, iconPx, iconPx);
         it.icon.setCompoundDrawables(it.drawable, null, null, null);
         it.icon.setGravity(Gravity.CENTER);
+        try { it.icon.setIncludeFontPadding(false); it.icon.setPadding(0, 0, 0, 0); } catch (Throwable ignore) {}
         if (it.label != null) {
             // 11.3.4：底部导航栏只保留图标，文字隐藏（快捷菜单/设置等其它页面文字保留）
             it.label.setText(labelText == null ? "" : labelText);
