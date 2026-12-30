@@ -78,22 +78,23 @@ import java.util.WeakHashMap;
  *  - 首页 HTML 本地缓存 + 远端源码差异自动覆盖
  */
 public final class UiV2Helper {
-    // 10.6.9：恢复原版紫罗兰配色（深紫底 / 亮紫强调 / 淡紫文字）
-    private static final int COL_BG = 0xFF14111F;
-    private static final int COL_BAR = 0xFF181327;
-    private static final int COL_BTN = 0xFF251D3A;
-    private static final int COL_BTN2 = 0xFF1E1730;
-    private static final int COL_BTN3 = 0xFF2E2450;
-    private static final int COL_BTN_STROKE = 0xFF6A50CC;
-    private static final int COL_CARD = 0xFF1E1733;
-    private static final int COL_CARD_STROKE = 0xFF5C43BA;
-    private static final int COL_ACCENT = 0xFF7C4DFF;
-    private static final int COL_ACCENT_LIGHT = 0xFFC0ADFF;
-    private static final int COL_DANGER = 0xFFB64B6E;
-    private static final int COL_DANGER_BG = 0xFF321B30;
-    private static final int COL_ICON = 0xFFC4B2FF;
-    private static final int COL_TEXT = 0xFFF1ECFF;
-    private static final int COL_MUTED = 0xFFA99BC9;
+    // 11.3.4：原生 UI 改成半透明深灰玻璃 + 浅灰图标/文字，不再使用紫色底或紫色描边
+    private static final int COL_BG = 0xCC1A1A1A;
+    private static final int COL_BAR = 0xCC1E1E1E;
+    private static final int COL_BTN = 0x661F1F1F;
+    private static final int COL_BTN2 = 0x80171717;
+    private static final int COL_BTN3 = 0x662A2A2A;
+    private static final int COL_BTN_STROKE = 0x4DFFFFFF;
+    private static final int COL_CARD = 0x661F1F1F;
+    private static final int COL_CARD_STROKE = 0x4DFFFFFF;
+    private static final int COL_ACCENT = 0xFFE0E0E0;
+    private static final int COL_ACCENT_LIGHT = 0xFFECECEC;
+    private static final int COL_DANGER = 0xFFFF8A9E;
+    private static final int COL_DANGER_BG = 0x662A1A1A;
+    private static final int COL_ICON = 0xFFD6D6D6;
+    private static final int COL_TEXT = 0xFFECECEC;
+    private static final int COL_MUTED = 0xFFB3B3B3;
+    private static final int GLASS_EDGE = 0x4DFFFFFF;
 
     private static final WeakHashMap<Activity, View> QUICK_PANELS = new WeakHashMap<Activity, View>();
 
@@ -124,7 +125,7 @@ public final class UiV2Helper {
     private static Drawable ripple(int color, float radiusDp, int strokeColor) {
         GradientDrawable content = bg(color, radiusDp, strokeColor);
         try {
-            return new RippleDrawable(ColorStateList.valueOf(0x33A78BFA), content, null);
+            return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
         } catch (Throwable t) {
             return content;
         }
@@ -133,7 +134,7 @@ public final class UiV2Helper {
     /** 极简无边框点击反馈：透明底，仅保留水波纹。 */
     private static Drawable rippleFlat() {
         try {
-            return new RippleDrawable(ColorStateList.valueOf(0x26C0ADFF), null, null);
+            return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, null);
         } catch (Throwable t) {
             return new ColorDrawable(Color.TRANSPARENT);
         }
@@ -225,6 +226,8 @@ public final class UiV2Helper {
                     if (bar instanceof JellyNavBar) ((JellyNavBar) bar).setBottomInsetPx(bottom);
                     View wv = getField(a, "webView") instanceof WebView ? (View) getField(a, "webView") : null;
                     if (wv instanceof WebView) JellyNavBar.applyWebPadding((WebView) wv);
+                    View qp = QUICK_PANELS.get(a);
+                    if (qp != null && qp.getVisibility() == View.VISIBLE) positionQuickPanel(a, qp);
                     return insets;
                 }
             });
@@ -621,13 +624,15 @@ public final class UiV2Helper {
     private static LinearLayout buildQuickPanel(final Activity a) {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(topBg(COL_BG, dp(a, 16), 0));
-        root.setPadding(dp(a, 12), dp(a, 4), dp(a, 12), dp(a, 8));
-        root.setElevation(0f);
+        root.setBackground(topBg(0xCC1A1A1A, dp(a, 16), GLASS_EDGE));
+        root.setPadding(dp(a, 14), dp(a, 5), dp(a, 14), dp(a, 8));
+        root.setElevation(dp(a, 6));
+        root.setClickable(true);
+        root.setFocusable(true);
         root.setTag("sl_quick_panel");
 
         View handle = new View(a);
-        handle.setBackground(bg(0xFF3D3166, dp(a, 3), 0));
+        handle.setBackground(bg(0x80FFFFFF, dp(a, 3), 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(a, 36), dp(a, 3));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(handle, hlp);
@@ -730,7 +735,7 @@ public final class UiV2Helper {
                     final int idx = i;
                     TextView dot = new TextView(a);
                     dot.setText(i == cur[0] ? "●" : "○");
-                    dot.setTextColor(i == cur[0] ? COL_ACCENT_LIGHT : 0xFF6D608F);
+                    dot.setTextColor(i == cur[0] ? COL_ACCENT_LIGHT : 0x66FFFFFF);
                     dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                     dot.setPadding(dp(a, 6), 0, dp(a, 6), 0);
                     dot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -777,7 +782,7 @@ public final class UiV2Helper {
 
     private static View flatDivider(Activity a) {
         View v = new View(a);
-        v.setBackgroundColor(0xFF241C3B);
+        v.setBackgroundColor(0x33FFFFFF);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(a, 1)));
         lp.topMargin = dp(a, 2);
         lp.bottomMargin = dp(a, 2);
@@ -785,9 +790,53 @@ public final class UiV2Helper {
         return v;
     }
 
-    /** 上拉快捷菜单：插在底部导航栏上方，和底栏拼接，不覆盖底栏；再次点击菜单键收起。 */
+    /** 11.3.4：把上拉菜单贴在底部导航栏上边界，不覆盖导航栏。 */
+    private static void positionQuickPanel(final Activity a, final View panel) {
+        if (a == null || panel == null) return;
+        try {
+            Object rootObj = getField(a, "rootLayout");
+            Object navObj = getField(a, "navBar");
+            View nav = navObj instanceof View ? (View) navObj : null;
+            if (!(rootObj instanceof FrameLayout) || nav == null || nav.getParent() != rootObj) return;
+            FrameLayout root = (FrameLayout) rootObj;
+            int side = dp(a, 12);
+            int bottomMargin = dp(a, JellyNavBar.baseBottomMarginDp());
+            if (nav.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                bottomMargin = ((FrameLayout.LayoutParams) nav.getLayoutParams()).bottomMargin;
+            }
+            final int navH = nav.getHeight();
+            int reserve = navH > 0 ? navH : dp(a, 64);
+            FrameLayout.LayoutParams lp;
+            if (panel.getParent() != root) {
+                if (panel.getParent() instanceof ViewGroup) {
+                    try { ((ViewGroup) panel.getParent()).removeView(panel); } catch (Throwable ignore) {}
+                }
+                lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                root.addView(panel, lp);
+            } else {
+                lp = panel.getLayoutParams() instanceof FrameLayout.LayoutParams ? (FrameLayout.LayoutParams) panel.getLayoutParams()
+                        : new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            }
+            lp.gravity = Gravity.BOTTOM;
+            lp.leftMargin = side;
+            lp.rightMargin = side;
+            lp.bottomMargin = Math.max(0, bottomMargin + reserve);
+            panel.setLayoutParams(lp);
+            if (navH <= 0) {
+                nav.post(new Runnable() {
+                    @Override public void run() { if (panel.getVisibility() == View.VISIBLE) positionQuickPanel(a, panel); }
+                });
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** 上拉快捷菜单：贴在底部导航栏分割线上方拼接，不覆盖底栏；再次点击菜单键收起。 */
     public static void toggleQuickMenu(final Activity a) {
-        Object hostObj = getField(a, "mAppContentLayout");
+        Object rootObj = getField(a, "rootLayout");
+        Object navObj = getField(a, "navBar");
+        View nav = navObj instanceof View ? (View) navObj : null;
+        boolean useOverlay = (rootObj instanceof FrameLayout) && nav != null && nav.getParent() == rootObj;
+        Object hostObj = useOverlay ? rootObj : getField(a, "mAppContentLayout");
         if (!(hostObj instanceof ViewGroup)) return;
         ViewGroup host = (ViewGroup) hostObj;
         View panel = QUICK_PANELS.get(a);
@@ -803,15 +852,23 @@ public final class UiV2Helper {
             panel = buildQuickPanel(a);
             QUICK_PANELS.put(a, panel);
         }
-        if (panel.getParent() != host) {
-            int idx = host.getChildCount();
-            Object navObj = getField(a, "navBar");
-            if (navObj instanceof View && ((View) navObj).getParent() == host) {
-                idx = host.indexOfChild((View) navObj);
+        if (useOverlay) {
+            if (panel.getParent() != host) {
+                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                ((FrameLayout) host).addView(panel, flp);
             }
-            host.addView(panel, idx, new LinearLayout.LayoutParams(-1, -2));
+            panel.setVisibility(View.VISIBLE);
+            positionQuickPanel(a, panel);
+        } else {
+            if (panel.getParent() != host) {
+                int idx = host.getChildCount();
+                if (navObj instanceof View && ((View) navObj).getParent() == host) {
+                    idx = host.indexOfChild((View) navObj);
+                }
+                host.addView(panel, idx, new LinearLayout.LayoutParams(-1, -2));
+            }
+            panel.setVisibility(View.VISIBLE);
         }
-        panel.setVisibility(View.VISIBLE);
     }
 
     private static void navigateCurrent(Activity a, int dir) {
@@ -1178,6 +1235,91 @@ public final class UiV2Helper {
             simplifySettingsText(a, d);
             try { SilongUpdateHelper.injectSettingsPanel(a, d); } catch (Throwable ignore) {}
             try { rebuildSettingsHierarchy(a, d); } catch (Throwable ignore) {}
+            try { applyGlassSettings(a, d); } catch (Throwable ignore) {}
+        } catch (Throwable ignore) {}
+    }
+
+    /** 11.3.4：设置页统一换成半透明深灰玻璃 + 浅灰文字/图标，保留设置项文字。 */
+    private static void applyGlassSettings(Activity a, Dialog d) {
+        if (a == null || d == null || d.getWindow() == null) return;
+        try {
+            Window w = d.getWindow();
+            w.setBackgroundDrawable(settingsBg(0xB3191919, GLASS_EDGE, 22, a));
+            View decor = w.getDecorView();
+            View content = decor.findViewById(android.R.id.content);
+            android.graphics.drawable.Drawable glass = settingsBg(0xB3191919, GLASS_EDGE, 22, a);
+            if (content != null) {
+                content.setBackgroundColor(Color.TRANSPARENT);
+                if (content instanceof ViewGroup) {
+                    ViewGroup cg = (ViewGroup) content;
+                    for (int i = 0; i < cg.getChildCount(); i++) {
+                        View ch = cg.getChildAt(i);
+                        if (ch instanceof ViewGroup) ch.setBackground(glass);
+                    }
+                }
+            }
+            int ppId = a.getResources().getIdentifier("parentPanel", "id", "android");
+            View pp = ppId != 0 ? decor.findViewById(ppId) : null;
+            if (pp != null) pp.setBackground(glass);
+            neutralizeSettingsTree(decor);
+        } catch (Throwable ignore) {}
+    }
+
+    private static boolean isPurpleTint(int col) {
+        int r = Color.red(col), g = Color.green(col), b = Color.blue(col);
+        return b > g + 5 && r >= g - 4 && b >= r - 4;
+    }
+
+    private static int glassifyColor(int col) {
+        int al = Color.alpha(col);
+        int r = Color.red(col), g = Color.green(col), b = Color.blue(col);
+        int avg = (r + g + b) / 3;
+        if (avg < 80) return Color.argb(Math.min(al, 0x99), 0x1F, 0x1F, 0x1F);
+        if (avg < 170) return Color.argb(Math.min(al, 0x99), 0x3A, 0x3A, 0x3A);
+        return Color.argb(al, 0xEC, 0xEC, 0xEC);
+    }
+
+    private static void neutralizeSettingsTree(View v) {
+        if (v == null) return;
+        try {
+            try {
+                android.graphics.drawable.Drawable bgd = v.getBackground();
+                if (bgd instanceof GradientDrawable) {
+                    GradientDrawable gd = (GradientDrawable) bgd.mutate();
+                    int[] gcols = null;
+                    try { gcols = gd.getColors(); } catch (Throwable ignore) {}
+                    if (gcols != null) {
+                        boolean ch = false;
+                        for (int i = 0; i < gcols.length; i++) {
+                            if (isPurpleTint(gcols[i])) { gcols[i] = glassifyColor(gcols[i]); ch = true; }
+                        }
+                        if (ch) { try { gd.setColors(gcols); } catch (Throwable ignore) {} }
+                    } else {
+                        ColorStateList csl = null;
+                        try { csl = gd.getColor(); } catch (Throwable ignore) {}
+                        if (csl != null && isPurpleTint(csl.getDefaultColor())) {
+                            gd.setColor(glassifyColor(csl.getDefaultColor()));
+                        }
+                    }
+                    try { gd.setStroke(Math.max(1, dp(v.getContext(), 1)), GLASS_EDGE); } catch (Throwable ignore) {}
+                } else if (bgd instanceof ColorDrawable) {
+                    int cc = ((ColorDrawable) bgd).getColor();
+                    if (isPurpleTint(cc)) v.setBackgroundColor(glassifyColor(cc));
+                }
+            } catch (Throwable ignore) {}
+            if (v instanceof TextView) {
+                TextView tv = (TextView) v;
+                int col = tv.getCurrentTextColor();
+                if (isPurpleTint(col)) {
+                    int lum = (Color.red(col) * 30 + Color.green(col) * 59 + Color.blue(col) * 11) / 100;
+                    int nc = lum >= 120 ? COL_TEXT : COL_MUTED;
+                    tv.setTextColor(Color.argb(Color.alpha(col), Color.red(nc), Color.green(nc), Color.blue(nc)));
+                }
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) neutralizeSettingsTree(vg.getChildAt(i));
+            }
         } catch (Throwable ignore) {}
     }
 
@@ -1314,14 +1456,7 @@ public final class UiV2Helper {
             if (r >= 140) return withAlpha(COL_ICON, a);
             return withAlpha(COL_ACCENT, a);
         }
-        if (max - min <= 10) {
-            int avg = (r + g + b) / 3;
-            if (avg <= 0x22) return withAlpha(COL_BTN2, a);
-            if (avg <= 0x27) return withAlpha(COL_BTN, a);
-            if (avg <= 0x32) return withAlpha(COL_BTN3, a);
-            if (avg <= 0x48) return withAlpha(COL_BTN_STROKE, a);
-            return withAlpha(COL_BTN, a);
-        }
+        if (max - min <= 10) return col;
         return col;
     }
 
@@ -1403,7 +1538,7 @@ public final class UiV2Helper {
                 if (v instanceof EditText) {
                     tv.setTextColor(COL_TEXT);
                     ((EditText) v).setHintTextColor(COL_MUTED);
-                    try { ((EditText) v).setHighlightColor(0x558B5CF6); } catch (Throwable ignore) {}
+                    try { ((EditText) v).setHighlightColor(0x55FFFFFF); } catch (Throwable ignore) {}
                 }
                 if (v instanceof CheckedTextView) {
                     try { ((CheckedTextView) v).setCheckMarkTintList(ColorStateList.valueOf(COL_ICON)); } catch (Throwable ignore) {}
@@ -1438,9 +1573,10 @@ public final class UiV2Helper {
 
     private static GradientDrawable dialogBg(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF1B1530, COL_BG, 0xFF110E1B});
+                new int[]{0xCC262626, 0xCC1C1C1C, 0xCC151515});
         g.setShape(GradientDrawable.RECTANGLE);
         g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), GLASS_EDGE);
         return g;
     }
 
@@ -1452,7 +1588,7 @@ public final class UiV2Helper {
                 EditText et = (EditText) v;
                 et.setTextColor(COL_TEXT);
                 et.setHintTextColor(COL_MUTED);
-                et.setBackground(bg(0xFF171226, dp(c, 10), COL_BTN_STROKE));
+                et.setBackground(bg(0x66101010, dp(c, 10), GLASS_EDGE));
                 et.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
                 et.setElevation(dp(c, 1.5f));
             } else if (v instanceof Button) {
@@ -1510,7 +1646,7 @@ public final class UiV2Helper {
                     } catch (Throwable ignore) {}
                     try {
                         Method mt = v.getClass().getMethod("setTrackTintList", ColorStateList.class);
-                        mt.invoke(v, ColorStateList.valueOf(0xFF4B3795));
+                        mt.invoke(v, ColorStateList.valueOf(0xFF555555));
                     } catch (Throwable ignore) {}
                 }
             }
@@ -1543,7 +1679,7 @@ public final class UiV2Helper {
             b.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
             if (primary) {
                 b.setTextColor(0xFFFFFFFF);
-                b.setBackground(ripple(COL_ACCENT, dp(c, 10), 0));
+                b.setBackground(ripple(0x33FFFFFF, dp(c, 10), GLASS_EDGE));
             } else {
                 b.setTextColor(danger ? 0xFFFFA6BE : COL_TEXT);
                 b.setBackground(rippleFlat());
@@ -1563,9 +1699,9 @@ public final class UiV2Helper {
         if (edit || ((v instanceof Button) && !(v instanceof CompoundButton))) {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(c, 14));
-            g.setColor(edit ? 0xFF1C1532 : 0xFF2C2150);
-            g.setStroke(Math.max(1, dp(c, 1)), 0x66957BF0);
-            try { v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44C0ADFF), g, null)); }
+            g.setColor(edit ? 0x66101010 : 0x331F1F1F);
+            g.setStroke(Math.max(1, dp(c, 1)), GLASS_EDGE);
+            try { v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null)); }
             catch (Throwable ignore) { v.setBackground(g); }
             if (v instanceof TextView) ((TextView) v).setTextColor(COL_TEXT);
         }
@@ -2465,7 +2601,7 @@ public final class UiV2Helper {
 
     private static View settingsDivider(Activity a) {
         View v = new View(a);
-        v.setBackgroundColor(0x553D3166);
+        v.setBackgroundColor(0x33FFFFFF);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(a, 1)));
         lp.topMargin = dp(a, 5);
         lp.bottomMargin = dp(a, 5);
@@ -2487,7 +2623,7 @@ public final class UiV2Helper {
         try {
             b.setAllCaps(false);
             b.setTextColor(COL_TEXT);
-            b.setBackground(settingsBg(0xFF241C3D, 0xFF5A4890, 10, c));
+            b.setBackground(settingsBg(0x661F1F1F, GLASS_EDGE, 10, c));
             b.setElevation(0f);
             b.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
             b.setMinHeight(0);
@@ -2512,7 +2648,7 @@ public final class UiV2Helper {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(a, 14), dp(a, 12), dp(a, 12), dp(a, 12));
-        card.setBackground(settingsBg(0xFF1D1733, 0xFF5A4890, 14, a));
+        card.setBackground(settingsBg(0x661F1F1F, GLASS_EDGE, 14, a));
         card.setElevation(0f);
         card.setClickable(true);
         LinearLayout left = new LinearLayout(a);
@@ -2550,7 +2686,7 @@ public final class UiV2Helper {
     private static void styleDetailCard(Activity a, View card) {
         if (card == null) return;
         try {
-            card.setBackground(settingsBg(COL_CARD, 0xFF5A4890, 14, a));
+            card.setBackground(settingsBg(0x661F1F1F, GLASS_EDGE, 14, a));
             card.setElevation(0f);
             card.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 10));
             ViewGroup.LayoutParams lp = card.getLayoutParams();
@@ -2594,7 +2730,7 @@ public final class UiV2Helper {
             collectAllViews(card, all);
             for (View v : all) {
                 if (v instanceof EditText) {
-                    v.setBackground(settingsBg(0xFF171128, 0xFF5A4890, 10, a));
+                    v.setBackground(settingsBg(0x66101010, GLASS_EDGE, 10, a));
                     ((EditText) v).setTextColor(COL_TEXT);
                     ((EditText) v).setHintTextColor(COL_MUTED);
                     v.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));

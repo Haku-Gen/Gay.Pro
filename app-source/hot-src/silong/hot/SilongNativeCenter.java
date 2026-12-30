@@ -47,12 +47,12 @@ import java.util.regex.Pattern;
  * 更新极速下载 / 原生下载引擎（HTTP 多线程 + 磁力 BT）/ 安全开关 / 局域网互控 / 本地模型调优。
  */
 public final class SilongNativeCenter {
-    private static final int COL_BG = 0xFF0E0924;
-    private static final int COL_CARD = 0xFF171033;
-    private static final int COL_LINE = 0xFF32275E;
-    private static final int COL_TEXT = 0xFFEDE9FE;
-    private static final int COL_TXT2 = 0xFFB9B0D6;
-    private static final int COL_ACCENT = 0xFFA78BFA;
+    private static final int COL_BG = 0xCC1A1A1A;
+    private static final int COL_CARD = 0x661F1F1F;
+    private static final int COL_LINE = 0x4DFFFFFF;
+    private static final int COL_TEXT = 0xFFECECEC;
+    private static final int COL_TXT2 = 0xFFB3B3B3;
+    private static final int COL_ACCENT = 0xFFE6E6E6;
     private static final int COL_GREEN = 0xFF34D399;
     private static final int COL_RED = 0xFFFF6B81;
     private static final String UPDATE_URL = "https://haku-gen.github.io/Gay.Pro/update_config.xml";
@@ -104,7 +104,7 @@ public final class SilongNativeCenter {
         b.setPadding(dp(a, 12), dp(a, 7), dp(a, 12), dp(a, 7));
         b.setMinHeight(dp(a, 40));
         b.setMinWidth(0);
-        b.setBackground(round(primary ? 0xFF7C3AED : 0xFF241A4D, primary ? 0xFF9F7AFF : COL_LINE, 11, a));
+        b.setBackground(round(primary ? 0x4DFFFFFF : 0x331F1F1F, primary ? 0x66FFFFFF : COL_LINE, 11, a));
         b.setOnClickListener(l);
         return b;
     }
@@ -130,11 +130,11 @@ public final class SilongNativeCenter {
         e.setText(value == null ? "" : value);
         e.setHint(hint == null ? "" : hint);
         e.setTextColor(COL_TEXT);
-        e.setHintTextColor(0xFF7C719E);
+        e.setHintTextColor(0xFF8F8F8F);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         e.setSingleLine(true);
         e.setInputType(inputType);
-        e.setBackground(round(0xFF100A26, COL_LINE, 10, a));
+        e.setBackground(round(0x66101010, COL_LINE, 10, a));
         e.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));
         return e;
     }
@@ -224,7 +224,7 @@ public final class SilongNativeCenter {
 
     private static View build(final Activity a) {
         final ScrollView sv = new ScrollView(a);
-        sv.setBackgroundColor(COL_BG);
+        sv.setBackgroundColor(0x00000000);
         sv.setFillViewport(true);
         final LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);

@@ -51,23 +51,26 @@ public final class JellyNavBar extends LinearLayout {
 
     private static final String PREFS = "silong_jelly_nav";
     private static final String PREF_THEME = "theme_mode";
-    private static volatile int sWebPadDp = 74;
+    private static volatile int sWebPadDp = 84;
 
-    private static final int DEF_BG_LIGHT = 0x66FFFFFF;
+    private static final int DEF_BG_LIGHT = 0x66E6E6E6;
     private static final int DEF_BG_DARK = 0x66000000;
-    private static final int DEF_STROKE_LIGHT = 0x33000000;
-    private static final int DEF_STROKE_DARK = 0x33FFFFFF;
-    private static final int DEF_ICON_LIGHT = 0x99000000;
-    private static final int DEF_ICON_LIGHT_SEL = 0xFF5B3FD6;
-    private static final int DEF_ICON_DARK = 0xFFD6CCF0;
+    private static final int DEF_STROKE_LIGHT = 0x66FFFFFF;
+    private static final int DEF_STROKE_DARK = 0x4DFFFFFF;
+    private static final int DEF_ICON_LIGHT = 0xCC2E2E2E;
+    private static final int DEF_ICON_LIGHT_SEL = 0xFF7A7A7A;
+    private static final int DEF_ICON_DARK = 0xFFD9D9D9;
     private static final int DEF_ICON_DARK_SEL = 0xFFFFFFFF;
-    private static final int DEF_IND_LIGHT = 0x307C4DFF;
+    private static final int DEF_IND_LIGHT = 0x4DFFFFFF;
     private static final int DEF_IND_DARK = 0x3DFFFFFF;
+    private static final int DEF_IND_STROKE_LIGHT = 0x80FFFFFF;
+    private static final int DEF_IND_STROKE_DARK = 0x59FFFFFF;
     private static final int DEF_HL_LIGHT = 0x3DFFFFFF;
     private static final int DEF_HL_DARK = 0x14FFFFFF;
 
     private final float density;
     private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint indicatorEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint highlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF indicatorRect = new RectF();
     private final RectF highlightRect = new RectF();
@@ -90,6 +93,7 @@ public final class JellyNavBar extends LinearLayout {
     private int colLabelIdle;
     private int colLabelSel;
     private int colIndicator;
+    private int colIndicatorStroke;
     private int colHighlight;
 
     private static final class Item {
@@ -111,6 +115,7 @@ public final class JellyNavBar extends LinearLayout {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setWillNotDraw(false);
+        indicatorEdgePaint.setStyle(Paint.Style.STROKE);
         setClipToOutline(false);
         setClickable(true);
         setFocusable(true);
@@ -149,8 +154,11 @@ public final class JellyNavBar extends LinearLayout {
         colLabelIdle = colIconIdle;
         colLabelSel = colIconSel;
         colIndicator = night ? colorRes("jelly_nav_indicator_dark", DEF_IND_DARK) : colorRes("jelly_nav_indicator_light", DEF_IND_LIGHT);
+        colIndicatorStroke = night ? colorRes("jelly_nav_indicator_stroke_dark", DEF_IND_STROKE_DARK) : colorRes("jelly_nav_indicator_stroke_light", DEF_IND_STROKE_LIGHT);
         colHighlight = night ? colorRes("jelly_nav_highlight_dark", DEF_HL_DARK) : colorRes("jelly_nav_highlight_light", DEF_HL_LIGHT);
         indicatorPaint.setColor(colIndicator);
+        indicatorEdgePaint.setColor(colIndicatorStroke);
+        indicatorEdgePaint.setStrokeWidth(Math.max(1f, dp(1)));
         highlightPaint.setColor(colHighlight);
     }
 
@@ -184,14 +192,14 @@ public final class JellyNavBar extends LinearLayout {
     public void setBottomInsetPx(int bottomPx) {
         insetBottom = Math.max(0, bottomPx);
         int insetDp = Math.round(insetBottom / density);
-        sWebPadDp = 68 + insetDp;
+        sWebPadDp = 84 + insetDp;
     }
 
     public static int getWebPadDp() { return sWebPadDp; }
 
     private Drawable rippleFlat() {
         try {
-            return new RippleDrawable(ColorStateList.valueOf(0x337C4DFF), null, null);
+            return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, null);
         } catch (Throwable ignore) {
             return new GradientDrawable();
         }
@@ -252,11 +260,13 @@ public final class JellyNavBar extends LinearLayout {
         it.icon.setCompoundDrawables(it.drawable, null, null, null);
         it.icon.setGravity(Gravity.CENTER);
         if (it.label != null) {
+            // 11.3.4：底部导航栏只保留图标，文字隐藏（快捷菜单/设置等其它页面文字保留）
             it.label.setText(labelText == null ? "" : labelText);
             it.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
             it.label.setGravity(Gravity.CENTER);
             it.label.setSingleLine(true);
             it.label.setIncludeFontPadding(false);
+            it.label.setVisibility(View.GONE);
         }
         it.root.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
@@ -411,7 +421,9 @@ public final class JellyNavBar extends LinearLayout {
         }
         computeIndicatorRect();
         if (!indicatorRect.isEmpty()) {
-            canvas.drawRoundRect(indicatorRect, indicatorRect.height() / 2f, indicatorRect.height() / 2f, indicatorPaint);
+            float rad = indicatorRect.height() / 2f;
+            canvas.drawRoundRect(indicatorRect, rad, rad, indicatorPaint);
+            canvas.drawRoundRect(indicatorRect, rad, rad, indicatorEdgePaint);
         }
         super.dispatchDraw(canvas);
     }
@@ -431,10 +443,28 @@ public final class JellyNavBar extends LinearLayout {
     public static void applyWebPadding(WebView wv) {
         if (wv == null) return;
         final int pad = sWebPadDp;
-        String js = "(function(){try{var id='silong-jelly-pad';var s=document.getElementById(id);" +
+        final String js = "(function(){try{var P=" + pad + ";var id='silong-jelly-pad';var s=document.getElementById(id);" +
                 "if(!s){s=document.createElement('style');s.id=id;(document.head||document.documentElement).appendChild(s);}" +
-                "s.textContent='html{scroll-padding-bottom:" + pad + "px!important;}'+ " +
-                "'body{padding-bottom:" + pad + "px!important;box-sizing:border-box!important;}';}catch(e){}})();";
+                "s.textContent='html{scroll-padding-bottom:'+P+'px!important;}'+" +
+                "'body{padding-bottom:0!important;box-sizing:border-box!important;}'+" +
+                "'body::after{content:\\'\\';display:block;height:'+P+'px;width:100%;background:var(--silong-jelly-fill,transparent);pointer-events:none;}'+" +
+                "'.side{padding-bottom:calc('+P+'px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc('+P+'px + env(safe-area-inset-bottom,0px))!important;}'+" +
+                "'.side__scroll{padding-bottom:24px!important;}';" +
+                "var side=document.getElementById('side');" +
+                "function rgbOf(el){try{var c=getComputedStyle(el).backgroundColor;var m=c&&c.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);if(!m)return null;if(m[4]!==undefined&&parseFloat(m[4])<0.45)return null;return m[1]+','+m[2]+','+m[3];}catch(e){return null;}}" +
+                "function pick(){if(!side)return;try{var w=window.innerWidth||document.documentElement.clientWidth||360;var h=window.innerHeight||document.documentElement.clientHeight||640;" +
+                "var counts={},best=null,bn=0;var rr=side.getBoundingClientRect();var inSide=rr.width>40&&rr.right>0&&rr.left<w-20;" +
+                "for(var ix=0;ix<6;ix++){for(var iy=0;iy<4;iy++){var x=inSide?(rr.left+rr.width*(ix+0.5)/6):(w*(ix+0.5)/6);var y=h-P-6-iy*18;if(y<4)continue;" +
+                "var el=document.elementFromPoint(Math.max(1,Math.min(w-1,x)),Math.max(1,Math.min(h-1,y)));var n=0;" +
+                "while(el&&n<10){var c=rgbOf(el);if(c){counts[c]=(counts[c]||0)+1;if(counts[c]>bn){bn=counts[c];best=c;}break;}el=el.parentElement;n++;}}}" +
+                "if(!best){var bb=rgbOf(document.body);if(bb)best=bb;}" +
+                "if(best){document.documentElement.style.setProperty('--silong-jelly-fill','rgb('+best+')');}}catch(e){}}" +
+                "if(window.__silongJellyFill){window.removeEventListener('scroll',window.__silongJellyFill,true);}" +
+                "var raf=0;window.__silongJellyFill=function(){if(raf)return;raf=setTimeout(function(){raf=0;pick();},90);};" +
+                "window.addEventListener('scroll',window.__silongJellyFill,true);window.addEventListener('resize',window.__silongJellyFill);" +
+                "if(side){side.addEventListener('scroll',window.__silongJellyFill,{passive:true});}" +
+                "setTimeout(pick,120);setTimeout(pick,650);" +
+                "}catch(e){}})();";
         try { wv.evaluateJavascript(js, null); } catch (Throwable ignore) {}
     }
 }

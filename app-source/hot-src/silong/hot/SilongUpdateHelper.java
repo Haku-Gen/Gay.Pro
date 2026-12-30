@@ -40,11 +40,11 @@ import java.util.WeakHashMap;
  */
 public final class SilongUpdateHelper {
     private static final int DOT_RED = 0xFFFF3B30;
-    private static final int COL_CARD = 0xFF171033;
-    private static final int COL_LINE = 0xFF32275E;
-    private static final int COL_TEXT = 0xFFEDE9FE;
-    private static final int COL_TXT2 = 0xFFB9B0D6;
-    private static final int COL_ACCENT = 0xFFA78BFA;
+    private static final int COL_CARD = 0x661F1F1F;
+    private static final int COL_LINE = 0x4DFFFFFF;
+    private static final int COL_TEXT = 0xFFECECEC;
+    private static final int COL_TXT2 = 0xFFB3B3B3;
+    private static final int COL_ACCENT = 0xFFE6E6E6;
     private static final String PREF_FILE = "app_prefs";
     private static final String PREF_PENDING_VERSION = "pref_pending_update_version";
     private static final String PREF_UPDATE_PROMPT = "pref_update_prompt";
@@ -244,7 +244,7 @@ public final class SilongUpdateHelper {
         b.setPadding(dp(a, 10), dp(a, 6), dp(a, 10), dp(a, 6));
         b.setMinHeight(dp(a, 40));
         b.setMinWidth(0);
-        b.setBackground(round(primary ? 0xFF7C3AED : 0xFF241A4D, primary ? 0xFF9F7AFF : COL_LINE, 11, a));
+        b.setBackground(round(primary ? 0x4DFFFFFF : 0x331F1F1F, primary ? 0x66FFFFFF : COL_LINE, 11, a));
         return b;
     }
 
@@ -310,7 +310,7 @@ public final class SilongUpdateHelper {
                     boolean on = modes[i].equals(cur);
                     Button b = mbs[i];
                     b.setTextColor(on ? 0xFFFFFFFF : COL_TEXT);
-                    b.setBackground(round(on ? 0xFF7C3AED : 0xFF241A4D, on ? 0xFF9F7AFF : COL_LINE, 11, a));
+                    b.setBackground(round(on ? 0x4DFFFFFF : 0x331F1F1F, on ? 0x66FFFFFF : COL_LINE, 11, a));
                 }
                 status.setText("当前版本 " + currentVersion(a) + " · " + modeLabel(cur)
                         + "\n弱提醒：设置右上角红点｜强提醒：弹窗｜静默更新：自动后台下载安装");
@@ -357,7 +357,7 @@ public final class SilongUpdateHelper {
                 if (b != null) {
                     boolean on = modes[i].equals(cur);
                     b.setTextColor(on ? 0xFFFFFFFF : COL_TEXT);
-                    b.setBackground(round(on ? 0xFF7C3AED : 0xFF241A4D, on ? 0xFF9F7AFF : COL_LINE, 11, a));
+                    b.setBackground(round(on ? 0x4DFFFFFF : 0x331F1F1F, on ? 0x66FFFFFF : COL_LINE, 11, a));
                 }
             }
             TextView status = null;
@@ -479,7 +479,7 @@ public final class SilongUpdateHelper {
             int pad = dp(a, 12);
             FrameLayout wrap = new FrameLayout(a);
             wrap.setPadding(pad, pad, pad, pad);
-            wrap.setBackgroundColor(0xFF0E0924);
+            wrap.setBackgroundColor(0x00000000);
             wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
             AlertDialog dlg = new AlertDialog.Builder(a).setView(wrap)
                     .setNegativeButton("关闭", new DialogInterface.OnClickListener() {
@@ -488,7 +488,7 @@ public final class SilongUpdateHelper {
             dlg.show();
             try {
                 if (dlg.getWindow() != null) {
-                    dlg.getWindow().setBackgroundDrawable(round(0xFF0E0924, COL_LINE, 18, a));
+                    dlg.getWindow().setBackgroundDrawable(round(0xCC1A1A1A, COL_LINE, 18, a));
                     dlg.getWindow().setLayout((int) (a.getResources().getDisplayMetrics().widthPixels * 0.92f), -2);
                 }
             } catch (Throwable ignore) {}
