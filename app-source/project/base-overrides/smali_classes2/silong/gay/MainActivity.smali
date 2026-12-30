@@ -6649,6 +6649,28 @@
     :cond_0
     iget-object v1, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
 
+    .line 8315
+    iget-object v1, v1, Lsilong/gay/MainActivity$TabInfo;->url:Ljava/lang/String;
+
+    invoke-static {v1}, Lsilong/gay/MainActivity;->isSilongProtectedUrl(Ljava/lang/String;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_block_not_protected
+
+    const-string v1, "\u53d7\u4fdd\u62a4\u7ad9\u70b9\uff0c\u4e0d\u80fd\u62c9\u9ed1"
+
+    invoke-static {p0, v1, v2}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+
+    move-result-object v1
+
+    invoke-virtual {v1}, Landroid/widget/Toast;->show()V
+
+    return-void
+
+    :cond_block_not_protected
+    iget-object v1, p0, Lsilong/gay/MainActivity;->currentTab:Lsilong/gay/MainActivity$TabInfo;
+
     .line 8316
     iget-object v1, v1, Lsilong/gay/MainActivity$TabInfo;->url:Ljava/lang/String;
 
@@ -25955,9 +25977,190 @@
     return v0
 .end method
 
+
+.method private static isSilongProtectedUrl(Ljava/lang/String;)Z
+    .locals 5
+
+    const/4 v0, 0x0
+
+    if-nez p1, :cond_0
+
+    return v0
+
+    :cond_0
+    invoke-virtual {p1}, Ljava/lang/String;->trim()Ljava/lang/String;
+
+    move-result-object p1
+
+    invoke-virtual {p1}, Ljava/lang/String;->toLowerCase()Ljava/lang/String;
+
+    move-result-object p1
+
+    invoke-static {p1}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;
+
+    move-result-object v1
+
+    invoke-virtual {v1}, Landroid/net/Uri;->getScheme()Ljava/lang/String;
+
+    move-result-object v2
+
+    if-nez v2, :cond_1
+
+    return v0
+
+    :cond_1
+    const-string v3, "http"
+
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v3
+
+    if-nez v3, :cond_2
+
+    const-string v3, "https"
+
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v2
+
+    if-nez v2, :cond_2
+
+    return v0
+
+    :cond_2
+    invoke-virtual {v1}, Landroid/net/Uri;->getHost()Ljava/lang/String;
+
+    move-result-object v2
+
+    if-nez v2, :cond_3
+
+    return v0
+
+    :cond_3
+    invoke-virtual {v2}, Ljava/lang/String;->toLowerCase()Ljava/lang/String;
+
+    move-result-object v2
+
+    const-string v3, "haku-gen.github.io"
+
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v3
+
+    if-eqz v3, :cond_4
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :cond_4
+    const-string v3, "github.com"
+
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v3
+
+    if-nez v3, :cond_5
+
+    const-string v3, "www.github.com"
+
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v2
+
+    if-nez v2, :cond_5
+
+    return v0
+
+    :cond_5
+    invoke-virtual {v1}, Landroid/net/Uri;->getPath()Ljava/lang/String;
+
+    move-result-object v1
+
+    if-nez v1, :cond_6
+
+    return v0
+
+    :cond_6
+    invoke-virtual {v1}, Ljava/lang/String;->toLowerCase()Ljava/lang/String;
+
+    move-result-object v1
+
+    const-string v2, "/haku-gen/"
+
+    invoke-virtual {v1, v2}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+
+    move-result v2
+
+    if-nez v2, :cond_8
+
+    const-string v2, "/haku-gen"
+
+    invoke-virtual {v1, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_7
+
+    goto :goto_0
+
+    :cond_7
+    return v0
+
+    :cond_8
+    :goto_0
+    const/4 v0, 0x1
+
+    return v0
+.end method
+
+.method private sanitizeBlockedWebsites()V
+    .locals 2
+
+    iget-object v0, p0, Lsilong/gay/MainActivity;->blockedWebsites:Ljava/util/Set;
+
+    if-nez v0, :cond_0
+
+    return-void
+
+    :cond_0
+    const-string v1, "haku-gen.github.io"
+
+    invoke-interface {v0, v1}, Ljava/util/Set;->remove(Ljava/lang/Object;)Z
+
+    move-result v1
+
+    if-nez v1, :cond_1
+
+    const-string v1, "www.haku-gen.github.io"
+
+    invoke-interface {v0, v1}, Ljava/util/Set;->remove(Ljava/lang/Object;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_2
+
+    :cond_1
+    invoke-direct {p0}, Lsilong/gay/MainActivity;->saveBlockedWebsites()V
+
+    :cond_2
+    return-void
+.end method
+
 .method private isDomainInRiskList(Ljava/lang/String;)Z
     .locals 5
 
+    invoke-static {p1}, Lsilong/gay/MainActivity;->isSilongProtectedUrl(Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_not_protected_risk
+
+    const/4 v0, 0x0
+
+    return v0
+
+    :cond_not_protected_risk
     .line 3469
     invoke-direct {p0, p1}, Lsilong/gay/MainActivity;->getHostFromUrl(Ljava/lang/String;)Ljava/lang/String;
 
@@ -86677,6 +86880,25 @@
 
     move-result-object p4
 
+    invoke-static {p3}, Lsilong/gay/MainActivity;->isSilongProtectedUrl(Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_pre_link_not_protected
+
+    const-string v0, "\u53d7\u4fdd\u62a4\u7ad9\u70b9\uff0c\u4e0d\u80fd\u62c9\u9ed1"
+
+    const/4 v1, 0x0
+
+    invoke-static {p0, v0, v1}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+
+    move-result-object v0
+
+    invoke-virtual {v0}, Landroid/widget/Toast;->show()V
+
+    return-void
+
+    :cond_pre_link_not_protected
     iget-object v0, p0, Lsilong/gay/MainActivity;->blockedWebsites:Ljava/util/Set;
 
     .line 9041
@@ -112373,6 +112595,8 @@
 
     .line 2257
     :cond_8
+    invoke-direct {p0}, Lsilong/gay/MainActivity;->sanitizeBlockedWebsites()V
+
     invoke-direct {p0}, Lsilong/gay/MainActivity;->loadBlockedSelectors()V
 
     .line 2258
