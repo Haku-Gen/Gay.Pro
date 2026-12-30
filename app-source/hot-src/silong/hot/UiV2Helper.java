@@ -1615,6 +1615,26 @@ public final class UiV2Helper {
                 } else if (bgd instanceof ColorDrawable) {
                     int cc = ((ColorDrawable) bgd).getColor();
                     if (isPurpleTint(cc)) v.setBackgroundColor(glassifyColor(cc));
+                } else if (bgd instanceof RippleDrawable) {
+                    try {
+                        Drawable layer = ((RippleDrawable) bgd).getDrawable(0);
+                        if (layer instanceof GradientDrawable) {
+                            GradientDrawable gd = (GradientDrawable) layer.mutate();
+                            int[] gcols = null;
+                            try { gcols = gd.getColors(); } catch (Throwable ignore) {}
+                            if (gcols != null) {
+                                boolean ch = false;
+                                for (int i = 0; i < gcols.length; i++) if (isPurpleTint(gcols[i])) { gcols[i] = glassifyColor(gcols[i]); ch = true; }
+                                if (ch) { try { gd.setColors(gcols); } catch (Throwable ignore) {} }
+                            } else {
+                                ColorStateList csl = null;
+                                try { csl = gd.getColor(); } catch (Throwable ignore) {}
+                                if (csl != null && isPurpleTint(csl.getDefaultColor())) gd.setColor(glassifyColor(csl.getDefaultColor()));
+                            }
+                            try { gd.setStroke(Math.max(1, dp(v.getContext(), 1)), GLASS_EDGE); } catch (Throwable ignore) {}
+                            v.invalidate();
+                        }
+                    } catch (Throwable ignore) {}
                 }
             } catch (Throwable ignore) {}
             if (v instanceof TextView) {
@@ -3540,6 +3560,8 @@ public final class UiV2Helper {
                 close.setLayoutParams(clp);
             }
             bindPerTabAccelButtons(a, d, cards);
+            // 最后再整体中和一次残留的紫色圆角/点击态，确保标签页打开后没有任何紫色控件。
+            try { neutralizeSettingsTree(decor); } catch (Throwable ignore) {}
         } catch (Throwable ignore) {}
     }
 
@@ -3548,9 +3570,10 @@ public final class UiV2Helper {
             if (tv == null) return;
             tv.setText(on ? "▸ 加速" : "直连");
             tv.setTextColor(on ? COL_TEXT : COL_MUTED);
-            tv.setBackground(on ? bg(0xFF3A2670, dp(a, 8), 0xFFB39DFF) : bg(0xFF1A142B, dp(a, 8), 0xFF6958A0));
+            // 11.3.6：标签页加速/直连按钮不再使用紫色，统一半透明灰玻璃+浅灰描边与文字
+            tv.setBackground(on ? bg(0x4DFFFFFF, dp(a, 8), 0x66FFFFFF) : bg(0x331F1F1F, dp(a, 8), GLASS_EDGE));
             tv.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
-            tv.setElevation(dp(a, 1.8f));
+            tv.setElevation(dp(a, 1.2f));
             tv.setSingleLine(true);
         } catch (Throwable ignore) {}
     }
