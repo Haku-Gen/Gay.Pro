@@ -651,6 +651,7 @@ const tk = {
   nativeModelList: $('nativeModelList'),
   nativeModelEmpty: $('nativeModelEmpty'),
   nativeRecList: $('nativeRecList'),
+  nativeRecCount: $('nativeRecCount'),
   nativeDownloadBox: $('nativeDownloadBox'),
   nativeDownloadName: $('nativeDownloadName'),
   nativeDownloadPct: $('nativeDownloadPct'),
@@ -794,6 +795,45 @@ function updateTarkhUI() {
   renderNativeModelPanel();
 }
 
+let tkNativeRecQuery = '';
+let tkNativeRecCat = 'all';
+function tkNativeRecMatches(item, cat) {
+  if (!item) return false;
+  const roles = Array.isArray(item.roles) ? item.roles : [item.role || 'llm'];
+  const cats = Array.isArray(item.cats) ? item.cats : [];
+  if (cat === 'all') return true;
+  if (cat === 'llm') return roles.includes('llm');
+  if (cat === 'vision') return roles.includes('vision') || cats.includes('multimodal');
+  if (cat === 'image' || cat === 'video' || cat === 'music' || cat === 'voice') return roles.includes(cat);
+  if (cat === 'mobile') return cats.includes('mobile') || cats.includes('lite') || item.tier === 'low';
+  if (cat === 'desktop') return cats.includes('desktop') || item.tier === 'high';
+  return cats.includes(cat);
+}
+function renderNativeRecs() {
+  if (!tk.nativeRecList) return;
+  const q = String(tkNativeRecQuery || '').trim().toLowerCase();
+  const cat = tkNativeRecCat || 'all';
+  let recs = (typeof RECOMMENDED_MODELS !== 'undefined' ? RECOMMENDED_MODELS : []).filter(Boolean);
+  recs = recs.filter(x => tkNativeRecMatches(x, cat));
+  if (q) recs = recs.filter(x => [x.name, x.desc, x.quant, x.fit, x.sizeLabel, x.badge, (x.cats || []).join(' '), (x.roles || []).join(' '), (x.tags || []).join(' ')].join(' ').toLowerCase().includes(q));
+  if (tk.nativeRecCount) tk.nativeRecCount.textContent = q || cat !== 'all' ? `匹配 ${recs.length} 个 · 共 ${(RECOMMENDED_MODELS || []).length} 个` : `共 ${recs.length} 个 · 下载后自动加载`;
+  if (!recs.length) {
+    tk.nativeRecList.innerHTML = '<div class="tk-native-empty">没有匹配的模型，换个关键词或分类试试</div>';
+    return;
+  }
+  tk.nativeRecList.innerHTML = recs.map(item => {
+    const busy = nativeState.download && nativeState.download.itemId === item.id;
+    const downloadable = !!item.url && item.action !== 'configure';
+    const actionBtn = downloadable
+      ? `<button class="tk-model-btn" type="button" data-native-download="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${busy ? '下载中…' : '下载'}</button>`
+      : `<button class="tk-model-btn" type="button" data-native-config="${escapeAttr(item.id)}">配置</button>`;
+    return `<div class="tk-model-item" data-native-rec="${escapeAttr(item.id)}">` +
+      `<span class="tk-model-ico">${item.icon && TK_ICONS[item.icon] ? tkIcon(item.icon) : escapeHtml(item.icon || 'GG')}</span>` +
+      `<span class="tk-model-info"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sizeLabel || '')}${item.fit ? ' · ' + escapeHtml(item.fit) : ''}${item.badge ? ' · ' + escapeHtml(item.badge) : ''}</span></span>` +
+      `<span class="tk-model-actions">${actionBtn}</span>` +
+      `</div>`;
+  }).join('');
+}
 function renderNativeModelPanel() {
   if (!tk.nativeCurrentName) return;
   const loaded = nativeState.loaded;
@@ -826,18 +866,7 @@ function renderNativeModelPanel() {
         `</span></div>`;
     }).join('');
   }
-  if (tk.nativeRecList) {
-    const recs = (typeof RECOMMENDED_MODELS !== 'undefined' ? RECOMMENDED_MODELS : [])
-      .filter(x => x && x.url && (x.cats || []).some(c => c === 'mobile' || c === 'lite')).slice(0, 4);
-    tk.nativeRecList.innerHTML = recs.map(item => {
-      const busy = nativeState.download && nativeState.download.itemId === item.id;
-      return `<div class="tk-model-item" data-native-rec="${escapeAttr(item.id)}">` +
-        `<span class="tk-model-ico">${item.icon && TK_ICONS[item.icon] ? tkIcon(item.icon) : escapeHtml(item.icon || 'GG')}</span>` +
-        `<span class="tk-model-info"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sizeLabel || '')} · ${escapeHtml(item.fit || '')}</span></span>` +
-        `<span class="tk-model-actions"><button class="tk-model-btn" type="button" data-native-download="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${busy ? '下载中…' : '下载'}</button></span>` +
-        `</div>`;
-    }).join('');
-  }
+  renderNativeRecs();
   if (tk.nativeDownloadBox && nativeState.download) tk.nativeDownloadBox.hidden = false;
 }
 
@@ -1300,10 +1329,24 @@ function initTarkhUI() {
   }
   if (tk.nativeRecList) {
     tk.nativeRecList.addEventListener('click', (e) => {
+      const cfg = e.target.closest('[data-native-config]');
+      if (cfg) { try { closeModal('model'); } catch (err) {} slConfigureModelById(cfg.getAttribute('data-native-config')); return; }
       const btn = e.target.closest('[data-native-download]');
       if (btn) startNativeDownload(btn.getAttribute('data-native-download'));
     });
   }
+  const nrs = document.getElementById('nativeRecSearch');
+  if (nrs) nrs.addEventListener('input', () => { tkNativeRecQuery = nrs.value || ''; renderNativeRecs(); });
+  const nrc = document.getElementById('nativeRecClear');
+  if (nrc) nrc.addEventListener('click', () => { tkNativeRecQuery = ''; if (nrs) nrs.value = ''; renderNativeRecs(); });
+  const nrt = document.getElementById('nativeRecTabs');
+  if (nrt) nrt.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tk-rec-cat]');
+    if (!b) return;
+    tkNativeRecCat = b.getAttribute('data-tk-rec-cat') || 'all';
+    nrt.querySelectorAll('[data-tk-rec-cat]').forEach(x => { const on = x === b; x.classList.toggle('is-active', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    renderNativeRecs();
+  });
   if (tk.openApiSettingsBtn) tk.openApiSettingsBtn.addEventListener('click', () => {
     closeModal('model');
     openSettings('connection');

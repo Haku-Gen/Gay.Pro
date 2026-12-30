@@ -1302,3 +1302,13 @@ html[data-theme="dark"] .tk-chip, html[data-theme="dark"] .sl-panel, html[data-t
 .sl-cap-chip { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 4px 9px; font-size: 10.5px; min-height: 26px; cursor: pointer; }
 .sl-cap-chip.is-on { border-color: var(--ink-soft); color: var(--ink); background: var(--panel-3); font-weight: 700; }
 .sl-perm-item.is-clickable { cursor: pointer; }
+
+/* 11.3.1 原生模型面板：搜索 + 分类，和网页版模型库保持一致 */
+.tk-native-search{display:flex;gap:8px;align-items:center;margin:4px 0 8px}
+.tk-native-search .text-input{flex:1;min-width:0;height:38px;border-radius:10px;padding:0 12px;background:transparent;border:1px solid rgba(128,128,128,.32);color:inherit;font-size:13px}
+.tk-native-search .tk-ghost-pill{flex:none}
+.tk-native-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tk-native-tabs::-webkit-scrollbar{display:none}
+.tk-rec-tab{flex:none;border:1px solid rgba(128,128,128,.3);background:transparent;color:inherit;border-radius:999px;padding:6px 11px;font-size:12px;line-height:1.2;opacity:.72}
+.tk-rec-tab.is-active{opacity:1;font-weight:700;border-color:currentColor;background:rgba(128,128,128,.18)}
+.tk-native-empty{padding:14px 8px;text-align:center;font-size:12.5px;opacity:.65}

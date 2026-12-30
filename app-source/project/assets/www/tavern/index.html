@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
-<meta name="tavern-version" content="11.3.0">
+<meta name="tavern-version" content="11.3.1">
 <meta name="tavern-path" content="/Gay.Pro/llamachat/index.html">
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=11.3.0">
-<link rel="stylesheet" href="./tarkh.css?v=11.3.0">
+<link rel="stylesheet" href="./styles.css?v=11.3.1">
+<link rel="stylesheet" href="./tarkh.css?v=11.3.1">
 </head>
 <body>
 <div class="app" id="app">
@@ -240,7 +240,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.3.0</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.3.1</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -278,7 +278,24 @@
         <div class="tk-section-head"><span>已下载模型</span><span id="nativeModelCount">0 个</span></div>
         <div class="tk-model-list" id="nativeModelList"></div>
         <div class="tk-model-empty" id="nativeModelEmpty">还没有模型。点击「导入 GGUF 文件」，或在下方下载推荐模型。</div>
-        <div class="tk-section-head"><span>推荐模型</span><span>下载后自动加载</span></div>
+        <div class="tk-native-search">
+          <input class="text-input" id="nativeRecSearch" type="search" placeholder="搜索模型名称、量化、关键词…" autocomplete="off" aria-label="搜索推荐模型">
+          <button class="tk-ghost-pill" id="nativeRecClear" type="button">清空</button>
+        </div>
+        <div class="tk-native-tabs" id="nativeRecTabs" role="tablist" aria-label="模型类型">
+          <button class="tk-rec-tab is-active" type="button" data-tk-rec-cat="all" role="tab" aria-selected="true">全部</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="llm" role="tab" aria-selected="false">大语言</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="vision" role="tab" aria-selected="false">视觉</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="image" role="tab" aria-selected="false">生图</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="video" role="tab" aria-selected="false">生视频</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="music" role="tab" aria-selected="false">音乐</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="voice" role="tab" aria-selected="false">语音</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="uncensored" role="tab" aria-selected="false">无审查</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="multimodal" role="tab" aria-selected="false">多模态</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="mobile" role="tab" aria-selected="false">手机可跑</button>
+          <button class="tk-rec-tab" type="button" data-tk-rec-cat="desktop" role="tab" aria-selected="false">电脑推荐</button>
+        </div>
+        <div class="tk-section-head"><span>推荐模型</span><span id="nativeRecCount">下载后自动加载</span></div>
         <div class="tk-model-list" id="nativeRecList"></div>
         <div class="tk-download-box" id="nativeDownloadBox" hidden>
           <div class="tk-download-top"><strong id="nativeDownloadName">下载模型</strong><span id="nativeDownloadPct">0%</span></div>
@@ -1388,7 +1405,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=11.3.0"></script>
-<script type="module" src="./app.js?v=11.3.0"></script>
+<script src="./resource_data.js?v=11.3.1"></script>
+<script type="module" src="./app.js?v=11.3.1"></script>
 </body>
 </html>
