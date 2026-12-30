@@ -6452,6 +6452,11 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
         inline.hide();
         return;
       }
+      if (SL.search.linkTarget(raw)) {
+        inline.hide();
+        if (!live) SL.search.openDirect(raw);
+        return;
+      }
       const bang = SL.search.parseBang(raw);
       if (bang && !live) {
         SL.search.openEngine(bang.engine, bang.q, "web");
@@ -8865,6 +8870,28 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
       return [];
     }
   }
+  function linkTarget(input) {
+    let raw = String(input || "").trim();
+    if (!raw || /\s/.test(raw)) return "";
+    const md = raw.match(/^\[[^\]]*\]\((\S+)\)$/);
+    if (md) raw = md[1];
+    if (/^magnet:\?/i.test(raw)) return raw;
+    if (/^https?:\/\//i.test(raw)) {
+      try { const u = new URL(raw); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; }
+    }
+    if (/^www\./i.test(raw)) raw = "https://" + raw;
+    else if (/^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#].*)?$/i.test(raw)) raw = "http://" + raw;
+    else if (/^(?:[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]{0,61}[a-z0-9\u00a1-\uffff])?\.)+[a-z\u00a1-\uffff]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(raw)) raw = "https://" + raw;
+    else return "";
+    try { const u = new URL(raw); return /^(https?|ftp):$/.test(u.protocol) ? u.href : ""; } catch { return ""; }
+  }
+  function openDirect(input) {
+    const url = linkTarget(input);
+    if (!url) return false;
+    try { SL.toast && SL.toast("正在打开链接…", { type: "info", duration: 900 }); } catch {}
+    window.location.href = url;
+    return true;
+  }
   SL.search = {
     config,
     state,
@@ -8882,6 +8909,8 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
     engineUrl,
     openEngine,
     parseBang,
+    linkTarget,
+    openDirect,
     pinyin,
     quickMatch,
     norm,
@@ -8897,6 +8926,7 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
     go(q, { type, match } = {}) {
       match && setMatch(match);
       const text = String(q || "").trim();
+      if (openDirect(text)) return;
       (text && history.add(text), SL.searchView.show({ q: text, type: type || state.type }));
     },
   };
@@ -9415,6 +9445,16 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
         (later.cancel(), resetList(), expanded());
         return;
       }
+      if (SL.search.linkTarget(text)) {
+        (later.cancel(), resetList());
+        live.appendChild(row([
+          SL.h("span.sopt__icon", null, SL.icon("link", "ico--sm")),
+          SL.h("span.sopt__body", null, SL.h("b", null, "直接打开链接"), SL.h("small", null, text)),
+          SL.icon("arrow-right", "ico--sm"),
+        ], () => SL.search.openDirect(text), ".sopt--link"));
+        expanded();
+        return;
+      }
       later(text);
     }
     function setMode(id) {
@@ -9471,6 +9511,10 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
         (input.focus(), form.classList.remove("is-nudge"), form.offsetWidth, form.classList.add("is-nudge"));
         return;
       }
+      if (SL.search.linkTarget(raw)) {
+        (close(), SL.search.openDirect(raw));
+        return;
+      }
       const bang = SL.search.parseBang(raw);
       if (bang) {
         (close(),
@@ -9490,7 +9534,10 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
       go(raw, mode.type);
     }
     (form.addEventListener("submit", (e) => {
-      (e.preventDefault(), active >= 0 && options[active] ? options[active].run() : submit());
+      e.preventDefault();
+      const rawLink = input.value.trim();
+      if (SL.search.linkTarget(rawLink)) { (close(), SL.search.openDirect(rawLink)); return; }
+      (active >= 0 && options[active] ? options[active].run() : submit());
     }),
       input.addEventListener("input", refresh),
       input.addEventListener("keydown", (e) => {
@@ -9626,6 +9673,10 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
         const raw = input.value.trim();
         if (!raw) {
           input.focus();
+          return;
+        }
+        if (SL.search.linkTarget(raw)) {
+          (close(!1), SL.search.openDirect(raw), (input.value = ""));
           return;
         }
         const bang = SL.search.parseBang(raw),
@@ -10423,6 +10474,10 @@ html[data-theme=springfestival] .bg__scene::after{content:"万事如意";positio
   function submit(raw, type) {
     const text = String(raw || "").trim(),
       bang = SL.search.parseBang(text);
+    if (SL.search.linkTarget(text)) {
+      SL.search.openDirect(text);
+      return;
+    }
     if (bang) {
       SL.search.openEngine(bang.engine, bang.q, type === "image" || type === "video" ? type : "web");
       return;
