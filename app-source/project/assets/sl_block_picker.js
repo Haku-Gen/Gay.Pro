@@ -150,7 +150,7 @@
         }catch(e){}
       }
     }catch(e){}
-    if(!out.length) out=['#a78bfa','#7c3aed','#ede9fe','#ffffff'];
+    if(!out.length) out=['#d9d9d9','#bdbdbd','#eeeeee','#8f8f8f'];
     return out.slice(0,12);
   }
   // 确认屏蔽：按元素自身颜色生成粒子并消散，同时元素立即隐藏/补位
@@ -172,22 +172,36 @@
         if(!r || r.width<2 || r.height<2) continue;
         var area=Math.min(140000, Math.max(1, r.width*r.height));
         var n=Math.round(area/520); if(n<55) n=55; if(n>260) n=260;
-        var cols=it.colors && it.colors.length ? it.colors : ['#a78bfa','#7c3aed','#ede9fe','#ffffff'];
+        var cols=it.colors && it.colors.length ? it.colors : ['#d9d9d9','#bdbdbd','#eeeeee','#8f8f8f'];
         var cx=r.left+r.width/2, cy=r.top+r.height/2;
+        var pix=it.pix || null;
+        var gw=pix && pix.w ? (pix.w|0) : 0, gh=pix && pix.h ? (pix.h|0) : 0;
         for(var k=0;k<n && parts.length<900;k++){
           var px=r.left+Math.random()*r.width, py=r.top+Math.random()*r.height;
           var dx=px-cx, dy=py-cy;
           var len=Math.sqrt(dx*dx+dy*dy)||1;
-          var sp=0.35+Math.random()*1.7;
+          var sp=0.55+Math.random()*2.2;
+          var col=null;
+          // 优先按粒子的原始位置从原生截图像素网格取色：红花处出红粒子、绿叶处出绿粒子
+          if(pix && pix.g && gw>0 && gh>0 && r.width>0 && r.height>0){
+            var gx=Math.min(gw-1, Math.max(0, Math.floor((px-r.left)/r.width*gw)));
+            var gy=Math.min(gh-1, Math.max(0, Math.floor((py-r.top)/r.height*gh)));
+            var cc=pix.g[gy*gw+gx];
+            if(cc && /^#[0-9a-fA-F]{6}$/.test(cc)) col=cc;
+          }
+          if(!col) col=cols[(Math.random()*cols.length)|0];
           parts.push({
             x:px, y:py,
-            vx:dx/len*sp+(Math.random()-.5)*0.9,
-            vy:dy/len*sp*0.6-(0.35+Math.random()*1.25),
-            g:0.012+Math.random()*0.025,
-            size:1.6+Math.random()*4.2,
-            color:cols[(Math.random()*cols.length)|0],
-            life:0.45+Math.random()*0.5,
-            age:0, wob:Math.random()*6.28
+            vx:dx/len*sp+(Math.random()-.5)*1.15,
+            vy:dy/len*sp*0.55-(0.45+Math.random()*1.45),
+            g:0.016+Math.random()*0.03,
+            size:1.5+Math.random()*4.6,
+            color:col,
+            life:0.5+Math.random()*0.58,
+            age:0, wob:Math.random()*6.28,
+            rot:Math.random()*6.28,
+            spin:(Math.random()-.5)*0.28,
+            rect:Math.random()<0.72
           });
         }
       }
@@ -214,14 +228,17 @@
             var k=Math.max(0, 1-p.age/p.life);
             var alpha=Math.pow(k,1.15);
             var rad=Math.max(0.6, p.size*(0.55+0.45*k));
-            ctx.globalAlpha=alpha*0.92;
+            ctx.globalAlpha=alpha*0.96;
             ctx.fillStyle=p.color;
-            ctx.beginPath();
-            ctx.arc(p.x,p.y,rad,0,6.28318);
-            ctx.fill();
+            if(p.rect){
+              ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot+(p.age*6.0+p.wob)*0.25);
+              ctx.fillRect(-rad,-rad*0.62,rad*2,rad*1.24); ctx.restore();
+            }else{
+              ctx.beginPath(); ctx.arc(p.x,p.y,rad,0,6.28318); ctx.fill();
+            }
             if(p.size>3.2){
-              ctx.globalAlpha=alpha*0.28;
-              ctx.beginPath(); ctx.arc(p.x,p.y,rad*2.1,0,6.28318); ctx.fill();
+              ctx.globalAlpha=alpha*0.3;
+              ctx.beginPath(); ctx.arc(p.x,p.y,rad*1.8,0,6.28318); ctx.fill();
             }
           }
           ctx.globalAlpha=1;
@@ -438,34 +455,72 @@
       showToast('已扩大到父级：'+((p.tagName||'').toLowerCase()));
     }catch(e){}
   }
+  function finishBlock(todo){
+    try{
+      if(!todo || todo.done) return;
+      todo.done=true;
+      startDissolve(todo.blooms);
+      try{ if(window.__slBlockPlus && window.__slBlockPlus.apply) window.__slBlockPlus.apply(todo.sels, todo.els); }catch(e){}
+      try{ if(window.__slBlockPlus && window.__slBlockPlus.reflow) window.__slBlockPlus.reflow(); }catch(e){}
+      var bridge=window.SilongBlock;
+      if(bridge && bridge.commit){
+        try{ bridge.commit(JSON.stringify(todo.sels)); }catch(e){ showToast('保存规则失败，请重试'); }
+      }else{
+        showToast('原生桥接未就绪，本次仅临时屏蔽');
+      }
+      showDoneTip('已屏蔽 '+todo.n+' 个元素 · 已立即补位并结束屏蔽');
+    }catch(e){}
+  }
+  window.__silongPixelColors=function(id, jsonStr){
+    try{
+      var todo=window.__slPendingDissolve;
+      if(!todo || todo.done || !todo.cb || todo.cb!==id) return;
+      var arr=null;
+      try{ arr=JSON.parse(jsonStr); }catch(e){ arr=null; }
+      if(arr && arr.length){
+        for(var i=0;i<arr.length && i<todo.blooms.length;i++){
+          var it=arr[i];
+          if(it && it.g){ todo.blooms[i].pix=it; if(it.c && it.c.length) todo.blooms[i].colors=it.c; }
+        }
+      }
+      finishBlock(todo);
+    }catch(e){}
+  };
   function confirmBlock(){
     try{
       renderBar();
       if(!picked.length){ showToast('请先点击要屏蔽的页面元素'); return; }
-      var sels=[], els=[], blooms=[];
+      var sels=[], els=[], blooms=[], reqs=[];
       for(var i=0;i<picked.length;i++){
         if(!picked[i] || !picked[i].el) continue;
         var s=selectorOf(picked[i].el)||picked[i].sel;
         if(s){
           sels.push(s); els.push(picked[i].el);
-          try{ var rr=picked[i].el.getBoundingClientRect(); blooms.push({rect:{left:rr.left,top:rr.top,width:rr.width,height:rr.height},colors:collectColors(picked[i].el)}); }catch(e){}
+          try{
+            var rr=picked[i].el.getBoundingClientRect();
+            blooms.push({rect:{left:rr.left,top:rr.top,width:rr.width,height:rr.height},colors:collectColors(picked[i].el)});
+            reqs.push({l:rr.left,t:rr.top,w:rr.width,h:rr.height});
+          }catch(e){}
         }
       }
       if(!sels.length){ showToast('没有可屏蔽的元素'); return; }
       var n=sels.length;
-      // 确认即结束屏蔽模式（清选中框与监听），再让元素藏之前按自身颜色粒子消散
+      // 确认即结束屏蔽模式（只清选中框与监听，元素保持可见以便原生截图取色），
+      // 然后读取被屏蔽主体的真实像素颜色，按花/叶等原始颜色生成粉碎粒子并消散。
       cleanup();
-      startDissolve(blooms);
-      // 立刻隐藏并回流补位
-      try{ if(window.__slBlockPlus && window.__slBlockPlus.apply) window.__slBlockPlus.apply(sels, els); }catch(e){}
-      try{ if(window.__slBlockPlus && window.__slBlockPlus.reflow) window.__slBlockPlus.reflow(); }catch(e){}
+      var todo={blooms:blooms,sels:sels,els:els,n:n,done:false,cb:null};
+      window.__slPendingDissolve=todo;
       var bridge=window.SilongBlock;
-      if(bridge && bridge.commit){
-        try{ bridge.commit(JSON.stringify(sels)); }catch(e){ showToast('保存规则失败，请重试'); }
-      }else{
-        showToast('原生桥接未就绪，本次仅临时屏蔽');
+      if(bridge && bridge.sampleColors){
+        var cb='slp'+Date.now()+Math.floor(Math.random()*10000);
+        todo.cb=cb;
+        try{
+          bridge.sampleColors(JSON.stringify(reqs), cb);
+          setTimeout(function(){ if(!todo.done){ try{ if(!todo.blooms[0].pix){} }catch(e){} finishBlock(todo); } }, 900);
+          return;
+        }catch(e){}
       }
-      showDoneTip('已屏蔽 '+n+' 个元素 · 已立即补位并结束屏蔽');
+      finishBlock(todo);
     }catch(e){}
   }
   function openManager(){

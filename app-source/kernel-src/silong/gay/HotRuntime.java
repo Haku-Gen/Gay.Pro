@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.os.Process;
 import android.util.Base64;
 import android.widget.Toast;
+import android.webkit.WebView;
 
 import org.json.JSONObject;
 
@@ -65,6 +66,7 @@ public final class HotRuntime {
     private static volatile File activeUiDir;
     private static volatile long currentUiVersion;
     private static volatile boolean checking;
+    private static volatile boolean foregroundCheckDone;
     private static final Map<Object, Object> boundInstances = new WeakHashMap<Object, Object>();
 
     private HotRuntime() {}
@@ -312,9 +314,15 @@ public final class HotRuntime {
     public static void onForeground(Activity activity) {
         if (activity == null) return;
         ensure(activity);
-        SharedPreferences sp = prefs(activity);
-        long last = sp.getLong("last_check", 0L);
-        if (System.currentTimeMillis() - last < AUTO_CHECK_INTERVAL_MS) return;
+        // 每次冷启动/重新进入进程后至少检查一次，不受上次进程的 last_check 节流影响；
+        // 同一进程内后续回前台仍按 60 秒节流。
+        if (!foregroundCheckDone) {
+            foregroundCheckDone = true;
+        } else {
+            SharedPreferences sp = prefs(activity);
+            long last = sp.getLong("last_check", 0L);
+            if (System.currentTimeMillis() - last < AUTO_CHECK_INTERVAL_MS) return;
+        }
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 if (!activity.isFinishing()) checkNow(activity, false);
@@ -348,7 +356,9 @@ public final class HotRuntime {
         }, "silong-hot-check").start();
     }
 
-    /** 11.2.0：发现更新先弹窗确认，用户点「立即更新」才下载替换，完成后提示重启，绝不静默闪退或自动重建。 */
+    /** 11.3.5：热更新全静默——发现更新自动下载并替换，不弹窗、不提示重启；
+     *  ui.zip 更新立即切换 activeUiDir（首页刷新/重新打开即生效，首页 WebView 会静默刷新一次），
+     *  原生模块 dex 仅落盘校验，下次冷启动自然加载生效。 */
     private static void handleCheckResult(final Activity activity, JSONObject result, boolean manual) {
         try {
             boolean ok = result.optBoolean("ok", false);
@@ -360,48 +370,32 @@ public final class HotRuntime {
             }
             if (!available) {
                 if (manual) toast(activity, msg);
-                try { SilongUpdateHelper.showWeakBadge(activity); } catch (Throwable ignore) {}
                 return;
             }
-            SharedPreferences sp = prefs(activity);
-            String sig = result.optString("signature", "");
-            if (!manual) {
-                String lastSig = sp.getString("prompt_sig", "");
-                long lastAt = sp.getLong("prompt_time", 0L);
-                if (sig.equals(lastSig) && System.currentTimeMillis() - lastAt < 10L * 60L * 1000L) return;
-            }
-            sp.edit().putString("prompt_sig", sig).putLong("prompt_time", System.currentTimeMillis()).apply();
-            try { SilongUpdateHelper.showWeakBadge(activity); } catch (Throwable ignore) {}
-            AlertDialog.Builder b = new AlertDialog.Builder(activity);
-            b.setTitle("发现更新");
-            b.setMessage(msg + "\n\n是否现在在软件内下载并替换？点击「立即更新」后才会更新；完成后会提示你重启重进，不会自动闪退。");
-            b.setCancelable(true);
-            b.setPositiveButton("立即更新", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    applyPendingUpdate(activity, result);
-                }
-            });
-            b.setNegativeButton("暂不更新", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    toast(activity, "已暂不更新，稍后可在设置里检查更新");
-                }
-            });
-            b.show();
+            // 不再弹窗询问，直接静默下载并替换。
+            applyPendingUpdate(activity, result, !manual);
         } catch (Throwable t) {
             if (manual) toast(activity, "检查更新失败：" + t.getClass().getSimpleName());
         }
     }
 
-    private static void applyPendingUpdate(final Activity activity, final JSONObject result) {
+    private static void applyPendingUpdate(final Activity activity, final JSONObject result, final boolean quiet) {
         if (activity == null || activity.isFinishing()) return;
         synchronized (CHECK_LOCK) {
-            if (checking) { toast(activity, "正在下载更新，请稍候…"); return; }
+            if (checking) {
+                if (!quiet) toast(activity, "正在下载更新，请稍候…");
+                return;
+            }
             checking = true;
         }
         final JSONObject payload = result.optJSONObject("payload");
-        if (payload == null) { checking = false; toast(activity, "更新清单无效"); return; }
+        if (payload == null) {
+            checking = false;
+            if (!quiet) toast(activity, "更新清单无效");
+            return;
+        }
         final Context ctx = activity.getApplicationContext();
-        toast(activity, "正在下载并替换更新，请稍候…");
+        if (!quiet) toast(activity, "正在静默下载更新…");
         new Thread(new Runnable() {
             @Override public void run() {
                 final JSONObject applied = doApply(ctx, payload);
@@ -410,32 +404,53 @@ public final class HotRuntime {
                 activity.runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (activity.isFinishing()) return;
-                        String msg = applied.optString("message", applied.optBoolean("ok") ? "更新完成" : "更新失败");
-                        if (!applied.optBoolean("ok", false)) {
-                            AlertDialog.Builder eb = new AlertDialog.Builder(activity);
-                            eb.setTitle("更新失败");
-                            eb.setMessage(msg + "\n\n旧版本仍可正常使用，可稍后重试。");
-                            eb.setPositiveButton("知道了", null);
-                            eb.show();
+                        boolean ok = applied.optBoolean("ok", false);
+                        if (!ok) {
+                            // 静默失败：只记录 last_error，不弹窗、不打断用户。
+                            try { prefs(ctx).edit().putString("last_error", applied.optString("message", "更新失败")).apply(); } catch (Throwable ignore) {}
+                            if (!quiet) toast(activity, applied.optString("message", "更新失败"));
                             return;
                         }
-                        AlertDialog.Builder b = new AlertDialog.Builder(activity);
-                        b.setTitle("更新完成");
-                        b.setMessage(msg + "\n\n需要重启应用后生效，是否现在立即重启重进？");
-                        b.setCancelable(false);
-                        b.setPositiveButton("立即重启", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) { restartApp(activity); }
-                        });
-                        b.setNegativeButton("稍后重启", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) {
-                                toast(activity, "已替换完成，下次重新打开应用时生效");
-                            }
-                        });
-                        b.show();
+                        if (applied.optBoolean("uiUpdated", false)) {
+                            softRefreshIfOnHome(activity);
+                        }
+                        if (!quiet) toast(activity, "已静默同步，页面刷新或下次打开自然生效");
                     }
                 });
             }
         }, "silong-hot-apply").start();
+    }
+
+    /** UI 热更成功后：若当前主页面正停留在资源库首页，静默 reload 一次让新 UI 立即生效；
+     *  其他页面/酒馆不打断当前会话，用户点击刷新/首页或下次打开时自然加载新版本。 */
+    private static void softRefreshIfOnHome(final Activity activity) {
+        try {
+            Object wv = null;
+            try {
+                java.lang.reflect.Field f = activity.getClass().getDeclaredField("webView");
+                f.setAccessible(true);
+                wv = f.get(activity);
+            } catch (Throwable ignore) {
+                try {
+                    java.lang.reflect.Field tf = activity.getClass().getDeclaredField("currentTab");
+                    tf.setAccessible(true);
+                    Object tab = tf.get(activity);
+                    if (tab != null) {
+                        java.lang.reflect.Field wf = tab.getClass().getField("webView");
+                        wf.setAccessible(true);
+                        wv = wf.get(tab);
+                    }
+                } catch (Throwable ignore2) {}
+            }
+            if (!(wv instanceof WebView)) return;
+            WebView web = (WebView) wv;
+            String url = web.getUrl();
+            if (url == null) return;
+            // 只刷新资源库首页（含主站内页面），避免打断第三方网站或酒馆聊天。
+            if (url.startsWith("https://haku-gen.github.io/Gay.Pro")) {
+                web.reload();
+            }
+        } catch (Throwable ignore) {}
     }
 
     private static void restartApp(Activity activity) {
@@ -573,6 +588,8 @@ public final class HotRuntime {
             if (!uiUpdated && !dexUpdated) msg.append("没有需要替换的更新");
             out.put("ok", true);
             out.put("updated", uiUpdated || dexUpdated);
+            out.put("uiUpdated", uiUpdated);
+            out.put("dexUpdated", dexUpdated);
             out.put("uiVersion", currentUiVersion);
             out.put("dexVersion", dexUpdated ? p.optJSONObject("dex").optLong("version", currentDexVersion) : currentDexVersion);
             out.put("needRestart", dexUpdated);

@@ -70,12 +70,12 @@ public final class SilongEdition {
     private static final String MIRROR_URL = "https://haku-gen.github.io/Gay.Pro/mirror.json";
     private static final String BASE_URL = "https://haku-gen.github.io/Gay.Pro/";
 
-    private static final int COL_BG = 0xFF151126;
-    private static final int COL_CARD = 0xFF1D1733;
-    private static final int COL_LINE = 0xFF5A4890;
-    private static final int COL_TEXT = 0xFFF1ECFF;
-    private static final int COL_MUTED = 0xFFA99BC9;
-    private static final int COL_ACCENT = 0xFF8B5CF6;
+    private static final int COL_BG = 0xCC1A1A1A;
+    private static final int COL_CARD = 0x661F1F1F;
+    private static final int COL_LINE = 0x4DFFFFFF;
+    private static final int COL_TEXT = 0xFFECECEC;
+    private static final int COL_MUTED = 0xFFB3B3B3;
+    private static final int COL_ACCENT = 0xFFE0E0E0;
     private static final int COL_GREEN = 0xFF4ADE80;
     private static final int COL_RED = 0xFFFF8FA3;
 
@@ -450,14 +450,14 @@ public final class SilongEdition {
         mode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         mode.setTypeface(Typeface.DEFAULT_BOLD);
         mode.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 6));
-        mode.setBackground(cardBg(a, 0xFF171128, 0xFF3D3166, 12));
+        mode.setBackground(cardBg(a, 0x661F1F1F, 0x4DFFFFFF, 12));
         content.addView(mode);
 
         final TextView status = new TextView(a);
         status.setTextColor(COL_MUTED);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         status.setPadding(dp(a, 12), 0, dp(a, 12), dp(a, 10));
-        status.setBackground(cardBg(a, 0xFF171128, 0xFF3D3166, 12));
+        status.setBackground(cardBg(a, 0x661F1F1F, 0x4DFFFFFF, 12));
         content.addView(status);
 
         final ProgressBar pb = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
@@ -896,7 +896,7 @@ public final class SilongEdition {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 10));
-                row.setBackground(cardBg(a, 0xFF171128, 0xFF46396F, 12));
+                row.setBackground(cardBg(a, 0x661F1F1F, 0x4DFFFFFF, 12));
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
                 rlp.bottomMargin = dp(a, 8);
                 row.setLayoutParams(rlp);
@@ -1033,21 +1033,21 @@ public final class SilongEdition {
     private static void stylePrimaryBtn(Context c, Button b) {
         if (b == null) return;
         b.setTextColor(Color.WHITE);
-        b.setBackground(cardBg(c, COL_ACCENT, 0xFFB9A5FF, 12));
+        b.setBackground(cardBg(c, COL_ACCENT, 0x66FFFFFF, 12));
         b.setPadding(dp(c, 10), 0, dp(c, 10), 0);
     }
 
     private static void styleGhostBtn(Context c, Button b) {
         if (b == null) return;
         b.setTextColor(COL_TEXT);
-        b.setBackground(cardBg(c, 0xFF221B3A, COL_LINE, 12));
+        b.setBackground(cardBg(c, 0x331F1F1F, COL_LINE, 12));
         b.setPadding(dp(c, 10), 0, dp(c, 10), 0);
     }
 
     private static void styleDangerBtn(Context c, Button b) {
         if (b == null) return;
-        b.setTextColor(0xFFFFD7DD);
-        b.setBackground(cardBg(c, 0xFF3B1C2A, 0xFFB85A73, 12));
+        b.setTextColor(0xFFECECEC);
+        b.setBackground(cardBg(c, 0x662A1A1A, 0x66FF8A9E, 12));
         b.setPadding(dp(c, 10), 0, dp(c, 10), 0);
     }
 

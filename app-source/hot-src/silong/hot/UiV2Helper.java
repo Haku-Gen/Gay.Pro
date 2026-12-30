@@ -3,6 +3,9 @@ import silong.gay.*;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -32,6 +35,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -566,28 +570,177 @@ public final class UiV2Helper {
         });
     }
 
-    /** 10.9.1：横向滑动翻页容器。子按钮先收到 DOWN，判定为水平拖动后由父容器拦截，避免误触发按钮点击。 */
+    /** 11.3.5：横向跟手滑动翻页容器：拖动时当前页与目标页跟手水平位移，
+     *  松手按距离吸附/回弹，首尾循环无缝，替代原先直接切换 visibility 的闪现。 */
     private static class SwipePager extends android.widget.FrameLayout {
-        interface OnPageSwipe { void onSwipe(int dir); }
+        interface OnPageChanged { void onPageChanged(int index); }
         private float downX, downY;
-        private boolean dragging;
+        private boolean dragging, animating, dragActive;
         private final int slop;
-        private OnPageSwipe listener;
+        private OnPageChanged listener;
+        private View[] pages = new View[0];
+        private int cur = 0;
+        private int dragDir = 1, dragTarget = 0;
+        private View dragOut, dragIn;
+        private float dragW = 1f;
         SwipePager(Context c) {
             super(c);
             slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
+            setClipChildren(true);
+            setClipToPadding(false);
         }
-        void setOnPageSwipe(OnPageSwipe l) { listener = l; }
+        void setOnPageChanged(OnPageChanged l) { listener = l; }
+        void setPages(View[] pg) {
+            pages = pg == null ? new View[0] : pg;
+            cur = 0;
+            removeAllViews();
+            for (int i = 0; i < pages.length; i++) {
+                pages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+                pages[i].setTranslationX(0f);
+                pages[i].setAlpha(1f);
+                addView(pages[i], new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            }
+        }
+        int getCurrent() { return cur; }
+        void goTo(int idx, boolean animate) {
+            if (pages.length == 0 || idx < 0 || idx >= pages.length || idx == cur || animating || dragActive) return;
+            if (!animate) {
+                for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
+                cur = idx;
+                if (listener != null) listener.onPageChanged(cur);
+                return;
+            }
+            int n = pages.length;
+            int dir;
+            if (cur == n - 1 && idx == 0) dir = 1;
+            else if (cur == 0 && idx == n - 1) dir = -1;
+            else dir = idx > cur ? 1 : -1;
+            animateTo(idx, dir);
+        }
+        private float pageWidth() {
+            int w = getWidth();
+            if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+            return Math.max(1f, w);
+        }
+        private boolean beginDrag(float dx) {
+            if (animating || pages.length < 2) return false;
+            int dir = dx < 0 ? 1 : -1;
+            int target = (cur + dir + pages.length) % pages.length;
+            dragOut = pages[cur];
+            dragIn = pages[target];
+            dragDir = dir;
+            dragTarget = target;
+            dragW = pageWidth();
+            for (int i = 0; i < pages.length; i++) {
+                if (pages[i] != dragOut && pages[i] != dragIn) pages[i].setVisibility(View.GONE);
+            }
+            dragIn.setVisibility(View.VISIBLE);
+            dragIn.setTranslationX(dir > 0 ? dragW : -dragW);
+            dragIn.setAlpha(0.88f);
+            dragOut.setTranslationX(0f);
+            dragOut.setAlpha(1f);
+            dragActive = true;
+            applyDrag(dx);
+            return true;
+        }
+        private void applyDrag(float dx) {
+            if (!dragActive || dragOut == null || dragIn == null) return;
+            float max = dragW * 0.92f;
+            if (dx > max) dx = max; else if (dx < -max) dx = -max;
+            dragOut.setTranslationX(dx);
+            dragIn.setTranslationX(dragDir > 0 ? dragW + dx : -dragW + dx);
+            float k = Math.min(1f, Math.abs(dx) / dragW);
+            dragOut.setAlpha(1f - 0.18f * k);
+            dragIn.setAlpha(0.88f + 0.12f * k);
+        }
+        private void settleDrag(final boolean complete) {
+            if (!dragActive || dragOut == null || dragIn == null) return;
+            dragActive = false;
+            final View out = dragOut, in = dragIn;
+            final int dir = dragDir, target = dragTarget;
+            final float w = dragW;
+            final float outStart = out.getTranslationX(), inStart = in.getTranslationX();
+            final float outEnd = complete ? (dir > 0 ? -w : w) : 0f;
+            final float inEnd = complete ? 0f : (dir > 0 ? w : -w);
+            final float outAlpha0 = out.getAlpha(), inAlpha0 = in.getAlpha();
+            animating = true;
+            ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+            va.setDuration(complete ? 250 : 190);
+            va.setInterpolator(new DecelerateInterpolator(1.7f));
+            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator a) {
+                    float t = ((Number) a.getAnimatedValue()).floatValue();
+                    out.setTranslationX(outStart + (outEnd - outStart) * t);
+                    in.setTranslationX(inStart + (inEnd - inStart) * t);
+                    out.setAlpha(outAlpha0 + ((complete ? 0.82f : 1f) - outAlpha0) * t);
+                    in.setAlpha(inAlpha0 + ((complete ? 1f : 0.88f) - inAlpha0) * t);
+                }
+            });
+            va.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) {
+                    out.setTranslationX(0f); out.setAlpha(1f); in.setTranslationX(0f); in.setAlpha(1f);
+                    if (complete) {
+                        out.setVisibility(View.GONE);
+                        in.setVisibility(View.VISIBLE);
+                        cur = target;
+                        if (listener != null) listener.onPageChanged(cur);
+                    } else {
+                        in.setVisibility(View.GONE);
+                        out.setVisibility(View.VISIBLE);
+                    }
+                    animating = false;
+                    dragOut = null; dragIn = null;
+                }
+            });
+            va.start();
+        }
+        private void animateTo(final int target, final int dir) {
+            if (animating || target == cur || pages.length < 2) return;
+            final View out = pages[cur], in = pages[target];
+            final float w = pageWidth();
+            for (int i = 0; i < pages.length; i++) {
+                if (pages[i] != out && pages[i] != in) pages[i].setVisibility(View.GONE);
+            }
+            in.setVisibility(View.VISIBLE);
+            in.setTranslationX(dir > 0 ? w : -w);
+            in.setAlpha(0.88f);
+            out.setTranslationX(0f);
+            out.setAlpha(1f);
+            animating = true;
+            ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+            va.setDuration(280);
+            va.setInterpolator(new DecelerateInterpolator(1.7f));
+            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator a) {
+                    float t = ((Number) a.getAnimatedValue()).floatValue();
+                    out.setTranslationX((dir > 0 ? -w : w) * t);
+                    in.setTranslationX((dir > 0 ? w : -w) * (1f - t));
+                    out.setAlpha(1f - 0.18f * t);
+                    in.setAlpha(0.88f + 0.12f * t);
+                }
+            });
+            va.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) {
+                    out.setVisibility(View.GONE);
+                    out.setTranslationX(0f); out.setAlpha(1f);
+                    in.setTranslationX(0f); in.setAlpha(1f);
+                    cur = target;
+                    animating = false;
+                    if (listener != null) listener.onPageChanged(cur);
+                }
+            });
+            va.start();
+        }
         @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
             switch (e.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY(); dragging = false;
                     break;
                 case android.view.MotionEvent.ACTION_MOVE:
+                    if (animating || dragActive) return true;
                     float dx = e.getX() - downX, dy = e.getY() - downY;
-                    if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.15f) {
-                        dragging = true;
-                        return true;
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.12f) {
+                        if (beginDrag(dx)) { dragging = true; return true; }
                     }
                     break;
                 case android.view.MotionEvent.ACTION_CANCEL:
@@ -603,16 +756,18 @@ public final class UiV2Helper {
                     downX = e.getX(); downY = e.getY();
                     return true;
                 case android.view.MotionEvent.ACTION_MOVE:
+                    if (dragActive) { applyDrag(e.getX() - downX); return true; }
                     return true;
                 case android.view.MotionEvent.ACTION_UP:
-                    float dx = e.getX() - downX, dy = e.getY() - downY;
-                    int need = Math.max(slop * 2, dp(getContext(), 36));
-                    if (Math.abs(dx) > need && Math.abs(dx) > Math.abs(dy)) {
-                        if (listener != null) listener.onSwipe(dx < 0 ? 1 : -1);
+                    if (dragActive) {
+                        float dx = e.getX() - downX;
+                        float need = Math.min(dragW * 0.5f, Math.max(slop * 3.2f, dp(getContext(), 42)));
+                        settleDrag(Math.abs(dx) > need && Math.abs(dx) > slop);
                     }
                     dragging = false;
                     return true;
                 case android.view.MotionEvent.ACTION_CANCEL:
+                    if (dragActive) settleDrag(false);
                     dragging = false;
                     return true;
             }
@@ -678,7 +833,7 @@ public final class UiV2Helper {
             }
         });
 
-        // 页 1
+        // 页 1：常用快捷（去重后 8 项）
         View p1 = quickPage(a, new View[]{
                 quickItem(a, "↺", "浏览历史", new Runnable() { @Override public void run() { call0(a, "showHistoryDialog"); } }),
                 quickItem(a, "↓", "下载管理", new Runnable() { @Override public void run() { call0(a, "showDownloadManagerDialog"); } }),
@@ -686,38 +841,46 @@ public final class UiV2Helper {
                 quickItem(a, "⚙", "设置", new Runnable() { @Override public void run() { call0(a, "showSettingsDialog"); } }),
                 sniffBtn,
                 quickItem(a, "⊘", "屏蔽广告", new Runnable() { @Override public void run() { startElementBlock(a); } }),
-                quickItem(a, "↗", "外部打开", new Runnable() { @Override public void run() { call0(a, "openInExternalBrowser"); } }),
                 quickItem(a, "◎", "巳泷酒馆", new Runnable() { @Override public void run() { openTavern(a); } }),
+                quickItem(a, "↗", "外部打开", new Runnable() { @Override public void run() { call0(a, "openInExternalBrowser"); } }),
         }, 4);
-        // 页 2：设置快捷功能
+        // 页 2：页面操作与实用工具（不再重复放历史/下载）
         View p2 = quickPage(a, new View[]{
                 quickItem(a, "★", "我的收藏", new Runnable() { @Override public void run() { call0(a, "showFavoritesDialog"); } }),
-                quickItem(a, "▤", "精简模式", new Runnable() { @Override public void run() { SilongPlus.openCompactDialog(a); } }),
                 quickItem(a, "▣", "标签管理", new Runnable() { @Override public void run() { call0(a, "showTabManager"); } }),
                 quickItem(a, "⟳", "刷新页面", new Runnable() { @Override public void run() { call0(a, "onNavRefreshClick"); } }),
                 quickItem(a, "⌂", "回主页", new Runnable() { @Override public void run() { call0(a, "onNavHomeClick"); } }),
-                quickItem(a, "↓", "下载管理", new Runnable() { @Override public void run() { call0(a, "showDownloadManagerDialog"); } }),
-                quickItem(a, "↺", "浏览历史", new Runnable() { @Override public void run() { call0(a, "showHistoryDialog"); } }),
-                quickItem(a, "▣", "全屏模式", new Runnable() { @Override public void run() { call0(a, "hideNavBar"); } }),
+                quickItem(a, "▢", "全屏模式", new Runnable() { @Override public void run() { call0(a, "hideNavBar"); } }),
+                quickItem(a, "▤", "精简模式", new Runnable() { @Override public void run() { SilongPlus.openCompactDialog(a); } }),
+                quickItem(a, "译", "翻译", new Runnable() { @Override public void run() { showTranslateDialog(a); } }),
+                quickItem(a, "具", "工具大全", new Runnable() { @Override public void run() { openInternalPage(a, "apps/tools/index.html"); } }),
         }, 4);
-        // 页 3：常用入口
+        // 页 3：常用独立入口（去掉与页 1 重复的超分辨率）
         View p3 = quickPage(a, new View[]{
-                quickItem(a, "HD", "超分辨率超清", new Runnable() { @Override public void run() { openInternalPage(a, "apps/superres/index.html"); } }),
                 quickItem(a, "3D", "3D 工作台", new Runnable() { @Override public void run() { openInternalPage(a, "apps/3d/index.html"); } }),
                 quickItem(a, "图", "图像工坊", new Runnable() { @Override public void run() { openInternalPage(a, "apps/imagepro/index.html"); } }),
                 quickItem(a, "音", "音律", new Runnable() { @Override public void run() { openInternalPage(a, "apps/music/index.html"); } }),
                 quickItem(a, "影", "影视乐园", new Runnable() { @Override public void run() { openInternalPage(a, "apps/video/index.html"); } }),
                 quickItem(a, "盘", "网盘聚合", new Runnable() { @Override public void run() { openInternalPage(a, "apps/cloud/index.html"); } }),
                 quickItem(a, "传", "文件互传", new Runnable() { @Override public void run() { openInternalPage(a, "apps/lan/index.html"); } }),
+                quickItem(a, "书", "小说书架", new Runnable() { @Override public void run() { openInternalPage(a, "apps/books/index.html"); } }),
                 quickItem(a, "全", "全部功能", new Runnable() { @Override public void run() { openInternalPage(a, "apps/hub/index.html"); } }),
+        }, 4);
+        // 页 4：更多不同功能入口
+        View p4 = quickPage(a, new View[]{
+                quickItem(a, "游", "游戏乐园", new Runnable() { @Override public void run() { openInternalPage(a, "apps/games/index.html"); } }),
+                quickItem(a, "远", "远程控制", new Runnable() { @Override public void run() { openInternalPage(a, "apps/remote/index.html"); } }),
+                quickItem(a, "安", "安全中心", new Runnable() { @Override public void run() { openInternalPage(a, "apps/security/index.html"); } }),
+                quickItem(a, "AI", "AI 对话", new Runnable() { @Override public void run() { openInternalPage(a, "apps/llm/index.html"); } }),
+                quickItem(a, "2D", "2D 工坊", new Runnable() { @Override public void run() { openInternalPage(a, "apps/2d/index.html"); } }),
+                quickItem(a, "L2D", "Live2D", new Runnable() { @Override public void run() { openInternalPage(a, "apps/live2d/index.html"); } }),
+                quickItem(a, "讯", "资讯", new Runnable() { @Override public void run() { openInternalPage(a, "apps/news/index.html"); } }),
+                quickItem(a, "故", "故事创作", new Runnable() { @Override public void run() { openInternalPage(a, "apps/story/index.html"); } }),
         }, 4);
 
         final SwipePager host = new SwipePager(a);
-        final View[] pages = new View[]{p1, p2, p3};
-        for (int i = 0; i < pages.length; i++) {
-            pages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
-            host.addView(pages[i], new android.widget.FrameLayout.LayoutParams(-1, -2));
-        }
+        final View[] pages = new View[]{p1, p2, p3, p4};
+        host.setPages(pages);
         root.addView(host, new LinearLayout.LayoutParams(-1, -2));
 
         final int[] cur = new int[]{0};
@@ -738,9 +901,7 @@ public final class UiV2Helper {
                     dot.setTextColor(i == cur[0] ? COL_ACCENT_LIGHT : 0x66FFFFFF);
                     dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                     dot.setPadding(dp(a, 6), 0, dp(a, 6), 0);
-                    dot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-                        cur[0] = idx; for (int k = 0; k < pages.length; k++) pages[k].setVisibility(k == cur[0] ? View.VISIBLE : View.GONE); refreshDots[0].run();
-                    }});
+                    dot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { host.goTo(idx, true); } });
                     dots.addView(dot);
                 }
                 TextView hint = new TextView(a);
@@ -751,13 +912,10 @@ public final class UiV2Helper {
             }
         };
         refreshDots[0].run();
-        host.setOnPageSwipe(new SwipePager.OnPageSwipe() {
-            @Override public void onSwipe(int dir) {
-                // 首尾相连：第 1 页右滑回到第 3 页，第 3 页左滑回到第 1 页，可一直循环滑动。
-                cur[0] = (cur[0] + dir + pages.length) % pages.length;
-                for (int k = 0; k < pages.length; k++) {
-                    pages[k].setVisibility(k == cur[0] ? View.VISIBLE : View.GONE);
-                }
+        host.setOnPageChanged(new SwipePager.OnPageChanged() {
+            @Override public void onPageChanged(int index) {
+                // 首尾循环：1↔4 无缝切换；水平跟手滑动 + 回弹吸附动画
+                cur[0] = index;
                 refreshDots[0].run();
             }
         });
@@ -928,6 +1086,157 @@ public final class UiV2Helper {
     }
 
     /** 快捷菜单「分享网站」：弹窗二选一，仅分享（系统分享面板）/ 仅复制链接。 */
+    /** 11.3.5：快捷菜单新增翻译功能——输入文字选目标语言后在当前 WebView 打开百度翻译。 */
+    private static void showTranslateDialog(final Activity a) {
+        try {
+            final Dialog dlg = new Dialog(a);
+            LinearLayout box = new LinearLayout(a);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(a, 18), dp(a, 16), dp(a, 16), dp(a, 14));
+            GradientDrawable bgd = new GradientDrawable();
+            bgd.setColor(COL_BG);
+            bgd.setCornerRadius(dp(a, 18));
+            bgd.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
+            box.setBackground(bgd);
+
+            TextView title = new TextView(a);
+            title.setText("翻译");
+            title.setTextColor(COL_TEXT);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            box.addView(title);
+
+            TextView sub = new TextView(a);
+            sub.setText("输入或粘贴文字，选择目标语言后直接打开翻译");
+            sub.setTextColor(COL_MUTED);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            sub.setPadding(0, dp(a, 4), 0, dp(a, 10));
+            box.addView(sub);
+
+            final EditText input = new EditText(a);
+            input.setHint("输入要翻译的文字…");
+            input.setHintTextColor(COL_MUTED);
+            input.setTextColor(COL_TEXT);
+            input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            input.setGravity(Gravity.TOP | Gravity.START);
+            input.setMinHeight(dp(a, 92));
+            input.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+            GradientDrawable ibg = new GradientDrawable();
+            ibg.setColor(COL_CARD);
+            ibg.setCornerRadius(dp(a, 12));
+            ibg.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
+            input.setBackground(ibg);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
+            box.addView(input, ilp);
+
+            final String[][] langs = new String[][]{
+                    {"译成中文", "auto2zh"}, {"译成英文", "zh2en"}, {"译成日文", "zh2jp"}, {"译成韩文", "zh2kor"}
+            };
+            final int[] sel = new int[]{0};
+            LinearLayout langRow = new LinearLayout(a);
+            langRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(-1, -2);
+            lrlp.topMargin = dp(a, 10);
+            box.addView(langRow, lrlp);
+            final Button[] langBtns = new Button[langs.length];
+            for (int i = 0; i < langs.length; i++) {
+                final int idx = i;
+                Button b = new Button(a);
+                b.setText(langs[i][0]);
+                b.setAllCaps(false);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                b.setPadding(0, 0, 0, 0);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(a, 38), 1f);
+                blp.rightMargin = i < langs.length - 1 ? dp(a, 6) : 0;
+                langRow.addView(b, blp);
+                langBtns[i] = b;
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        sel[0] = idx;
+                        for (int k = 0; k < langBtns.length; k++) styleTranslateLang(langBtns[k], k == sel[0]);
+                    }
+                });
+            }
+            for (int i = 0; i < langBtns.length; i++) styleTranslateLang(langBtns[i], i == 0);
+
+            Button go = new Button(a);
+            go.setText("打开翻译");
+            go.setAllCaps(false);
+            go.setTextColor(COL_TEXT);
+            go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            go.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            GradientDrawable gbg = new GradientDrawable();
+            gbg.setColor(0x66FFFFFF);
+            gbg.setCornerRadius(dp(a, 12));
+            gbg.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
+            go.setBackground(gbg);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, dp(a, 46));
+            glp.topMargin = dp(a, 12);
+            box.addView(go, glp);
+
+            Button cancel = new Button(a);
+            cancel.setText("取消");
+            cancel.setAllCaps(false);
+            cancel.setTextColor(COL_MUTED);
+            cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            cancel.setBackground(rippleFlat());
+            LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(-1, dp(a, 40));
+            xlp.topMargin = dp(a, 4);
+            box.addView(cancel, xlp);
+
+            go.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String txt = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (txt.length() == 0) { toast(a, "先输入要翻译的文字"); return; }
+                    try { dlg.dismiss(); } catch (Throwable ignore) {}
+                    try {
+                        String enc = java.net.URLEncoder.encode(txt, "UTF-8");
+                        String url = "https://fanyi.baidu.com/mtpe-individual/multimodal?query=" + enc + "&lang=" + langs[sel[0]][1];
+                        openUrlInCurrentPage(a, url);
+                    } catch (Throwable t) { toast(a, "打开翻译失败：" + t.getMessage()); }
+                }
+            });
+            cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { dlg.dismiss(); } catch (Throwable ignore) {} } });
+
+            dlg.setContentView(box);
+            Window w = dlg.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.width = (int) (a.getResources().getDisplayMetrics().widthPixels * 0.88f);
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                w.setAttributes(lp);
+            }
+            dlg.show();
+        } catch (Throwable t) { toast(a, "打开翻译弹窗失败：" + t.getMessage()); }
+    }
+
+    private static void styleTranslateLang(Button b, boolean on) {
+        if (b == null) return;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(b.getContext(), 10));
+        g.setColor(on ? 0x66FFFFFF : 0x331F1F1F);
+        g.setStroke(Math.max(1, dp(b.getContext(), 1)), on ? COL_ACCENT_LIGHT : COL_BTN_STROKE);
+        b.setBackground(g);
+        b.setTextColor(on ? COL_TEXT : COL_MUTED);
+    }
+
+    private static void openUrlInCurrentPage(final Activity a, final String url) {
+        try {
+            Object tab = getField(a, "currentTab");
+            Object wv = tab != null ? getField(tab, "webView") : null;
+            if (wv instanceof WebView) {
+                ((WebView) wv).loadUrl(url);
+                return;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(i);
+        } catch (Throwable t) { toast(a, "没有可用的浏览器打开链接"); }
+    }
+
     private static void showShareChoiceDialog(final Activity a) {
         final String url = currentPageUrl(a);
         if (url.isEmpty()) { toast(a, "没有有效页面地址"); return; }
@@ -937,9 +1246,9 @@ public final class UiV2Helper {
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(dp(a, 18), dp(a, 16), dp(a, 16), dp(a, 14));
             GradientDrawable bgd = new GradientDrawable();
-            bgd.setColor(0xFF171128);
+            bgd.setColor(COL_BG);
             bgd.setCornerRadius(dp(a, 18));
-            bgd.setStroke(Math.max(1, dp(a, 1)), 0xFF5A4890);
+            bgd.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
             box.setBackground(bgd);
 
             TextView title = new TextView(a);
@@ -965,10 +1274,11 @@ public final class UiV2Helper {
             share.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             share.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             GradientDrawable sbg = new GradientDrawable();
-            sbg.setColor(0xFF7C5CFF);
+            sbg.setColor(0x66FFFFFF);
             sbg.setCornerRadius(dp(a, 12));
-            sbg.setStroke(Math.max(1, dp(a, 1)), 0xFFB9A5FF);
+            sbg.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
             share.setBackground(sbg);
+            share.setTextColor(COL_TEXT);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(a, 46));
             box.addView(share, slp);
 
@@ -978,9 +1288,9 @@ public final class UiV2Helper {
             copy.setTextColor(COL_TEXT);
             copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             GradientDrawable cbg = new GradientDrawable();
-            cbg.setColor(0xFF241C3D);
+            cbg.setColor(COL_CARD);
             cbg.setCornerRadius(dp(a, 12));
-            cbg.setStroke(Math.max(1, dp(a, 1)), 0xFF5A4890);
+            cbg.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
             copy.setBackground(cbg);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, dp(a, 44));
             clp.topMargin = dp(a, 9);
@@ -1244,10 +1554,10 @@ public final class UiV2Helper {
         if (a == null || d == null || d.getWindow() == null) return;
         try {
             Window w = d.getWindow();
-            w.setBackgroundDrawable(settingsBg(0xB3191919, GLASS_EDGE, 22, a));
+            w.setBackgroundDrawable(settingsBg(0x991A1A1A, GLASS_EDGE, 22, a));
             View decor = w.getDecorView();
             View content = decor.findViewById(android.R.id.content);
-            android.graphics.drawable.Drawable glass = settingsBg(0xB3191919, GLASS_EDGE, 22, a);
+            android.graphics.drawable.Drawable glass = settingsBg(0x991A1A1A, GLASS_EDGE, 22, a);
             if (content != null) {
                 content.setBackgroundColor(Color.TRANSPARENT);
                 if (content instanceof ViewGroup) {
@@ -1753,6 +2063,7 @@ public final class UiV2Helper {
             enhanceDialogTree(decor, c);
             roundTree(decor, c);
         } catch (Throwable ignore) {}
+        try { if (d.getContext() instanceof Activity) applyGlassSettings((Activity) d.getContext(), d); } catch (Throwable ignore) {}
         try { SilongUpdateHelper.afterDialogStyled(d); } catch (Throwable ignore) {}
     }
 
@@ -3086,19 +3397,19 @@ public final class UiV2Helper {
                     card.setOrientation(LinearLayout.VERTICAL);
                     card.setBackground(bg(COL_CARD, dp(a, 16), COL_CARD_STROKE));
                     card.setElevation(dp(a, 4.5f));
-                    card.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
+                    card.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 10));
                     card.setClipToOutline(true);
                     card.setMinimumHeight(dp(a, 210));
                     ViewGroup.LayoutParams lp = card.getLayoutParams();
                     if (lp instanceof LinearLayout.LayoutParams) {
                         LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) lp;
-                        clp.setMargins(dp(a, 5), dp(a, 5), dp(a, 5), dp(a, 5));
+                        clp.setMargins(dp(a, 7), dp(a, 7), dp(a, 7), dp(a, 7));
                         card.setLayoutParams(clp);
                     }
                     View first = card.getChildAt(0);
                     if (first instanceof FrameLayout) {
                         FrameLayout prev = (FrameLayout) first;
-                        prev.setBackground(bg(0xFF0E0B17, dp(a, 10), 0xFF9174FF));
+                        prev.setBackground(bg(0x33111111, dp(a, 10), GLASS_EDGE));
                         prev.setClipToOutline(true);
                         prev.setPadding(0, 0, 0, 0);
                         prev.setElevation(dp(a, 2f));
@@ -3110,7 +3421,7 @@ public final class UiV2Helper {
                             if (pv instanceof ImageView) {
                                 ImageView iv = (ImageView) pv;
                                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                                iv.setBackgroundColor(0xFF0E0B17);
+                                iv.setBackgroundColor(0x33111111);
                                 iv.setAdjustViewBounds(false);
                                 iv.setPadding(dp(a, 2), dp(a, 2), dp(a, 2), dp(a, 2));
                                 iv.setClipToOutline(true);
@@ -3120,13 +3431,13 @@ public final class UiV2Helper {
                                 if ("直连".equals(ptx) || ptx.contains("加速")) {
                                     styleTabToggleText(a, badge, ptx.contains("加速"));
                                 } else if ("静".equals(ptx) || "♪".equals(ptx)) {
-                                    badge.setBackground(ripple(0xCC1A132C, dp(a, 9), COL_ACCENT_LIGHT));
-                                    badge.setTextColor(ptx.equals("♪") ? 0xFFFF7AD9 : 0xFFCFC4EA);
+                                    badge.setBackground(ripple(0x661F1F1F, dp(a, 9), GLASS_EDGE));
+                                    badge.setTextColor(COL_TEXT);
                                     badge.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
                                     badge.setElevation(dp(a, 1.2f));
                                 } else {
-                                    badge.setBackground(ripple(0xE61A132C, dp(a, 8), COL_ACCENT_LIGHT));
-                                    badge.setTextColor(0xFFF3EEFF);
+                                    badge.setBackground(ripple(0x661F1F1F, dp(a, 8), GLASS_EDGE));
+                                    badge.setTextColor(COL_TEXT);
                                     badge.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
                                     badge.setElevation(dp(a, 1.5f));
                                 }
@@ -3181,10 +3492,27 @@ public final class UiV2Helper {
                         LinearLayout row = (LinearLayout) card.getParent();
                         row.setBaselineAligned(false);
                         row.setClipChildren(false);
+                        row.setPadding(dp(a, 10), 0, dp(a, 10), dp(a, 2));
                     }
                 } catch (Throwable ignore) {}
             }
 
+            // 11.3.5：标签页内容容器预留左右边缘，避免卡片紧贴弹窗边界。
+            try {
+                List<ScrollView> svs = new ArrayList<ScrollView>();
+                collectScrollViews(decor, svs);
+                for (ScrollView sv : svs) {
+                    sv.setClipToPadding(false);
+                    sv.setPadding(dp(a, 6), dp(a, 2), dp(a, 6), dp(a, 6));
+                }
+                if (decor instanceof ViewGroup) {
+                    ViewGroup dg = (ViewGroup) decor;
+                    for (int i = 0; i < dg.getChildCount(); i++) {
+                        View ch = dg.getChildAt(i);
+                        if (ch instanceof ViewGroup) ch.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
+                    }
+                }
+            } catch (Throwable ignore) {}
             // 底部：只保留一个全宽「关闭」按钮，宽度与上方双列卡片总宽对齐；不再重复注入新建按钮
             Button close = findButtonByText(decor, "关闭");
             if (close != null) {
@@ -3219,7 +3547,7 @@ public final class UiV2Helper {
         try {
             if (tv == null) return;
             tv.setText(on ? "▸ 加速" : "直连");
-            tv.setTextColor(on ? 0xFFFFFFFF : 0xFFCFC4EA);
+            tv.setTextColor(on ? COL_TEXT : COL_MUTED);
             tv.setBackground(on ? bg(0xFF3A2670, dp(a, 8), 0xFFB39DFF) : bg(0xFF1A142B, dp(a, 8), 0xFF6958A0));
             tv.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
             tv.setElevation(dp(a, 1.8f));

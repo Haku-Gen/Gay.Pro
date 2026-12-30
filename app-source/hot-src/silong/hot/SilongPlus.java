@@ -7,7 +7,10 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -22,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.PixelCopy;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -30,6 +34,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -53,15 +58,15 @@ public final class SilongPlus {
     private static final String KEY_MASK = "compact_mask";
     private static final String KEY_LAST = "compact_last";
 
-    private static final int COL_BG = 0xFF14111F;
-    private static final int COL_BTN = 0xFF251D3A;
-    private static final int COL_BTN_STROKE = 0xFF6A50CC;
-    private static final int COL_CARD = 0xFF1E1733;
-    private static final int COL_CARD_STROKE = 0xFF5C43BA;
-    private static final int COL_ACCENT = 0xFF7C4DFF;
-    private static final int COL_ACCENT_LIGHT = 0xFFC0ADFF;
-    private static final int COL_TEXT = 0xFFF1ECFF;
-    private static final int COL_MUTED = 0xFFA99BC9;
+    private static final int COL_BG = 0xCC1A1A1A;
+    private static final int COL_BTN = 0x661F1F1F;
+    private static final int COL_BTN_STROKE = 0x4DFFFFFF;
+    private static final int COL_CARD = 0x661F1F1F;
+    private static final int COL_CARD_STROKE = 0x4DFFFFFF;
+    private static final int COL_ACCENT = 0xFFE0E0E0;
+    private static final int COL_ACCENT_LIGHT = 0xFFECECEC;
+    private static final int COL_TEXT = 0xFFECECEC;
+    private static final int COL_MUTED = 0xFFB3B3B3;
 
     private static final WeakHashMap<WebView, BlockBridge> BRIDGES = new WeakHashMap<WebView, BlockBridge>();
     // 只在 WebView 创建阶段（页面加载前）注入一次 JS 接口，避免加载完成后注入对当前文档不可见
@@ -87,7 +92,7 @@ public final class SilongPlus {
     private static Drawable ripple(int color, float radiusPx, int strokeColor) {
         GradientDrawable content = bg(color, radiusPx, strokeColor);
         try {
-            return new RippleDrawable(ColorStateList.valueOf(0x33A78BFA), content, null);
+            return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, null);
         } catch (Throwable t) {
             return content;
         }
@@ -163,7 +168,12 @@ public final class SilongPlus {
     private static String readAsset(Activity a, String name) {
         InputStream in = null;
         try {
-            in = a.getAssets().open(name);
+            // 优先读取热更 ui.zip 中的新版脚本（assets/sl_*.js），旧 APK 也能随热更获得新粒子/屏蔽逻辑。
+            try {
+                java.io.File hf = HotRuntime.uiOverrideFile(a.getApplicationContext(), "assets/" + name);
+                if (hf != null && hf.isFile()) in = new java.io.FileInputStream(hf);
+            } catch (Throwable ignore) {}
+            if (in == null) in = a.getAssets().open(name);
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
@@ -303,7 +313,7 @@ public final class SilongPlus {
         confirm.setTextColor(Color.WHITE);
         confirm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         confirm.setTypeface(null, android.graphics.Typeface.BOLD);
-        confirm.setBackground(ripple(COL_ACCENT, dp(a, 13), 0xFFC4B2FF));
+        confirm.setBackground(ripple(0x4DFFFFFF, dp(a, 13), 0x66FFFFFF));
         confirm.setElevation(dp(a, 3));
         confirm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -350,7 +360,7 @@ public final class SilongPlus {
         cancel.setTextColor(COL_MUTED);
         cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         cancel.setTypeface(null, android.graphics.Typeface.BOLD);
-        cancel.setBackground(ripple(0xFF1A1429, dp(a, 12), 0xFF4B3A80));
+        cancel.setBackground(ripple(0x331F1F1F, dp(a, 12), COL_BTN_STROKE));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { try { d.dismiss(); } catch (Throwable ignore) {} }
         });
@@ -385,7 +395,7 @@ public final class SilongPlus {
             boolean on = sel[i];
             LinearLayout card = cards[i];
             if (card == null) continue;
-            card.setBackground(bg(on ? 0xFF362662 : COL_CARD, dp(a, 14), on ? 0xFFC4B2FF : COL_CARD_STROKE));
+            card.setBackground(bg(on ? 0x66FFFFFF : COL_CARD, dp(a, 14), on ? 0x66FFFFFF : COL_CARD_STROKE));
             card.setElevation(dp(a, on ? 5 : 1.5f));
             try {
                 if (card.getChildCount() > 0 && card.getChildAt(0) instanceof TextView) {
@@ -394,9 +404,9 @@ public final class SilongPlus {
             } catch (Throwable ignore) {}
             if (checks[i] != null) {
                 checks[i].setText(on ? "✓ 已选" : "未选");
-                checks[i].setTextColor(on ? COL_ACCENT_LIGHT : 0xFF8F84AA);
+                checks[i].setTextColor(on ? COL_ACCENT_LIGHT : COL_MUTED);
             }
-            if (subs[i] != null) subs[i].setTextColor(on ? 0xFFD9CEFF : COL_MUTED);
+            if (subs[i] != null) subs[i].setTextColor(on ? COL_TEXT : COL_MUTED);
         }
     }
 
@@ -576,6 +586,139 @@ public final class SilongPlus {
                     } catch (Throwable ignore) {}
                 }
             });
+        }
+
+        /** 11.3.5：异步截取当前窗口像素，返回每个被选元素的真实颜色网格（红花/绿叶等原始色彩），
+         *  供网页端按位置生成粉碎粒子；失败时回退 CSS 颜色，不影响屏蔽本身。 */
+        @JavascriptInterface
+        public void sampleColors(final String itemsJson, final String cbId) {
+            final Activity a = act;
+            final WebView w = wv;
+            if (a == null || w == null || itemsJson == null) return;
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        final int[] loc = new int[2];
+                        w.getLocationInWindow(loc);
+                        final int dw = a.getWindow().getDecorView().getWidth();
+                        final int dh = a.getWindow().getDecorView().getHeight();
+                        if (dw <= 0 || dh <= 0) { replyColors(w, cbId, "[]"); return; }
+                        try {
+                            final Bitmap bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888);
+                            if (android.os.Build.VERSION.SDK_INT >= 24) {
+                                try {
+                                    Rect src = new Rect(0, 0, dw, dh);
+                                    PixelCopy.request(a.getWindow(), src, bmp, new PixelCopy.OnPixelCopyFinishedListener() {
+                                        @Override public void onPixelCopyFinished(int result) {
+                                            try {
+                                                if (result == PixelCopy.SUCCESS) {
+                                                    String out = sampleItems(bmp, loc[0], loc[1], w.getScale(), itemsJson);
+                                                    replyColors(w, cbId, out);
+                                                } else {
+                                                    fallbackDrawColors(w, itemsJson, cbId);
+                                                }
+                                            } catch (Throwable t) { replyColors(w, cbId, "[]"); }
+                                        }
+                                    }, new Handler(Looper.getMainLooper()));
+                                    return;
+                                } catch (Throwable ignore) {}
+                            }
+                        } catch (Throwable ignore) {}
+                        fallbackDrawColors(w, itemsJson, cbId);
+                    } catch (Throwable t) { replyColors(w, cbId, "[]"); }
+                }
+            });
+        }
+
+        private void fallbackDrawColors(final WebView w, final String itemsJson, final String cbId) {
+            try {
+                int vw = w.getWidth(), vh = w.getHeight();
+                if (vw <= 0 || vh <= 0) { replyColors(w, cbId, "[]"); return; }
+                Bitmap bmp = Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                w.draw(c);
+                String out = sampleItems(bmp, 0, 0, w.getScale(), itemsJson);
+                replyColors(w, cbId, out);
+            } catch (Throwable t) { replyColors(w, cbId, "[]"); }
+        }
+
+        private void replyColors(final WebView w, final String cbId, final String json) {
+            if (w == null || cbId == null) return;
+            final String script = "window.__silongPixelColors&&window.__silongPixelColors("
+                    + JSONObject.quote(cbId) + "," + JSONObject.quote(json == null ? "[]" : json) + ")";
+            w.post(new Runnable() {
+                @Override public void run() {
+                    try { w.evaluateJavascript(script, null); } catch (Throwable ignore) {}
+                }
+            });
+        }
+
+        private String sampleItems(final Bitmap bmp, int offX, int offY, float scale, final String itemsJson) {
+            JSONArray out = new JSONArray();
+            try {
+                if (bmp == null || bmp.isRecycled()) return "[]";
+                if (scale < 0.2f) scale = bmp.getDensity() > 0 ? bmp.getDensity() / 160f : 1f;
+                JSONArray items = new JSONArray(itemsJson == null ? "[]" : itemsJson);
+                int bw = bmp.getWidth(), bh = bmp.getHeight();
+                for (int idx = 0; idx < items.length(); idx++) {
+                    JSONObject it = items.optJSONObject(idx);
+                    if (it == null) { out.put(new JSONObject()); continue; }
+                    double dl = it.optDouble("l", 0), dt = it.optDouble("t", 0);
+                    double dw = it.optDouble("w", 0), dh = it.optDouble("h", 0);
+                    if (dw < 2 || dh < 2) { out.put(new JSONObject()); continue; }
+                    int x0 = (int) Math.floor(offX + dl * scale);
+                    int y0 = (int) Math.floor(offY + dt * scale);
+                    int x1 = (int) Math.ceil(offX + (dl + dw) * scale);
+                    int y1 = (int) Math.ceil(offY + (dt + dh) * scale);
+                    x0 = Math.max(0, Math.min(bw - 1, x0)); y0 = Math.max(0, Math.min(bh - 1, y0));
+                    x1 = Math.max(x0 + 1, Math.min(bw, x1)); y1 = Math.max(y0 + 1, Math.min(bh, y1));
+                    int gw = 12, gh = 8;
+                    JSONArray grid = new JSONArray();
+                    Map<Integer, long[]> buckets = new java.util.HashMap<Integer, long[]>();
+                    for (int gy = 0; gy < gh; gy++) {
+                        for (int gx = 0; gx < gw; gx++) {
+                            int px = x0 + (int) (((gx + 0.5) / gw) * (x1 - x0));
+                            int py = y0 + (int) (((gy + 0.5) / gh) * (y1 - y0));
+                            px = Math.max(0, Math.min(bw - 1, px)); py = Math.max(0, Math.min(bh - 1, py));
+                            int argb = 0;
+                            try { argb = bmp.getPixel(px, py); } catch (Throwable ignore) {}
+                            int aa = (argb >>> 24) & 255, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
+                            // 跳过透明、高光白底、极暗阴影，让花瓣/叶子等主体颜色成为粒子主色。
+                            boolean skip = aa < 96 || (r > 244 && g > 244 && b > 244) || (r < 8 && g < 8 && b < 8);
+                            if (skip) { grid.put(""); continue; }
+                            grid.put(String.format("#%02X%02X%02X", r, g, b));
+                            int key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+                            long[] acc = buckets.get(key);
+                            if (acc == null) { acc = new long[]{0, 0, 0, 0}; buckets.put(key, acc); }
+                            acc[0]++; acc[1] += r; acc[2] += g; acc[3] += b;
+                        }
+                    }
+                    java.util.List<long[]> list = new java.util.ArrayList<long[]>(buckets.values());
+                    java.util.Collections.sort(list, new java.util.Comparator<long[]>() {
+                        @Override public int compare(long[] a, long[] b) { return Long.compare(b[0], a[0]); }
+                    });
+                    JSONArray palette = new JSONArray();
+                    java.util.List<int[]> picked = new java.util.ArrayList<int[]>();
+                    for (int k = 0; k < list.size() && palette.length() < 8; k++) {
+                        long[] acc = list.get(k);
+                        if (acc[0] <= 0) continue;
+                        int r = (int) (acc[1] / acc[0]), g = (int) (acc[2] / acc[0]), b = (int) (acc[3] / acc[0]);
+                        boolean tooClose = false;
+                        for (int q = 0; q < picked.size(); q++) {
+                            int[] p = picked.get(q);
+                            int dr = p[0] - r, dg = p[1] - g, db = p[2] - b;
+                            if (dr * dr + dg * dg + db * db < 1600) { tooClose = true; break; }
+                        }
+                        if (tooClose && palette.length() >= 4) continue;
+                        picked.add(new int[]{r, g, b});
+                        palette.put(String.format("#%02X%02X%02X", r, g, b));
+                    }
+                    JSONObject res = new JSONObject();
+                    res.put("g", grid); res.put("w", gw); res.put("h", gh); res.put("c", palette);
+                    out.put(res);
+                }
+            } catch (Throwable t) { return "[]"; }
+            return out.toString();
         }
 
         @JavascriptInterface
