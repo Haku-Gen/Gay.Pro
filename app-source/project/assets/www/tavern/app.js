@@ -5556,38 +5556,55 @@ function hfApiHosts() {
   return state.hfApiHost === mirror ? [mirror, primary] : [primary, mirror];
 }
 
+const hfJsonCache = new Map();
 async function fetchHfJson(path, timeoutMs = 16000, outerSignal = null) {
-  let lastErr = null;
-  for (const host of hfApiHosts()) {
+  const cacheKey = String(path || '');
+  const cached = hfJsonCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 120000) return { data: cached.data, host: cached.host };
+  const hosts = hfApiHosts();
+  const limit = Math.max(2500, Math.min(Number(timeoutMs) || 16000, 8000));
+  const requestHost = async (host) => {
     const ctrl = new AbortController();
     const onOuterAbort = () => { try { ctrl.abort(); } catch (e) {} };
     if (outerSignal) {
       if (outerSignal.aborted) ctrl.abort();
       else outerSignal.addEventListener('abort', onOuterAbort, { once: true });
     }
-    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, limit);
     try {
       const res = await fetch(host + path, {
         signal: ctrl.signal,
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) throw new Error('该仓库需要登录或没有访问权限');
-        lastErr = new Error(`服务器返回 ${res.status}`);
-        continue;
+        const err = new Error(res.status === 401 || res.status === 403 ? '该仓库需要登录或没有访问权限' : `服务器返回 ${res.status}`);
+        err.status = res.status;
+        throw err;
       }
       const data = await res.json();
-      state.hfApiHost = host;
       return { data, host };
     } catch (e) {
-      if (outerSignal && outerSignal.aborted) throw e;
-      lastErr = e && e.name === 'AbortError' ? new Error('请求超时') : (e || new Error('网络错误'));
+      if (e && e.name === 'AbortError') { const err = new Error('请求超时'); err.name = 'AbortError'; throw err; }
+      throw e || new Error('网络错误');
     } finally {
       clearTimeout(timer);
       if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
     }
+  };
+  try {
+    const result = await Promise.any(hosts.map(requestHost));
+    state.hfApiHost = result.host;
+    hfJsonCache.set(cacheKey, { at: Date.now(), data: result.data, host: result.host });
+    if (hfJsonCache.size > 30) hfJsonCache.delete(hfJsonCache.keys().next().value);
+    return result;
+  } catch (e) {
+    if (outerSignal && outerSignal.aborted) throw new Error('已取消');
+    const errs = Array.isArray(e && e.errors) ? e.errors : [];
+    const authErr = errs.find(x => x && (x.status === 401 || x.status === 403));
+    if (authErr) throw new Error('该仓库需要登录或没有访问权限');
+    const timeoutErr = errs.find(x => x && x.name === 'AbortError');
+    throw timeoutErr ? new Error('请求超时') : new Error('网络错误');
   }
-  throw lastErr || new Error('网络错误');
 }
 
 async function runOnlineRecSearch(force = false) {
@@ -9816,55 +9833,87 @@ function parseSearchHtmlResults(html, limit = 5) {
   return out;
 }
 
+const webSearchCache = new Map();
+function htmlToReadableText(html) {
+  try {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    doc.querySelectorAll('script,style,noscript,svg,canvas,nav,footer,header,aside,form,iframe,template').forEach(el => el.remove());
+    const main = doc.querySelector('article,main,[role="main"],#content,.content') || doc.body;
+    const text = main ? (main.textContent || '') : '';
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  } catch (e) { return String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
+}
+function parseWebSearchProvider(t, text, q) {
+  if (t.type === 'html') {
+    const results = parseSearchHtmlResults(text, 5);
+    if (results.length) return { query: q, source: t.name, results };
+    return null;
+  }
+  if (t.type === 'markdown') {
+    const raw = String(text || '').trim();
+    if (raw.length <= 40) return null;
+    const lines = raw.split('\n').map(x => x.trim()).filter(x => x.length > 16 && !/^(!?\[|https?:|Markdown Content)/i.test(x)).slice(0, 8);
+    const results = lines.length
+      ? lines.slice(0, 5).map(x => ({ title: '网页摘要', url: '', snippet: x.slice(0, 300) }))
+      : [{ title: '网页摘要', url: '', snippet: raw.slice(0, 700) }];
+    return { query: q, source: t.name, results };
+  }
+  if (t.type === 'wiki') {
+    const data = JSON.parse(text);
+    const results = ((data.query && data.query.search) || []).slice(0, 5).map(r => ({
+      title: r.title || '',
+      url: 'https://zh.wikipedia.org/wiki/' + encodeURIComponent(String(r.title || '').replace(/ /g, '_')),
+      snippet: String(r.snippet || '').replace(/<[^>]+>/g, ''),
+    }));
+    if (results.length) return { query: q, source: 'Wikipedia', results };
+    return null;
+  }
+  return null;
+}
 async function freeWebSearch(query) {
   const q = String(query || '').trim();
   if (!q) throw new Error('搜索关键词为空');
+  const cacheKey = q.toLowerCase();
+  const cached = webSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 120000) return cached.value;
   const encoded = encodeURIComponent(q);
-  const ddgUrl = `https://html.duckduckgo.com/html/?q=${encoded}`;
-  const bingUrl = `https://cn.bing.com/search?q=${encoded}`;
-  const targets = [
-    { name: 'DuckDuckGo', type: 'html', urls: [`https://api.allorigins.win/raw?url=${encodeURIComponent(ddgUrl)}`, ddgUrl] },
-    { name: 'Bing', type: 'html', urls: [`https://api.allorigins.win/raw?url=${encodeURIComponent(bingUrl)}`, bingUrl] },
-    { name: 'Bing · Jina', type: 'markdown', urls: [`https://r.jina.ai/http://www.bing.com/search?q=${encoded}`, `https://r.jina.ai/http://www.baidu.com/s?wd=${encoded}`] },
-    { name: 'Wikipedia', type: 'wiki', urls: [`https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&format=json&origin=*`] },
+  const ddgUrl = 'https://html.duckduckgo.com/html/?q=' + encoded;
+  const bingUrl = 'https://cn.bing.com/search?q=' + encoded;
+  const viaAllOrigins = (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u);
+  const providers = [
+    { name: 'Bing', type: 'html', url: bingUrl, timeout: 5000 },
+    { name: 'DuckDuckGo', type: 'html', url: ddgUrl, timeout: 5000 },
+    { name: 'Bing · 代理', type: 'html', url: viaAllOrigins(bingUrl), timeout: 5500 },
+    { name: 'DuckDuckGo · 代理', type: 'html', url: viaAllOrigins(ddgUrl), timeout: 5500 },
+    { name: 'Bing · Jina', type: 'markdown', url: 'https://r.jina.ai/http://www.bing.com/search?q=' + encoded, timeout: 5500 },
+    { name: '百度 · Jina', type: 'markdown', url: 'https://r.jina.ai/http://www.baidu.com/s?wd=' + encoded, timeout: 5500 },
+    { name: 'Wikipedia', type: 'wiki', url: 'https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encoded + '&srlimit=5&format=json&origin=*', timeout: 4500 },
   ];
+  const raceCtrl = new AbortController();
   const errors = [];
-  for (const t of targets) {
-    for (const url of t.urls) {
-      try {
-        const res = await fetchWithTimeout(url, { headers: { Accept: 'text/html,application/json,text/plain,*/*' } }, 8000);
-        if (!res.ok) { errors.push(`${t.name}: HTTP ${res.status}`); continue; }
-        const text = await res.text();
-        if (t.type === 'html') {
-          const results = parseSearchHtmlResults(text, 5);
-          if (results.length) return { query: q, source: t.name, results };
-          errors.push(`${t.name}: 无结果`);
-        } else if (t.type === 'markdown') {
-          const raw = String(text || '').trim();
-          if (raw.length > 40) {
-            const lines = raw.split('\n').map(x => x.trim()).filter(x => x.length > 16 && !/^(!?\[|https?:|Markdown Content)/i.test(x)).slice(0, 8);
-            const results = lines.length
-              ? lines.slice(0, 5).map(x => ({ title: '网页摘要', url: '', snippet: x.slice(0, 300) }))
-              : [{ title: '网页摘要', url: '', snippet: raw.slice(0, 700) }];
-            return { query: q, source: t.name, results };
-          }
-          errors.push(`${t.name}: 无内容`);
-        } else if (t.type === 'wiki') {
-          const data = JSON.parse(text);
-          const results = ((data.query && data.query.search) || []).slice(0, 5).map(r => ({
-            title: r.title || '',
-            url: `https://zh.wikipedia.org/wiki/${encodeURIComponent(r.title || '')}`,
-            snippet: String(r.snippet || '').replace(/<[^>]+>/g, ''),
-          }));
-          if (results.length) return { query: q, source: 'Wikipedia', results };
-          errors.push('Wikipedia: 无结果');
-        }
-      } catch (e) {
-        errors.push(`${t.name}: ${e && e.name === 'AbortError' ? '超时' : (e && e.message ? e.message : '网络失败')}`);
-      }
+  const runProvider = async (t) => {
+    try {
+      const res = await fetchWithTimeout(t.url, { headers: { Accept: 'text/html,application/json,text/plain,*/*' }, signal: raceCtrl.signal }, t.timeout);
+      if (!res.ok) { errors.push(t.name + ': HTTP ' + res.status); throw new Error('HTTP ' + res.status); }
+      const text = await res.text();
+      const out = parseWebSearchProvider(t, text, q);
+      if (!out) { errors.push(t.name + ': 无结果'); throw new Error('无结果'); }
+      return out;
+    } catch (e) {
+      if (e && e.name === 'AbortError') errors.push(t.name + ': 超时');
+      else errors.push(t.name + ': ' + (e && e.message ? e.message : '失败'));
+      throw e;
     }
+  };
+  try {
+    const winner = await Promise.any(providers.map(runProvider));
+    try { raceCtrl.abort(); } catch (e) {}
+    webSearchCache.set(cacheKey, { at: Date.now(), value: winner });
+    if (webSearchCache.size > 20) webSearchCache.delete(webSearchCache.keys().next().value);
+    return winner;
+  } catch (e) {
+    throw new Error('免费全网搜索暂不可用（' + Array.from(new Set(errors)).slice(0, 3).join('；') + '）');
   }
-  throw new Error(`免费全网搜索暂不可用（${errors.slice(0, 3).join('；')}）`);
 }
 
 function formatSearchResultForPrompt(search) {
@@ -12803,16 +12852,38 @@ async function slExecTool(name, args) {
     try {
       const url = String(args.url || '').trim(); if (!/^https?:\/\//i.test(url)) return { ok: false, error: '需要 http/https 链接' };
       let text = '';
+      let source = '';
       if (window.Android && typeof window.Android.webFetch === 'function') {
         const raw = window.Android.webFetch(url);
-        try { const j = JSON.parse(raw); return j && typeof j === 'object' ? j : { ok: true, content: String(raw || '').slice(0, 12000) }; } catch (e) { text = String(raw || ''); }
+        try { const j = JSON.parse(raw); if (j && typeof j === 'object') return j; text = String(raw || ''); } catch (e) { text = String(raw || ''); }
+        if (text && text.length > 60) source = 'APP 原生抓取';
       }
-      if (!text) {
-        const res = await fetchWithTimeout('https://r.jina.ai/http://' + url.replace(/^https?:\/\//i, ''), { headers: { Accept: 'text/plain' } }, 12000);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        text = await res.text();
+      if (!text || text.length <= 60) {
+        const bare = url.replace(/^https?:\/\//i, '');
+        const webProviders = [
+          { name: 'Jina HTTP', kind: 'text', url: 'https://r.jina.ai/http://' + bare, timeout: 6500 },
+          { name: 'Jina HTTPS', kind: 'text', url: 'https://r.jina.ai/https://' + bare, timeout: 6500 },
+          { name: 'AllOrigins', kind: 'html', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url), timeout: 6500 },
+          { name: 'CodeTabs', kind: 'html', url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url), timeout: 6500 },
+        ];
+        const ctrl2 = new AbortController();
+        const runFetchProvider = async (p) => {
+          const res = await fetchWithTimeout(p.url, { headers: { Accept: p.kind === 'html' ? 'text/html,text/plain,*/*' : 'text/plain,*/*' }, signal: ctrl2.signal }, p.timeout);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const raw = await res.text();
+          let out = p.kind === 'html' ? htmlToReadableText(raw) : String(raw || '').trim();
+          if (!out || out.length < 60) throw new Error('内容过短');
+          return { text: out, source: p.name };
+        };
+        try {
+          const won = await Promise.any(webProviders.map(runFetchProvider));
+          try { ctrl2.abort(); } catch (e) {}
+          text = won.text; source = won.source;
+        } catch (e) {
+          if (!text) throw new Error('抓取失败：所有通道均超时或无内容');
+        }
       }
-      return { ok: true, url, content: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 12000) };
+      return { ok: true, url, source: source || 'web', content: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 12000) };
     } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
   }
   if (name === 'web_open') {
