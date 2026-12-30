@@ -53,20 +53,20 @@ public final class JellyNavBar extends LinearLayout {
     private static final String PREF_THEME = "theme_mode";
     private static volatile int sWebPadDp = 84;
 
-    private static final int DEF_BG_LIGHT = 0x66E6E6E6;
-    private static final int DEF_BG_DARK = 0x66000000;
-    private static final int DEF_STROKE_LIGHT = 0x66FFFFFF;
-    private static final int DEF_STROKE_DARK = 0x4DFFFFFF;
-    private static final int DEF_ICON_LIGHT = 0xCC2E2E2E;
-    private static final int DEF_ICON_LIGHT_SEL = 0xFF7A7A7A;
+    private static final int DEF_BG_LIGHT = 0x0DE6E6E6;
+    private static final int DEF_BG_DARK = 0x0DE6E6E6;
+    private static final int DEF_STROKE_LIGHT = 0x1FFFFFFF;
+    private static final int DEF_STROKE_DARK = 0x1FFFFFFF;
+    private static final int DEF_ICON_LIGHT = 0xD9E6E6E6;
+    private static final int DEF_ICON_LIGHT_SEL = 0xFFFFFFFF;
     private static final int DEF_ICON_DARK = 0xFFD9D9D9;
     private static final int DEF_ICON_DARK_SEL = 0xFFFFFFFF;
-    private static final int DEF_IND_LIGHT = 0x4DFFFFFF;
-    private static final int DEF_IND_DARK = 0x3DFFFFFF;
-    private static final int DEF_IND_STROKE_LIGHT = 0x80FFFFFF;
-    private static final int DEF_IND_STROKE_DARK = 0x59FFFFFF;
-    private static final int DEF_HL_LIGHT = 0x3DFFFFFF;
-    private static final int DEF_HL_DARK = 0x14FFFFFF;
+    private static final int DEF_IND_LIGHT = 0x0AFFFFFF;
+    private static final int DEF_IND_DARK = 0x0AFFFFFF;
+    private static final int DEF_IND_STROKE_LIGHT = 0x2EFFFFFF;
+    private static final int DEF_IND_STROKE_DARK = 0x2EFFFFFF;
+    private static final int DEF_HL_LIGHT = 0x0DFFFFFF;
+    private static final int DEF_HL_DARK = 0x0DFFFFFF;
 
     private final float density;
     private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -426,6 +426,16 @@ public final class JellyNavBar extends LinearLayout {
             canvas.drawRoundRect(indicatorRect, rad, rad, indicatorEdgePaint);
         }
         super.dispatchDraw(canvas);
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        try {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE) {
+                NavAutoHide.onBarTouch(getContext());
+            }
+        } catch (Throwable ignore) {}
+        return super.dispatchTouchEvent(event);
     }
 
     @Override public boolean onTouchEvent(android.view.MotionEvent event) {

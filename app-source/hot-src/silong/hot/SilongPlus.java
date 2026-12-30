@@ -25,7 +25,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.PixelCopy;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -58,11 +57,11 @@ public final class SilongPlus {
     private static final String KEY_MASK = "compact_mask";
     private static final String KEY_LAST = "compact_last";
 
-    private static final int COL_BG = 0xCC1A1A1A;
-    private static final int COL_BTN = 0x661F1F1F;
-    private static final int COL_BTN_STROKE = 0x4DFFFFFF;
-    private static final int COL_CARD = 0x661F1F1F;
-    private static final int COL_CARD_STROKE = 0x4DFFFFFF;
+    private static final int COL_BG = 0x661A1A1A;
+    private static final int COL_BTN = 0x331F1F1F;
+    private static final int COL_BTN_STROKE = 0x2EFFFFFF;
+    private static final int COL_CARD = 0x331F1F1F;
+    private static final int COL_CARD_STROKE = 0x2EFFFFFF;
     private static final int COL_ACCENT = 0xFFE0E0E0;
     private static final int COL_ACCENT_LIGHT = 0xFFECECEC;
     private static final int COL_TEXT = 0xFFECECEC;
@@ -313,7 +312,7 @@ public final class SilongPlus {
         confirm.setTextColor(Color.WHITE);
         confirm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         confirm.setTypeface(null, android.graphics.Typeface.BOLD);
-        confirm.setBackground(ripple(0x4DFFFFFF, dp(a, 13), 0x66FFFFFF));
+        confirm.setBackground(ripple(0x2EFFFFFF, dp(a, 13), 0x66FFFFFF));
         confirm.setElevation(dp(a, 3));
         confirm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -588,8 +587,17 @@ public final class SilongPlus {
             });
         }
 
+        /** 11.3.7：页面滑动桥：通知原生重新唤出底部导航栏（也兼容内层滚动容器）。 */
+        @JavascriptInterface
+        public void navScroll() {
+            final WebView w = wv;
+            if (w == null) return;
+            try { NavAutoHide.onWebViewScrolled(w); } catch (Throwable ignore) {}
+        }
+
         /** 11.3.5：异步截取当前窗口像素，返回每个被选元素的真实颜色网格（红花/绿叶等原始色彩），
-         *  供网页端按位置生成粉碎粒子；失败时回退 CSS 颜色，不影响屏蔽本身。 */
+         *  供网页端按位置生成粉碎粒子；失败时回退 CSS 颜色，不影响屏蔽本身。
+         *  11.3.7：PixelCopy 改为反射调用并限制 API 26+，避免 Android 7/8 启动校验 NoClassDefFoundError。 */
         @JavascriptInterface
         public void sampleColors(final String itemsJson, final String cbId) {
             final Activity a = act;
@@ -605,29 +613,47 @@ public final class SilongPlus {
                         if (dw <= 0 || dh <= 0) { replyColors(w, cbId, "[]"); return; }
                         try {
                             final Bitmap bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888);
-                            if (android.os.Build.VERSION.SDK_INT >= 24) {
-                                try {
-                                    Rect src = new Rect(0, 0, dw, dh);
-                                    PixelCopy.request(a.getWindow(), src, bmp, new PixelCopy.OnPixelCopyFinishedListener() {
-                                        @Override public void onPixelCopyFinished(int result) {
-                                            try {
-                                                if (result == PixelCopy.SUCCESS) {
-                                                    String out = sampleItems(bmp, loc[0], loc[1], w.getScale(), itemsJson);
-                                                    replyColors(w, cbId, out);
-                                                } else {
-                                                    fallbackDrawColors(w, itemsJson, cbId);
-                                                }
-                                            } catch (Throwable t) { replyColors(w, cbId, "[]"); }
-                                        }
-                                    }, new Handler(Looper.getMainLooper()));
-                                    return;
-                                } catch (Throwable ignore) {}
+                            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                                if (requestPixelCopy(a, w, loc, dw, dh, bmp, itemsJson, cbId)) return;
                             }
                         } catch (Throwable ignore) {}
                         fallbackDrawColors(w, itemsJson, cbId);
                     } catch (Throwable t) { replyColors(w, cbId, "[]"); }
                 }
             });
+        }
+
+        private boolean requestPixelCopy(final Activity a, final WebView w, final int[] loc,
+                                         final int dw, final int dh, final Bitmap bmp,
+                                         final String itemsJson, final String cbId) {
+            try {
+                if (a.getWindow() == null) return false;
+                Class<?> pc = Class.forName("android.view.PixelCopy");
+                Class<?> listenerCls = Class.forName("android.view.PixelCopy$OnPixelCopyFinishedListener");
+                Object listener = java.lang.reflect.Proxy.newProxyInstance(
+                        listenerCls.getClassLoader(), new Class<?>[]{listenerCls},
+                        new java.lang.reflect.InvocationHandler() {
+                            @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                                try {
+                                    int result = (args != null && args.length > 0 && args[0] instanceof Integer) ? (Integer) args[0] : -1;
+                                    if (result == 0) { // PixelCopy.SUCCESS
+                                        String out = sampleItems(bmp, loc[0], loc[1], w.getScale(), itemsJson);
+                                        replyColors(w, cbId, out);
+                                    } else {
+                                        fallbackDrawColors(w, itemsJson, cbId);
+                                    }
+                                } catch (Throwable t) { replyColors(w, cbId, "[]"); }
+                                return null;
+                            }
+                        });
+                java.lang.reflect.Method req = pc.getMethod("request", android.view.Window.class, Rect.class,
+                        Bitmap.class, listenerCls, Handler.class);
+                req.invoke(null, a.getWindow(), new Rect(0, 0, dw, dh), bmp, listener,
+                        new Handler(Looper.getMainLooper()));
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
         }
 
         private void fallbackDrawColors(final WebView w, final String itemsJson, final String cbId) {

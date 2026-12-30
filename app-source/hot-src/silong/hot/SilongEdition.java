@@ -70,9 +70,9 @@ public final class SilongEdition {
     private static final String MIRROR_URL = "https://haku-gen.github.io/Gay.Pro/mirror.json";
     private static final String BASE_URL = "https://haku-gen.github.io/Gay.Pro/";
 
-    private static final int COL_BG = 0xCC1A1A1A;
-    private static final int COL_CARD = 0x661F1F1F;
-    private static final int COL_LINE = 0x4DFFFFFF;
+    private static final int COL_BG = 0x661A1A1A;
+    private static final int COL_CARD = 0x331F1F1F;
+    private static final int COL_LINE = 0x2EFFFFFF;
     private static final int COL_TEXT = 0xFFECECEC;
     private static final int COL_MUTED = 0xFFB3B3B3;
     private static final int COL_ACCENT = 0xFFE0E0E0;
@@ -450,14 +450,14 @@ public final class SilongEdition {
         mode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         mode.setTypeface(Typeface.DEFAULT_BOLD);
         mode.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 6));
-        mode.setBackground(cardBg(a, 0x661F1F1F, 0x4DFFFFFF, 12));
+        mode.setBackground(cardBg(a, 0x331F1F1F, 0x2EFFFFFF, 12));
         content.addView(mode);
 
         final TextView status = new TextView(a);
         status.setTextColor(COL_MUTED);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         status.setPadding(dp(a, 12), 0, dp(a, 12), dp(a, 10));
-        status.setBackground(cardBg(a, 0x661F1F1F, 0x4DFFFFFF, 12));
+        status.setBackground(cardBg(a, 0x331F1F1F, 0x2EFFFFFF, 12));
         content.addView(status);
 
         final ProgressBar pb = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
@@ -896,7 +896,7 @@ public final class SilongEdition {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 10));
-                row.setBackground(cardBg(a, 0x661F1F1F, 0x4DFFFFFF, 12));
+                row.setBackground(cardBg(a, 0x331F1F1F, 0x2EFFFFFF, 12));
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
                 rlp.bottomMargin = dp(a, 8);
                 row.setLayoutParams(rlp);

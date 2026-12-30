@@ -119,7 +119,7 @@ public final class HotRuntime {
         try {
             int code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode;
             if (sp.getInt("apk_version_code", -1) != code) {
-                sp.edit().remove("dex_version").remove("dex_path").remove("ui_version").remove("ui_dir").putInt("apk_version_code", code).apply();
+                sp.edit().remove("dex_version").remove("dex_path").remove("ui_version").remove("ui_dir").remove("boot_pending_dex").putInt("apk_version_code", code).apply();
                 try { deleteRec(new File(hotRoot(c), "ui")); } catch (Throwable ignore) {}
                 try {
                     File dd = new File(hotRoot(c), "dex");
@@ -128,18 +128,40 @@ public final class HotRuntime {
                 } catch (Throwable ignore) {}
             }
         } catch (Throwable ignore) {}
-        currentDexVersion = sp.getLong("dex_version", 1L);
+        String storedDexPath = sp.getString("dex_path", "");
+        String pendingBootDex = sp.getString("boot_pending_dex", "");
+        // 11.3.7 启动安全阀：若上一次冷启动已加载远程热更 DEX，但在健康确认（约 1.2 秒）之前闪退，
+        // 说明该远程 DEX 与当前设备不兼容；本次直接丢弃并回退 APK 内置 bootstrap，杜绝启动闪退循环。
+        if (pendingBootDex != null && pendingBootDex.length() > 0
+                && pendingBootDex.equals(storedDexPath)) {
+            try { File bad = new File(pendingBootDex); if (bad.isFile()) bad.delete(); } catch (Throwable ignore) {}
+            sp.edit().remove("dex_version").remove("dex_path").remove("boot_pending_dex")
+                    .putString("last_error", "检测到热更模块上次启动异常，已自动回退内置模块").apply();
+            storedDexPath = "";
+            currentDexVersion = 1L;
+        } else {
+            currentDexVersion = sp.getLong("dex_version", 1L);
+            if (pendingBootDex != null && pendingBootDex.length() > 0) {
+                sp.edit().remove("boot_pending_dex").apply();
+            }
+        }
         currentUiVersion = sp.getLong("ui_version", 0L);
         File ui = new File(sp.getString("ui_dir", ""));
         if (ui.isDirectory() && new File(ui, "index.html").isFile()) activeUiDir = ui;
 
-        File activeDex = new File(sp.getString("dex_path", ""));
+        File activeDex = new File(storedDexPath);
         DexClassLoader loaded = null;
+        boolean remoteLoaded = false;
         if (activeDex.isFile()) {
             try {
                 loaded = createLoader(activeDex, currentDexVersion);
+                remoteLoaded = true;
             } catch (Throwable t) {
-                sp.edit().putString("last_error", "远程DEX加载失败，已回退内置模块: " + t.getClass().getSimpleName()).apply();
+                try { if (activeDex.isFile()) activeDex.delete(); } catch (Throwable ignore) {}
+                sp.edit().remove("dex_version").remove("dex_path").remove("boot_pending_dex")
+                        .putString("last_error", "远程DEX加载失败，已回退内置模块: " + t.getClass().getSimpleName()).apply();
+                currentDexVersion = 1L;
+                loaded = null;
             }
         }
         if (loaded == null) {
@@ -148,12 +170,22 @@ public final class HotRuntime {
                 currentDexVersion = 1L;
                 loaded = createLoader(boot, 1L);
                 activeDex = boot;
+                remoteLoaded = false;
             } catch (Throwable t) {
-                sp.edit().putString("last_error", "内置热更模块加载失败: " + t.getMessage()).apply();
+                sp.edit().remove("boot_pending_dex")
+                        .putString("last_error", "内置热更模块加载失败: " + t.getMessage()).apply();
             }
         }
         loader = loaded;
-        try { if (activeDex != null && activeDex.isFile()) cleanupOldDex(new File(hotRoot(c), "dex"), activeDex); } catch (Throwable ignore) {}
+        if (loaded != null) {
+            if (remoteLoaded && activeDex != null && activeDex.isFile()) {
+                // 标记本次尝试加载的是远程 DEX；只有应用健康存活约 1.2 秒后才会清除该标记。
+                sp.edit().putString("boot_pending_dex", activeDex.getAbsolutePath()).apply();
+            } else {
+                sp.edit().remove("boot_pending_dex").apply();
+            }
+            try { if (activeDex != null && activeDex.isFile()) cleanupOldDex(new File(hotRoot(c), "dex"), activeDex); } catch (Throwable ignore) {}
+        }
     }
 
     private static File ensureBootstrap(Context c) throws Exception {
@@ -187,6 +219,15 @@ public final class HotRuntime {
         dl.loadClass(HOT_PACKAGE + "UiV2Helper");
         dl.loadClass(HOT_PACKAGE + "SilongNative");
         return dl;
+    }
+
+    /** 应用完成启动并健康存活后调用：清除远程 DEX 启动保护标记，下次可继续正常加载热更模块。 */
+    public static void markBootHealthy() {
+        try {
+            Context c = appContext;
+            if (c == null) return;
+            prefs(c).edit().remove("boot_pending_dex").apply();
+        } catch (Throwable ignore) {}
     }
 
     public static File uiOverrideFile(Context c, String rel) {
@@ -325,7 +366,10 @@ public final class HotRuntime {
         }
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
-                if (!activity.isFinishing()) checkNow(activity, false);
+                if (!activity.isFinishing()) {
+                    try { markBootHealthy(); } catch (Throwable ignore) {}
+                    checkNow(activity, false);
+                }
             }
         }, 1200L);
     }

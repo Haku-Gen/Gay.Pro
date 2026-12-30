@@ -48,8 +48,8 @@ import java.util.regex.Pattern;
  * Serves the SillyTavern-style UI and OpenAI-compatible local/remote chat APIs.
  */
 public final class TavernServer {
-    public static final String VERSION = "11.3.6";
-    public static final String WEB_VERSION = "11.3.6";
+    public static final String VERSION = "11.3.7";
+    public static final String WEB_VERSION = "11.3.7";
     private static final int[] PORTS = new int[]{18090, 18091, 18092, 18093, 18094, 18095};
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean AUTO_LOADING = new AtomicBoolean(false);

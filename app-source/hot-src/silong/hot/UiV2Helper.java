@@ -27,6 +27,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Switch;
+import android.text.TextWatcher;
+import android.text.InputType;
+import android.text.Editable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -83,14 +87,14 @@ import java.util.WeakHashMap;
  */
 public final class UiV2Helper {
     // 11.3.4：原生 UI 改成半透明深灰玻璃 + 浅灰图标/文字，不再使用紫色底或紫色描边
-    private static final int COL_BG = 0xCC1A1A1A;
-    private static final int COL_BAR = 0xCC1E1E1E;
-    private static final int COL_BTN = 0x661F1F1F;
-    private static final int COL_BTN2 = 0x80171717;
-    private static final int COL_BTN3 = 0x662A2A2A;
-    private static final int COL_BTN_STROKE = 0x4DFFFFFF;
-    private static final int COL_CARD = 0x661F1F1F;
-    private static final int COL_CARD_STROKE = 0x4DFFFFFF;
+    private static final int COL_BG = 0x661A1A1A;
+    private static final int COL_BAR = 0x661E1E1E;
+    private static final int COL_BTN = 0x331F1F1F;
+    private static final int COL_BTN2 = 0x40171717;
+    private static final int COL_BTN3 = 0x332A2A2A;
+    private static final int COL_BTN_STROKE = 0x2EFFFFFF;
+    private static final int COL_CARD = 0x331F1F1F;
+    private static final int COL_CARD_STROKE = 0x2EFFFFFF;
     private static final int COL_ACCENT = 0xFFE0E0E0;
     private static final int COL_ACCENT_LIGHT = 0xFFECECEC;
     private static final int COL_DANGER = 0xFFFF8A9E;
@@ -98,7 +102,7 @@ public final class UiV2Helper {
     private static final int COL_ICON = 0xFFD6D6D6;
     private static final int COL_TEXT = 0xFFECECEC;
     private static final int COL_MUTED = 0xFFB3B3B3;
-    private static final int GLASS_EDGE = 0x4DFFFFFF;
+    private static final int GLASS_EDGE = 0x2EFFFFFF;
 
     private static final WeakHashMap<Activity, View> QUICK_PANELS = new WeakHashMap<Activity, View>();
 
@@ -293,6 +297,7 @@ public final class UiV2Helper {
                         bar.requestApplyInsets();
                     }
                 } catch (Throwable ignore) {}
+                try { NavAutoHide.attach(a, bar); } catch (Throwable ignore) {}
             }
         });
     }
@@ -512,7 +517,9 @@ public final class UiV2Helper {
 
     private static void dismissQuick(Activity a) {
         View v = QUICK_PANELS.get(a);
+        boolean wasOpen = v != null && v.getVisibility() != View.GONE;
         if (v != null && v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+        if (wasOpen) { try { NavAutoHide.setQuickPanelOpen(a, false); } catch (Throwable ignore) {} }
     }
 
     public static void openInternalPage(Activity a, String path) {
@@ -779,7 +786,7 @@ public final class UiV2Helper {
     private static LinearLayout buildQuickPanel(final Activity a) {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(topBg(0xCC1A1A1A, dp(a, 16), GLASS_EDGE));
+        root.setBackground(topBg(0x661A1A1A, dp(a, 16), GLASS_EDGE));
         root.setPadding(dp(a, 14), dp(a, 5), dp(a, 14), dp(a, 8));
         root.setElevation(dp(a, 6));
         root.setClickable(true);
@@ -850,7 +857,7 @@ public final class UiV2Helper {
                 quickItem(a, "▣", "标签管理", new Runnable() { @Override public void run() { call0(a, "showTabManager"); } }),
                 quickItem(a, "⟳", "刷新页面", new Runnable() { @Override public void run() { call0(a, "onNavRefreshClick"); } }),
                 quickItem(a, "⌂", "回主页", new Runnable() { @Override public void run() { call0(a, "onNavHomeClick"); } }),
-                quickItem(a, "▢", "全屏模式", new Runnable() { @Override public void run() { call0(a, "hideNavBar"); } }),
+                quickItem(a, "调", "菜单设置", new Runnable() { @Override public void run() { showMenuSettingsDialog(a); } }),
                 quickItem(a, "▤", "精简模式", new Runnable() { @Override public void run() { SilongPlus.openCompactDialog(a); } }),
                 quickItem(a, "译", "翻译", new Runnable() { @Override public void run() { showTranslateDialog(a); } }),
                 quickItem(a, "具", "工具大全", new Runnable() { @Override public void run() { openInternalPage(a, "apps/tools/index.html"); } }),
@@ -1000,6 +1007,7 @@ public final class UiV2Helper {
         View panel = QUICK_PANELS.get(a);
         if (panel != null && panel.getParent() == host && panel.getVisibility() == View.VISIBLE) {
             panel.setVisibility(View.GONE);
+            try { NavAutoHide.setQuickPanelOpen(a, false); } catch (Throwable ignore) {}
             return;
         }
         if (panel != null && panel.getParent() instanceof ViewGroup && panel.getParent() != host) {
@@ -1017,6 +1025,7 @@ public final class UiV2Helper {
             }
             panel.setVisibility(View.VISIBLE);
             positionQuickPanel(a, panel);
+            try { NavAutoHide.setQuickPanelOpen(a, true); } catch (Throwable ignore) {}
         } else {
             if (panel.getParent() != host) {
                 int idx = host.getChildCount();
@@ -1026,6 +1035,7 @@ public final class UiV2Helper {
                 host.addView(panel, idx, new LinearLayout.LayoutParams(-1, -2));
             }
             panel.setVisibility(View.VISIBLE);
+            try { NavAutoHide.setQuickPanelOpen(a, true); } catch (Throwable ignore) {}
         }
     }
 
@@ -1554,10 +1564,10 @@ public final class UiV2Helper {
         if (a == null || d == null || d.getWindow() == null) return;
         try {
             Window w = d.getWindow();
-            w.setBackgroundDrawable(settingsBg(0x991A1A1A, GLASS_EDGE, 22, a));
+            w.setBackgroundDrawable(settingsBg(0x661A1A1A, GLASS_EDGE, 22, a));
             View decor = w.getDecorView();
             View content = decor.findViewById(android.R.id.content);
-            android.graphics.drawable.Drawable glass = settingsBg(0x991A1A1A, GLASS_EDGE, 22, a);
+            android.graphics.drawable.Drawable glass = settingsBg(0x661A1A1A, GLASS_EDGE, 22, a);
             if (content != null) {
                 content.setBackgroundColor(Color.TRANSPARENT);
                 if (content instanceof ViewGroup) {
@@ -1584,8 +1594,8 @@ public final class UiV2Helper {
         int al = Color.alpha(col);
         int r = Color.red(col), g = Color.green(col), b = Color.blue(col);
         int avg = (r + g + b) / 3;
-        if (avg < 80) return Color.argb(Math.min(al, 0x99), 0x1F, 0x1F, 0x1F);
-        if (avg < 170) return Color.argb(Math.min(al, 0x99), 0x3A, 0x3A, 0x3A);
+        if (avg < 80) return Color.argb(Math.min(al, 0x66), 0x1F, 0x1F, 0x1F);
+        if (avg < 170) return Color.argb(Math.min(al, 0x66), 0x3A, 0x3A, 0x3A);
         return Color.argb(al, 0xEC, 0xEC, 0xEC);
     }
 
@@ -1903,7 +1913,7 @@ public final class UiV2Helper {
 
     private static GradientDrawable dialogBg(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xCC262626, 0xCC1C1C1C, 0xCC151515});
+                new int[]{0x66262626, 0x661C1C1C, 0x66151515});
         g.setShape(GradientDrawable.RECTANGLE);
         g.setCornerRadius(dp(c, radiusDp));
         g.setStroke(Math.max(1, dp(c, 1)), GLASS_EDGE);
@@ -1918,7 +1928,7 @@ public final class UiV2Helper {
                 EditText et = (EditText) v;
                 et.setTextColor(COL_TEXT);
                 et.setHintTextColor(COL_MUTED);
-                et.setBackground(bg(0x66101010, dp(c, 10), GLASS_EDGE));
+                et.setBackground(bg(0x33101010, dp(c, 10), GLASS_EDGE));
                 et.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
                 et.setElevation(dp(c, 1.5f));
             } else if (v instanceof Button) {
@@ -2146,6 +2156,7 @@ public final class UiV2Helper {
      */
     public static void onMainResume(final Activity a) {
         if (a == null) return;
+        try { NavAutoHide.onResume(a); } catch (Throwable ignore) {}
         try { HotRuntime.onForeground(a); } catch (Throwable ignore) {}
         final long now = System.currentTimeMillis();
         final long away = MAIN_PAUSED_AT > 0 ? (now - MAIN_PAUSED_AT) : 0L;
@@ -2656,6 +2667,329 @@ public final class UiV2Helper {
     }
 
     /** 把「常用入口」里的全部按钮收集后按使用频率重排为三等分 / 二等分 / 满行栅格，杜绝多余空位。 */
+    /** 11.3.7：独立半透明弹窗页「菜单设置」：自动隐藏开关 / 隐藏触发时间 / 全屏模式。 */
+    public static void showMenuSettingsDialog(final Activity a) {
+        if (a == null || a.isFinishing()) return;
+        try {
+            final Dialog dlg = new Dialog(a);
+            final LinearLayout root = new LinearLayout(a);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 14));
+            root.setBackground(settingsBg(0x661A1A1A, GLASS_EDGE, 20, a));
+            root.setElevation(dp(a, 8));
+
+            LinearLayout header = new LinearLayout(a);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(a);
+            title.setText("菜单设置");
+            title.setTextColor(COL_TEXT);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView closeBtn = new TextView(a);
+            closeBtn.setText("×");
+            closeBtn.setTextColor(COL_MUTED);
+            closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            closeBtn.setGravity(Gravity.CENTER);
+            closeBtn.setClickable(true);
+            closeBtn.setPadding(dp(a, 8), dp(a, 2), dp(a, 8), dp(a, 4));
+            closeBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { try { dlg.dismiss(); } catch (Throwable ignore) {} }
+            });
+            header.addView(closeBtn, new LinearLayout.LayoutParams(dp(a, 38), dp(a, 38)));
+            root.addView(header);
+
+            TextView sub = new TextView(a);
+            sub.setText("控制底部导航栏的自动隐藏与全屏行为，立即生效");
+            sub.setTextColor(COL_MUTED);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            sub.setPadding(0, dp(a, 2), 0, dp(a, 12));
+            root.addView(sub);
+
+            ScrollView sv = new ScrollView(a);
+            sv.setFillViewport(true);
+            LinearLayout content = new LinearLayout(a);
+            content.setOrientation(LinearLayout.VERTICAL);
+            sv.addView(content, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            // 1. 自动隐藏
+            LinearLayout card1 = new LinearLayout(a);
+            card1.setOrientation(LinearLayout.VERTICAL);
+            card1.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            card1.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            LinearLayout row1 = new LinearLayout(a);
+            row1.setOrientation(LinearLayout.HORIZONTAL);
+            row1.setGravity(Gravity.CENTER_VERTICAL);
+            TextView t1 = new TextView(a);
+            t1.setText("自动隐藏底部导航栏");
+            t1.setTextColor(COL_TEXT);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            t1.setTypeface(null, android.graphics.Typeface.BOLD);
+            row1.addView(t1, new LinearLayout.LayoutParams(0, -2, 1f));
+            final Switch swAuto = new Switch(a);
+            styleGraySwitch(swAuto);
+            swAuto.setChecked(NavAutoHide.isAutoHideEnabled(a));
+            row1.addView(swAuto, new LinearLayout.LayoutParams(-2, -2));
+            card1.addView(row1);
+            final TextView d1 = new TextView(a);
+            d1.setTextColor(COL_MUTED);
+            d1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            d1.setPadding(0, dp(a, 5), 0, 0);
+            card1.addView(d1);
+            LinearLayout.LayoutParams c1lp = new LinearLayout.LayoutParams(-1, -2);
+            c1lp.bottomMargin = dp(a, 10);
+            content.addView(card1, c1lp);
+
+            // 2. 隐藏触发时间
+            final LinearLayout card2 = new LinearLayout(a);
+            card2.setOrientation(LinearLayout.VERTICAL);
+            card2.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            card2.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            TextView t2 = new TextView(a);
+            t2.setText("隐藏触发时间");
+            t2.setTextColor(COL_TEXT);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            t2.setTypeface(null, android.graphics.Typeface.BOLD);
+            card2.addView(t2);
+            final TextView d2 = new TextView(a);
+            d2.setTextColor(COL_MUTED);
+            d2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            d2.setPadding(0, dp(a, 4), 0, dp(a, 8));
+            card2.addView(d2);
+
+            LinearLayout timeRow = new LinearLayout(a);
+            timeRow.setOrientation(LinearLayout.HORIZONTAL);
+            timeRow.setGravity(Gravity.CENTER_VERTICAL);
+            final EditText et = new EditText(a);
+            et.setInputType(InputType.TYPE_CLASS_NUMBER);
+            et.setSingleLine(true);
+            et.setText(String.valueOf(NavAutoHide.getTimeoutSec(a)));
+            et.setTextColor(COL_TEXT);
+            et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            et.setGravity(Gravity.CENTER);
+            et.setPadding(dp(a, 6), 0, dp(a, 6), 0);
+            et.setSelectAllOnFocus(true);
+            et.setBackground(settingsBg(0x33101010, GLASS_EDGE, 10, a));
+            timeRow.addView(et, new LinearLayout.LayoutParams(0, dp(a, 42), 1f));
+            TextView unit = new TextView(a);
+            unit.setText("秒");
+            unit.setTextColor(COL_MUTED);
+            unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            unit.setPadding(dp(a, 8), 0, dp(a, 8), 0);
+            timeRow.addView(unit, new LinearLayout.LayoutParams(-2, -2));
+            Button applyBtn = new Button(a);
+            applyBtn.setText("应用");
+            styleSettingsBorderedButton(a, applyBtn);
+            applyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            applyBtn.setPadding(dp(a, 12), 0, dp(a, 12), 0);
+            applyBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (applyNavTimeoutInput(a, et, true)) refreshMenuSettingsTexts(a, d1, d2);
+                }
+            });
+            timeRow.addView(applyBtn, new LinearLayout.LayoutParams(-2, dp(a, 42)));
+            card2.addView(timeRow);
+
+            LinearLayout presetRow = new LinearLayout(a);
+            presetRow.setOrientation(LinearLayout.HORIZONTAL);
+            presetRow.setGravity(Gravity.CENTER_VERTICAL);
+            final long[] presets = new long[]{1L, 3L, 5L, 10L, 30L};
+            for (int i = 0; i < presets.length; i++) {
+                final long pv = presets[i];
+                Button pb = new Button(a);
+                pb.setText(pv + "秒");
+                styleSettingsBorderedButton(a, pb);
+                pb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                pb.setPadding(dp(a, 2), 0, dp(a, 2), 0);
+                bp_fix(pb);
+                pb.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        et.setText(String.valueOf(pv));
+                        try { et.setSelection(et.getText().length()); } catch (Throwable ignore) {}
+                        NavAutoHide.setTimeoutSec(a, pv);
+                        refreshMenuSettingsTexts(a, d1, d2);
+                    }
+                });
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, dp(a, 32), 1f);
+                plp.leftMargin = i == 0 ? 0 : dp(a, 5);
+                presetRow.addView(pb, plp);
+            }
+            LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(-1, -2);
+            prlp.topMargin = dp(a, 8);
+            card2.addView(presetRow, prlp);
+            LinearLayout.LayoutParams c2lp = new LinearLayout.LayoutParams(-1, -2);
+            c2lp.bottomMargin = dp(a, 10);
+            content.addView(card2, c2lp);
+
+            // 3. 全屏模式（与菜单设置融合）
+            LinearLayout card3 = new LinearLayout(a);
+            card3.setOrientation(LinearLayout.VERTICAL);
+            card3.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            card3.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            LinearLayout row3 = new LinearLayout(a);
+            row3.setOrientation(LinearLayout.HORIZONTAL);
+            row3.setGravity(Gravity.CENTER_VERTICAL);
+            TextView t3 = new TextView(a);
+            t3.setText("全屏模式");
+            t3.setTextColor(COL_TEXT);
+            t3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            t3.setTypeface(null, android.graphics.Typeface.BOLD);
+            row3.addView(t3, new LinearLayout.LayoutParams(0, -2, 1f));
+            final Switch swFull = new Switch(a);
+            styleGraySwitch(swFull);
+            swFull.setChecked(NavAutoHide.isFullscreen(a));
+            row3.addView(swFull, new LinearLayout.LayoutParams(-2, -2));
+            card3.addView(row3);
+            final TextView d3 = new TextView(a);
+            d3.setTextColor(COL_MUTED);
+            d3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            d3.setPadding(0, dp(a, 5), 0, 0);
+            card3.addView(d3);
+            content.addView(card3, new LinearLayout.LayoutParams(-1, -2));
+
+            refreshMenuSettingsTexts(a, d1, d2);
+            try {
+                d3.setText(NavAutoHide.isFullscreen(a)
+                        ? "已开启：底栏立即隐藏、不走计时器；手动滑动页面才会重新唤出底栏。"
+                        : "未开启：按自动隐藏设置工作，无操作超时后收起底栏。");
+            } catch (Throwable ignore) {}
+
+            swAuto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    NavAutoHide.setAutoHideEnabled(a, isChecked);
+                    refreshMenuSettingsTexts(a, d1, d2);
+                }
+            });
+            swFull.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    NavAutoHide.setFullscreen(a, isChecked);
+                    try {
+                        d3.setText(isChecked
+                                ? "已开启：底栏立即隐藏、不走计时器；手动滑动页面才会重新唤出底栏。"
+                                : "未开启：按自动隐藏设置工作，无操作超时后收起底栏。");
+                    } catch (Throwable ignore) {}
+                    refreshMenuSettingsTexts(a, d1, d2);
+                }
+            });
+
+            et.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    try {
+                        String raw = s == null ? "" : s.toString().trim();
+                        if (raw.length() == 0) return;
+                        long v = Long.parseLong(raw);
+                        if (v < 1L) return;
+                        NavAutoHide.setTimeoutSec(a, v);
+                        refreshMenuSettingsTexts(a, d1, d2);
+                    } catch (Throwable ignore) {}
+                }
+            });
+
+            root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            Button doneBtn = new Button(a);
+            doneBtn.setText("完成");
+            styleSettingsBorderedButton(a, doneBtn);
+            doneBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            doneBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+            doneBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (applyNavTimeoutInput(a, et, false)) {
+                        try { dlg.dismiss(); } catch (Throwable ignore) {}
+                    } else {
+                        applyNavTimeoutInput(a, et, true);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 44));
+            dlp.topMargin = dp(a, 12);
+            root.addView(doneBtn, dlp);
+
+            dlg.setContentView(root);
+            Window win = dlg.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                WindowManager.LayoutParams lp = win.getAttributes();
+                int sw = a.getResources().getDisplayMetrics().widthPixels;
+                int sh = a.getResources().getDisplayMetrics().heightPixels;
+                lp.width = (int) Math.min(sw * 0.92f, dp(a, 420));
+                lp.height = (int) (sh * 0.80f);
+                lp.dimAmount = 0.55f;
+                win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                win.setAttributes(lp);
+            }
+            dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                @Override public void onDismiss(android.content.DialogInterface dialog) {
+                    try { applyNavTimeoutInput(a, et, false); } catch (Throwable ignore) {}
+                    try { NavAutoHide.endHold(a); } catch (Throwable ignore) {}
+                }
+            });
+            NavAutoHide.beginHold(a);
+            dlg.show();
+        } catch (Throwable t) {
+            toast(a, "菜单设置打开失败：" + String.valueOf(t.getMessage()));
+            try { NavAutoHide.endHold(a); } catch (Throwable ignore) {}
+        }
+    }
+
+    private static void bp_fix(Button b) {
+        if (b == null) return;
+        try { b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0); } catch (Throwable ignore) {}
+    }
+
+    private static void refreshMenuSettingsTexts(Activity a, TextView d1, TextView d2) {
+        try {
+            long sec = NavAutoHide.getTimeoutSec(a);
+            boolean on = NavAutoHide.isAutoHideEnabled(a);
+            if (d2 != null) d2.setText("无人操作超过设定时间后自动隐藏；最低 1 秒，最高不设上限（当前 " + sec + " 秒，默认 5 秒）。");
+            if (d1 != null) d1.setText(on
+                    ? "默认开启：无操作超过 " + sec + " 秒后自动收起，滑动页面或触摸时再次显现。"
+                    : "已关闭：底部导航栏始终显示，不会自动收起。");
+        } catch (Throwable ignore) {}
+    }
+
+    private static boolean applyNavTimeoutInput(Activity a, EditText et, boolean notify) {
+        try {
+            String raw = et == null || et.getText() == null ? "" : et.getText().toString().trim();
+            if (raw.length() == 0) {
+                if (notify) toast(a, "请输入隐藏触发时间");
+                return false;
+            }
+            long v;
+            try { v = Long.parseLong(raw); } catch (Throwable t) {
+                if (notify) toast(a, "请输入有效数字");
+                return false;
+            }
+            if (v < 1L) {
+                if (notify) toast(a, "最低 1 秒");
+                return false;
+            }
+            NavAutoHide.setTimeoutSec(a, v);
+            if (notify) toast(a, "隐藏触发时间已设为 " + v + " 秒");
+            return true;
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    private static void styleGraySwitch(Switch sw) {
+        if (sw == null) return;
+        try {
+            sw.setShowText(false);
+            sw.setTextColor(COL_TEXT);
+            sw.setPadding(0, 0, 0, 0);
+            sw.setThumbTintList(new ColorStateList(
+                    new int[][]{ new int[]{android.R.attr.state_checked}, new int[0] },
+                    new int[]{0xFFE6E6E6, 0xFF8C8C8C}));
+            sw.setTrackTintList(new ColorStateList(
+                    new int[][]{ new int[]{android.R.attr.state_checked}, new int[0] },
+                    new int[]{0x66E6E6E6, 0x33FFFFFF}));
+        } catch (Throwable ignore) {}
+    }
+
     private static void rebuildCommonEntries(Activity a, Dialog d) {
         try {
             if (d == null || d.getWindow() == null) return;
@@ -2698,6 +3032,20 @@ public final class UiV2Helper {
                 @Override public void onClick(View v) { openAccelerator(a); }
             });
             buttons.add(accelEntry);
+            boolean hasMenuSettingsEntry = false;
+            for (Button eb : buttons) {
+                if (textOf(eb).contains("菜单设置")) { hasMenuSettingsEntry = true; break; }
+            }
+            if (!hasMenuSettingsEntry) {
+                Button menuEntry = new Button(a);
+                menuEntry.setText("菜单设置");
+                menuEntry.setTag("sl_menu_settings_entry");
+                menuEntry.setAllCaps(false);
+                menuEntry.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { showMenuSettingsDialog(a); }
+                });
+                buttons.add(menuEntry);
+            }
 
             // 合并重复/同类入口：设置里只保留一个总入口，点进去再选原功能
             final List<Button> mergePool = new ArrayList<Button>(buttons);
@@ -2954,7 +3302,7 @@ public final class UiV2Helper {
         try {
             b.setAllCaps(false);
             b.setTextColor(COL_TEXT);
-            b.setBackground(settingsBg(0x661F1F1F, GLASS_EDGE, 10, c));
+            b.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 10, c));
             b.setElevation(0f);
             b.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
             b.setMinHeight(0);
@@ -2979,7 +3327,7 @@ public final class UiV2Helper {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(a, 14), dp(a, 12), dp(a, 12), dp(a, 12));
-        card.setBackground(settingsBg(0x661F1F1F, GLASS_EDGE, 14, a));
+        card.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
         card.setElevation(0f);
         card.setClickable(true);
         LinearLayout left = new LinearLayout(a);
@@ -3017,7 +3365,7 @@ public final class UiV2Helper {
     private static void styleDetailCard(Activity a, View card) {
         if (card == null) return;
         try {
-            card.setBackground(settingsBg(0x661F1F1F, GLASS_EDGE, 14, a));
+            card.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
             card.setElevation(0f);
             card.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 10));
             ViewGroup.LayoutParams lp = card.getLayoutParams();
@@ -3061,7 +3409,7 @@ public final class UiV2Helper {
             collectAllViews(card, all);
             for (View v : all) {
                 if (v instanceof EditText) {
-                    v.setBackground(settingsBg(0x66101010, GLASS_EDGE, 10, a));
+                    v.setBackground(settingsBg(0x33101010, GLASS_EDGE, 10, a));
                     ((EditText) v).setTextColor(COL_TEXT);
                     ((EditText) v).setHintTextColor(COL_MUTED);
                     v.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));
@@ -3451,12 +3799,12 @@ public final class UiV2Helper {
                                 if ("直连".equals(ptx) || ptx.contains("加速")) {
                                     styleTabToggleText(a, badge, ptx.contains("加速"));
                                 } else if ("静".equals(ptx) || "♪".equals(ptx)) {
-                                    badge.setBackground(ripple(0x661F1F1F, dp(a, 9), GLASS_EDGE));
+                                    badge.setBackground(ripple(0x331F1F1F, dp(a, 9), GLASS_EDGE));
                                     badge.setTextColor(COL_TEXT);
                                     badge.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
                                     badge.setElevation(dp(a, 1.2f));
                                 } else {
-                                    badge.setBackground(ripple(0x661F1F1F, dp(a, 8), GLASS_EDGE));
+                                    badge.setBackground(ripple(0x331F1F1F, dp(a, 8), GLASS_EDGE));
                                     badge.setTextColor(COL_TEXT);
                                     badge.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
                                     badge.setElevation(dp(a, 1.5f));
@@ -3571,7 +3919,7 @@ public final class UiV2Helper {
             tv.setText(on ? "▸ 加速" : "直连");
             tv.setTextColor(on ? COL_TEXT : COL_MUTED);
             // 11.3.6：标签页加速/直连按钮不再使用紫色，统一半透明灰玻璃+浅灰描边与文字
-            tv.setBackground(on ? bg(0x4DFFFFFF, dp(a, 8), 0x66FFFFFF) : bg(0x331F1F1F, dp(a, 8), GLASS_EDGE));
+            tv.setBackground(on ? bg(0x33FFFFFF, dp(a, 8), 0x66FFFFFF) : bg(0x331F1F1F, dp(a, 8), GLASS_EDGE));
             tv.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
             tv.setElevation(dp(a, 1.2f));
             tv.setSingleLine(true);
@@ -3823,6 +4171,7 @@ public final class UiV2Helper {
     public static void prepareWebView(WebView wv, Activity a) {
         SilongBoost.prepareWebView(wv, a);
         try { SilongPlus.attachBridge(wv, a); } catch (Throwable ignore) {}
+        try { NavAutoHide.bindWebView(wv, a); } catch (Throwable ignore) {}
     }
 
     /** 10.8.5：全站下载链接统一拦截为直接下载并进入下载管理，不跳转/不打开空白页。 */
@@ -3834,9 +4183,18 @@ public final class UiV2Helper {
             "}catch(e){}})();";
     }
 
+    private static String buildNavScrollHookJs() {
+        return "(function(){try{if(window.__silongNavScrollHook)return;window.__silongNavScrollHook=true;" +
+            "var t=0;function fire(){if(t)return;t=setTimeout(function(){t=0;try{if(window.SilongBlock&&window.SilongBlock.navScroll)window.SilongBlock.navScroll();}catch(e){}},60);}" +
+            "window.addEventListener('scroll',fire,true);document.addEventListener('scroll',fire,true);" +
+            "document.addEventListener('touchmove',fire,{capture:true,passive:true});" +
+            "}catch(e){}})();";
+    }
+
     public static void injectEnhancements(WebView wv, String url) {
         SilongBoost.injectEnhancements(wv, url);
         try { wv.evaluateJavascript(buildDownloadHookJs(), null); } catch (Throwable ignore) {}
+        try { wv.evaluateJavascript(buildNavScrollHookJs(), null); } catch (Throwable ignore) {}
         try { JellyNavBar.applyWebPadding(wv); } catch (Throwable ignore) {}
         try { SilongPlus.onPageFinished(wv, url); } catch (Throwable ignore) {}
         try {

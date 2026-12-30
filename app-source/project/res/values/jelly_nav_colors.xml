@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 11.3.4 果冻岛底栏：半透明浅灰/深灰玻璃质感，不使用任何模糊/毛玻璃效果，也不使用紫色 -->
-    <color name="jelly_nav_bg_light">#66E6E6E6</color>
-    <color name="jelly_nav_bg_dark">#66000000</color>
-    <color name="jelly_nav_stroke_light">#66FFFFFF</color>
-    <color name="jelly_nav_stroke_dark">#4DFFFFFF</color>
-    <color name="jelly_nav_icon_light">#CC2E2E2E</color>
-    <color name="jelly_nav_icon_selected_light">#FF7A7A7A</color>
+    <!-- 11.3.7 果冻岛底栏：5% 超透水感浅灰玻璃（底色 5% / 选中胶囊 4% / 描边 12%），无紫色无模糊 -->
+    <color name="jelly_nav_bg_light">#0DE6E6E6</color>
+    <color name="jelly_nav_bg_dark">#0DE6E6E6</color>
+    <color name="jelly_nav_stroke_light">#1FFFFFFF</color>
+    <color name="jelly_nav_stroke_dark">#1FFFFFFF</color>
+    <color name="jelly_nav_icon_light">#D9E6E6E6</color>
+    <color name="jelly_nav_icon_selected_light">#FFFFFFFF</color>
     <color name="jelly_nav_icon_dark">#FFD9D9D9</color>
     <color name="jelly_nav_icon_selected_dark">#FFFFFFFF</color>
-    <color name="jelly_nav_indicator_light">#4DFFFFFF</color>
-    <color name="jelly_nav_indicator_dark">#3DFFFFFF</color>
-    <color name="jelly_nav_indicator_stroke_light">#80FFFFFF</color>
-    <color name="jelly_nav_indicator_stroke_dark">#59FFFFFF</color>
-    <color name="jelly_nav_highlight_light">#3DFFFFFF</color>
-    <color name="jelly_nav_highlight_dark">#14FFFFFF</color>
+    <color name="jelly_nav_indicator_light">#0AFFFFFF</color>
+    <color name="jelly_nav_indicator_dark">#0AFFFFFF</color>
+    <color name="jelly_nav_indicator_stroke_light">#2EFFFFFF</color>
+    <color name="jelly_nav_indicator_stroke_dark">#2EFFFFFF</color>
+    <color name="jelly_nav_highlight_light">#0DFFFFFF</color>
+    <color name="jelly_nav_highlight_dark">#0DFFFFFF</color>
 </resources>

@@ -35,10 +35,10 @@ import java.util.WeakHashMap;
  * - 组合内核：系统 WebView 内核 -> 无缓存兼容模式 -> 系统已安装浏览器内核，失败自动切换。
  */
 public final class SilongDawnUi {
-    private static final int BG = 0xCC1A1A1A;
+    private static final int BG = 0x661A1A1A;
     private static final int FG = 0xFFECECEC;
     private static final int MUTED = 0xFFB3B3B3;
-    private static final int LINE = 0x4DFFFFFF;
+    private static final int LINE = 0x2EFFFFFF;
     private static final int ACCENT = 0xFFE0E0E0;
     private static final long STAGE1_MS = 10500L;
     private static final long STAGE2_MS = 7500L;
