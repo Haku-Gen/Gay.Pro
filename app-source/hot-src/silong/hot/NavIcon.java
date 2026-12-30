@@ -14,6 +14,13 @@ final class NavIcon extends Drawable {
     private final String kind;
     private final Paint p;
 
+    void setColor(int color) {
+        if (this.p.getColor() != color) {
+            this.p.setColor(color);
+            invalidateSelf();
+        }
+    }
+
     @Override // android.graphics.drawable.Drawable
     public int getOpacity() {
         return -3;

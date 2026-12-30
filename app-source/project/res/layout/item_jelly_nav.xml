@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 果冻岛单个导航项：图标 + 文字，图标由 NavIcon 程序化绘制，选中态由 JellyNavBar 统一动画驱动 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:clickable="true"
+    android:focusable="true"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp"
+    android:background="@android:color/transparent">
+
+    <TextView
+        android:id="@+id/jelly_nav_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:text="" />
+
+    <TextView
+        android:id="@+id/jelly_nav_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:singleLine="true"
+        android:includeFontPadding="false"
+        android:gravity="center"
+        android:textSize="10sp"
+        android:textColor="@color/jelly_nav_icon_dark" />
+</LinearLayout>

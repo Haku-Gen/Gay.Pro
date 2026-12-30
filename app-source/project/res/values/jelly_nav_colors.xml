@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 11.3.2 果冻岛底栏：半透明纯色，不使用任何模糊/毛玻璃效果 -->
+    <color name="jelly_nav_bg_light">#66FFFFFF</color>
+    <color name="jelly_nav_bg_dark">#66000000</color>
+    <color name="jelly_nav_stroke_light">#33000000</color>
+    <color name="jelly_nav_stroke_dark">#33FFFFFF</color>
+    <color name="jelly_nav_icon_light">#99000000</color>
+    <color name="jelly_nav_icon_selected_light">#FF5B3FD6</color>
+    <color name="jelly_nav_icon_dark">#FFD6CCF0</color>
+    <color name="jelly_nav_icon_selected_dark">#FFFFFFFF</color>
+    <color name="jelly_nav_indicator_light">#307C4DFF</color>
+    <color name="jelly_nav_indicator_dark">#3DFFFFFF</color>
+    <color name="jelly_nav_highlight_light">#3DFFFFFF</color>
+    <color name="jelly_nav_highlight_dark">#14FFFFFF</color>
+</resources>

@@ -182,87 +182,133 @@ public final class UiV2Helper {
 
     // ------------------------------------------------------------------ 底栏
 
-    private static LinearLayout makeNavBox(Activity a, String iconText, String labelText, boolean active, final Runnable action) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setClickable(true);
-        box.setFocusable(true);
-        box.setContentDescription(labelText);
+    private static View menuIconOf(View item) {
+        if (item == null) return null;
         try {
-            box.setBackground(new RippleDrawable(ColorStateList.valueOf(0x337C4DFF), null, new ColorDrawable(0xFFFFFFFF)));
-        } catch (Throwable ignore) { box.setBackground(rippleFlat()); }
-        box.setLayoutParams(new LinearLayout.LayoutParams(0, dp(a, 52), 1f));
-        // 11.2.0：所有底栏按钮统一为「图标 + 文字」，去掉当前页的紫色圆角色块和独立胶囊背景。
-        int col = active ? 0xFFFFFFFF : 0xFFE2DAF5;
-        TextView iconHost = new TextView(a);
-        iconHost.setText("");
-        NavIcon navIcon = new NavIcon(iconText, col, dp(a, 1) * 1.8f);
-        int iconPx = dp(a, 22);
-        navIcon.setBounds(0, 0, iconPx, iconPx);
-        iconHost.setCompoundDrawables(navIcon, null, null, null);
-        iconHost.setGravity(Gravity.CENTER);
-        box.addView(iconHost, new LinearLayout.LayoutParams(iconPx, iconPx));
-        TextView lb = new TextView(a);
-        lb.setText(labelText);
-        lb.setTextColor(active ? 0xFFFFFFFF : 0xFFD8CFEA);
-        lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        lb.setGravity(Gravity.CENTER);
-        lb.setSingleLine(true);
-        lb.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
-        llp.topMargin = dp(a, 3);
-        box.addView(lb, llp);
-        box.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (action != null) action.run(); }
+            int iconId = item.getResources().getIdentifier("jelly_nav_icon", "id", item.getContext().getPackageName());
+            View v = iconId != 0 ? item.findViewById(iconId) : null;
+            if (v != null) return v;
+            int navIconId = item.getResources().getIdentifier("jelly_nav_icon", "id", item.getContext().getPackageName());
+            if (navIconId != 0) return item.findViewById(navIconId);
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    private static void applyBarMargins(View bar, int bottomPx, int sidePx) {
+        if (bar == null) return;
+        try {
+            ViewGroup.LayoutParams lp = bar.getLayoutParams();
+            if (lp instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams f = (FrameLayout.LayoutParams) lp;
+                f.gravity = Gravity.BOTTOM;
+                f.leftMargin = sidePx; f.rightMargin = sidePx; f.bottomMargin = bottomPx;
+                bar.setLayoutParams(f);
+            } else if (lp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams l = (LinearLayout.LayoutParams) lp;
+                l.leftMargin = sidePx; l.rightMargin = sidePx; l.bottomMargin = bottomPx;
+                bar.setLayoutParams(l);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** 把底栏变为悬浮在 WebView 之上的胶囊岛，并处理底部安全区。 */
+    private static void attachJellyOverlay(final Activity a, final LinearLayout bar, final String kind) {
+        if (a == null || bar == null) return;
+        final int baseMargin = JellyNavBar.dp(a, JellyNavBar.baseBottomMarginDp());
+        final int sideMargin = JellyNavBar.dp(a, 12);
+        try {
+            bar.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                    int bottom = 0;
+                    try { bottom = insets.getSystemWindowInsetBottom(); } catch (Throwable ignore) {}
+                    applyBarMargins(bar, baseMargin + bottom, sideMargin);
+                    if (bar instanceof JellyNavBar) ((JellyNavBar) bar).setBottomInsetPx(bottom);
+                    View wv = getField(a, "webView") instanceof WebView ? (View) getField(a, "webView") : null;
+                    if (wv instanceof WebView) JellyNavBar.applyWebPadding((WebView) wv);
+                    return insets;
+                }
+            });
+        } catch (Throwable ignore) {}
+        bar.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    if ("main".equals(kind)) {
+                        Object rootObj = getField(a, "rootLayout");
+                        if (rootObj instanceof FrameLayout) {
+                            FrameLayout root = (FrameLayout) rootObj;
+                            if (bar.getParent() != root) {
+                                try { if (bar.getParent() instanceof ViewGroup) ((ViewGroup) bar.getParent()).removeView(bar); } catch (Throwable ignore) {}
+                                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                                flp.leftMargin = sideMargin; flp.rightMargin = sideMargin; flp.bottomMargin = baseMargin;
+                                root.addView(bar, flp);
+                            }
+                            applyBarMargins(bar, baseMargin, sideMargin);
+                            bar.requestApplyInsets();
+                        }
+                    } else if ("tavern".equals(kind)) {
+                        Object wvObj = getField(a, "webView");
+                        if (wvObj instanceof WebView) {
+                            WebView wv = (WebView) wvObj;
+                            ViewParent pp = wv.getParent();
+                            if (pp instanceof FrameLayout) {
+                                FrameLayout root = (FrameLayout) pp;
+                                if (bar.getParent() != root) {
+                                    try { if (bar.getParent() instanceof ViewGroup) ((ViewGroup) bar.getParent()).removeView(bar); } catch (Throwable ignore) {}
+                                    FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                                            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                                    flp.leftMargin = sideMargin; flp.rightMargin = sideMargin; flp.bottomMargin = baseMargin;
+                                    root.addView(bar, flp);
+                                }
+                                applyBarMargins(bar, baseMargin, sideMargin);
+                            } else if (pp instanceof LinearLayout) {
+                                // 兼容 11.3.1 旧 APK：把「WebView + 底栏」重排成 FrameLayout 叠放
+                                LinearLayout oldRoot = (LinearLayout) pp;
+                                LinearLayout.LayoutParams wlp = (LinearLayout.LayoutParams) wv.getLayoutParams();
+                                oldRoot.removeView(wv);
+                                try { oldRoot.removeView(bar); } catch (Throwable ignore) {}
+                                FrameLayout frame = new FrameLayout(a);
+                                frame.addView(wv, new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                                flp.leftMargin = sideMargin; flp.rightMargin = sideMargin; flp.bottomMargin = baseMargin;
+                                frame.addView(bar, flp);
+                                LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+                                if (wlp != null) { wrapLp.weight = wlp.weight > 0 ? wlp.weight : 1f; wrapLp.height = wlp.height; }
+                                oldRoot.addView(frame, 0, wrapLp);
+                            }
+                            bar.requestApplyInsets();
+                            JellyNavBar.applyWebPadding(wv);
+                        }
+                    } else {
+                        applyBarMargins(bar, baseMargin, sideMargin);
+                        bar.requestApplyInsets();
+                    }
+                } catch (Throwable ignore) {}
+            }
         });
-        return box;
     }
 
-    /** 统一底栏容器：圆角顶部渐变容器 + 1dp 分割线，无按钮独立外框。 */
-    private static LinearLayout buildNavShell(final Activity a) {
-        LinearLayout shell = new LinearLayout(a);
-        shell.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1B1430, 0xFF151022});
-        // 11.2.0：直角极简底栏，不要顶部大圆角，不要描边。
-        bg.setCornerRadius(0f);
-        shell.setBackground(bg);
-        shell.setPadding(0, 0, 0, 0);
-        shell.setTag("silong_no_gap");
-        shell.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        shell.setElevation(0f);
-        shell.setTranslationZ(0f);
-        View line = new View(a);
-        line.setBackgroundColor(0xFF2A2144);
-        line.setVisibility(View.GONE);
-        shell.addView(line, new LinearLayout.LayoutParams(-1, 1));
-        LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(a, 4), dp(a, 5), dp(a, 4), dp(a, 6));
-        row.setTag("silong_nav_row");
-        shell.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        return shell;
+    private static JellyNavBar newJellyBar(Activity a) {
+        JellyNavBar bar = new JellyNavBar(a);
+        bar.setTag("silong_jelly_nav");
+        return bar;
     }
 
-    private static LinearLayout navRow(LinearLayout shell) {
-        if (shell != null && shell.getChildCount() > 1 && shell.getChildAt(1) instanceof LinearLayout) {
-            return (LinearLayout) shell.getChildAt(1);
-        }
-        return shell;
-    }
-
-    /** 10.9.0：资源库底栏五键：← 返回 / → 前进 / ⌂ 首页 / ▣ 标签 / ☰ 菜单（Via 风格）。收藏与设置收进菜单页。 */
+    /**
+     * 11.3.2 资源库底栏：← 返回 / → 前进 / ⌂ 首页 / ▣ 标签 / ☰ 菜单。
+     * 语言选型：UI 层 Java + 原生 View + XML 资源，不进入 Rust/C++ 范围。
+     */
     public static LinearLayout createNavBar(final Activity a) {
-        LinearLayout bar = buildNavShell(a);
-        LinearLayout row = navRow(bar);
-        row.addView(makeNavBox(a, "←", "返回", false, new Runnable() {
+        final JellyNavBar bar = newJellyBar(a);
+        bar.addNavItem("←", "返回", false, new Runnable() {
             @Override public void run() { dismissQuick(a); navigateCurrent(a, -1); }
-        }));
-        row.addView(makeNavBox(a, "→", "前进", false, new Runnable() {
+        });
+        bar.addNavItem("→", "前进", false, new Runnable() {
             @Override public void run() { dismissQuick(a); navigateCurrent(a, 1); }
-        }));
-        row.addView(makeNavBox(a, "⌂", "首页", true, new Runnable() {
+        });
+        bar.addNavItem("⌂", "首页", true, new Runnable() {
             @Override public void run() {
                 dismissQuick(a);
                 try {
@@ -273,31 +319,31 @@ public final class UiV2Helper {
                 } catch (Throwable ignore) {}
                 call0(a, "onNavHomeClick");
             }
-        }));
-        row.addView(makeNavBox(a, "▣", "标签", false, new Runnable() {
+        });
+        bar.addNavItem("▣", "标签", false, new Runnable() {
             @Override public void run() { dismissQuick(a); call0(a, "showTabManager"); }
-        }));
-        LinearLayout menuBox = makeNavBox(a, "☰", "菜单", false, new Runnable() {
+        });
+        View menuBox = bar.addNavItem("☰", "菜单", false, new Runnable() {
             @Override public void run() { toggleQuickMenu(a); }
         });
-        row.addView(menuBox);
         TextView hiddenHome = new TextView(a);
         hiddenHome.setText("已选 0");
         hiddenHome.setVisibility(View.GONE);
         setField(a, "navHomeBtn", hiddenHome);
         try {
-            TextView menuAnchor = (TextView) menuBox.getChildAt(0);
+            View menuAnchor = menuIconOf(menuBox);
+            if (menuAnchor == null) menuAnchor = ((ViewGroup) menuBox).getChildAt(0);
             setField(a, "navBackBtn", menuAnchor);
             setField(a, "navRefreshBtn", menuAnchor);
         } catch (Throwable ignore) {}
+        attachJellyOverlay(a, bar, "main");
         return bar;
     }
 
     /** SilongTerminalActivity 原生底栏：资源库 / AI管家 / 终端(当前) / 清屏。 */
     public static LinearLayout createTerminalNavBar(final Activity a) {
-        LinearLayout bar = buildNavShell(a);
-        LinearLayout row = navRow(bar);
-        row.addView(makeNavBox(a, "⌂", "资源库", false, new Runnable() {
+        final JellyNavBar bar = newJellyBar(a);
+        bar.addNavItem("⌂", "资源库", false, new Runnable() {
             @Override public void run() {
                 try {
                     Intent i = new Intent();
@@ -306,8 +352,8 @@ public final class UiV2Helper {
                     a.startActivity(i);
                 } catch (Throwable ignore) {}
             }
-        }));
-        row.addView(makeNavBox(a, "◉", "AI管家", false, new Runnable() {
+        });
+        bar.addNavItem("◉", "AI管家", false, new Runnable() {
             @Override public void run() {
                 try {
                     Intent i = new Intent();
@@ -315,18 +361,19 @@ public final class UiV2Helper {
                     a.startActivity(i);
                 } catch (Throwable ignore) {}
             }
-        }));
-        row.addView(makeNavBox(a, ">_", "终端", true, new Runnable() {
+        });
+        bar.addNavItem(">_", "终端", true, new Runnable() {
             @Override public void run() { }
-        }));
-        row.addView(makeNavBox(a, "×", "清屏", false, new Runnable() {
+        });
+        bar.addNavItem("×", "清屏", false, new Runnable() {
             @Override public void run() {
                 try {
                     Object out = getField(a, "out");
                     if (out instanceof TextView) ((TextView) out).setText("");
                 } catch (Throwable ignore) {}
             }
-        }));
+        });
+        attachJellyOverlay(a, bar, "terminal");
         return bar;
     }
 
@@ -337,18 +384,16 @@ public final class UiV2Helper {
         } catch (Throwable ignore) {}
     }
 
-    /** 10.9.0：酒馆底栏与资源库主界面完全一致：收藏 / 菜单 / 首页 / 标签 / 设置。
-     *  会话、角色、终端、模型等酒馆专属入口收进酒馆侧栏或设置，不再占用底栏。 */
+    /** 酒馆底栏：收藏 / 菜单 / 首页 / 标签 / 设置。 */
     public static LinearLayout createTavernNavBar(final Activity a) {
-        LinearLayout bar = buildNavShell(a);
-        LinearLayout row = navRow(bar);
-        row.addView(makeNavBox(a, "★", "收藏", false, new Runnable() {
+        final JellyNavBar bar = newJellyBar(a);
+        bar.addNavItem("★", "收藏", false, new Runnable() {
             @Override public void run() { runJs(a, "window.__silongNav && window.__silongNav('favorites')"); }
-        }));
-        row.addView(makeNavBox(a, "☰", "菜单", false, new Runnable() {
+        });
+        bar.addNavItem("☰", "菜单", false, new Runnable() {
             @Override public void run() { runJs(a, "window.__silongNav && window.__silongNav('menu')"); }
-        }));
-        row.addView(makeNavBox(a, "⌂", "首页", true, new Runnable() {
+        });
+        bar.addNavItem("⌂", "首页", true, new Runnable() {
             @Override public void run() {
                 runJs(a, "window.__silongNav && window.__silongNav('home')");
                 try {
@@ -359,11 +404,11 @@ public final class UiV2Helper {
                     a.finish();
                 } catch (Throwable ignore) {}
             }
-        }));
-        row.addView(makeNavBox(a, "▣", "标签", false, new Runnable() {
+        });
+        bar.addNavItem("▣", "标签", false, new Runnable() {
             @Override public void run() { runJs(a, "window.__silongNav && window.__silongNav('tabs')"); }
-        }));
-        LinearLayout tavernSettings = makeNavBox(a, "⚙", "设置", false, new Runnable() {
+        });
+        View tavernSettings = bar.addNavItem("⚙", "设置", false, new Runnable() {
             @Override public void run() {
                 try {
                     if (SilongUpdateHelper.hasPendingUpdate(a)) { SilongUpdateHelper.openUpdatePanel(a); return; }
@@ -371,8 +416,10 @@ public final class UiV2Helper {
                 runJs(a, "window.__silongNav && window.__silongNav('settings')");
             }
         });
-        row.addView(tavernSettings);
-        try { SilongUpdateHelper.bindSettingsButton(a, tavernSettings); } catch (Throwable ignore) {}
+        if (tavernSettings instanceof LinearLayout) {
+            try { SilongUpdateHelper.bindSettingsButton(a, (LinearLayout) tavernSettings); } catch (Throwable ignore) {}
+        }
+        attachJellyOverlay(a, bar, "tavern");
         return bar;
     }
 
@@ -3303,6 +3350,7 @@ public final class UiV2Helper {
     public static void injectEnhancements(WebView wv, String url) {
         SilongBoost.injectEnhancements(wv, url);
         try { wv.evaluateJavascript(buildDownloadHookJs(), null); } catch (Throwable ignore) {}
+        try { JellyNavBar.applyWebPadding(wv); } catch (Throwable ignore) {}
         try { SilongPlus.onPageFinished(wv, url); } catch (Throwable ignore) {}
         try {
             if (wv != null && wv.getContext() instanceof Activity) {

@@ -20,6 +20,7 @@ public final class UiV2Helper {
     public static void onPageStarted(android.webkit.WebView a0, java.lang.String a1) { HotRuntime.callStatic("UiV2Helper", "onPageStarted", a0, a1); }
     public static void prepareWebView(android.webkit.WebView a0, android.app.Activity a1) { HotRuntime.callStatic("UiV2Helper", "prepareWebView", a0, a1); }
     public static void restoreInitialScroll(android.app.Activity a0) { HotRuntime.callStatic("UiV2Helper", "restoreInitialScroll", a0); }
+    public static void applyWebPadding(android.webkit.WebView a0) { HotRuntime.callStatic("JellyNavBar", "applyWebPadding", a0); }
     public static void styleVioletDialog(android.app.Dialog a0) { HotRuntime.callStatic("UiV2Helper", "styleVioletDialog", a0); }
     public static android.widget.LinearLayout createTavernNavBar(android.app.Activity a0) { return (android.widget.LinearLayout) HotRuntime.callStatic("UiV2Helper", "createTavernNavBar", a0); }
     public static android.widget.LinearLayout createTerminalNavBar(android.app.Activity a0) { return (android.widget.LinearLayout) HotRuntime.callStatic("UiV2Helper", "createTerminalNavBar", a0); }

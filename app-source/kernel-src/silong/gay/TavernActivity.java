@@ -121,15 +121,17 @@ public class TavernActivity extends Activity {
             initialMode = getIntent().getStringExtra("mode");
         }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        // 11.3.2：FrameLayout 叠放 —— WebView 铺满底层，果冻岛底栏悬浮在上层（不参与网页 DOM）
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#08080A"));
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#08080A"));
-        root.addView(webView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(webView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // 10.9.0：底栏与资源库主界面保持一致（收藏 / 菜单 / 首页 / 标签 / 设置），酒馆功能收进侧栏与设置
         try {
-            root.addView(UiV2Helper.createTavernNavBar(this), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            LinearLayout tavernNav = UiV2Helper.createTavernNavBar(this);
+            FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            root.addView(tavernNav, navLp);
         } catch (Throwable ignore) {}
         setContentView(root);
 
@@ -261,6 +263,7 @@ public class TavernActivity extends Activity {
                     if (url.startsWith("https://haku-gen.github.io/") || url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")) {
                         pageFinishedOk = true;
                         try { webView.removeCallbacks(remoteTimeout); } catch (Throwable ignore) {}
+                        try { UiV2Helper.applyWebPadding(view); } catch (Throwable ignore) {}
                     }
                 } catch (Throwable ignore) {}
             }

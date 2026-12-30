@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  完整果冻岛布局声明（供宿主 FrameLayout / 今后 Gradle 工程复用）。
+  当前 APK 内由 silong.hot.JellyNavBar 构造并动态添加导航项，以兼容热更新 DEX 类加载与旧包回退；
+  根布局必须是 FrameLayout 叠放：WebView 在下铺满，底栏 layout_gravity=bottom 悬浮在上。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 下层：WebView 铺满内容区，底部通过注入 CSS 预留导航栏高度，不改变导航栏 DOM 归属 -->
+    <WebView
+        android:id="@+id/jelly_nav_webview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 上层：悬浮胶囊底栏，半透明纯色 + 1dp 描边，无任何模糊 -->
+    <view
+        class="silong.hot.JellyNavBar"
+        android:id="@+id/jelly_nav_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/jelly_nav_bg_dark"
+        android:elevation="5dp" />
+</FrameLayout>
