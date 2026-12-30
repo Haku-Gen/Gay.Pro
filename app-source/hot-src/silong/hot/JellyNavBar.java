@@ -147,15 +147,16 @@ public final class JellyNavBar extends LinearLayout {
         if (themeMode == THEME_LIGHT) night = false;
         else if (themeMode == THEME_DARK) night = true;
         else night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        colBg = night ? colorRes("jelly_nav_bg_dark", DEF_BG_DARK) : colorRes("jelly_nav_bg_light", DEF_BG_LIGHT);
-        colStroke = night ? colorRes("jelly_nav_stroke_dark", DEF_STROKE_DARK) : colorRes("jelly_nav_stroke_light", DEF_STROKE_LIGHT);
-        colIconIdle = night ? colorRes("jelly_nav_icon_dark", DEF_ICON_DARK) : colorRes("jelly_nav_icon_light", DEF_ICON_LIGHT);
-        colIconSel = night ? colorRes("jelly_nav_icon_selected_dark", DEF_ICON_DARK_SEL) : colorRes("jelly_nav_icon_selected_light", DEF_ICON_LIGHT_SEL);
+        // 11.3.7：5% 超透水感参数直接走代码常量，确保热更模块在旧 APK 上也能立即生效，不被旧资源色覆盖。
+        colBg = night ? DEF_BG_DARK : DEF_BG_LIGHT;
+        colStroke = night ? DEF_STROKE_DARK : DEF_STROKE_LIGHT;
+        colIconIdle = night ? DEF_ICON_DARK : DEF_ICON_LIGHT;
+        colIconSel = night ? DEF_ICON_DARK_SEL : DEF_ICON_LIGHT_SEL;
         colLabelIdle = colIconIdle;
         colLabelSel = colIconSel;
-        colIndicator = night ? colorRes("jelly_nav_indicator_dark", DEF_IND_DARK) : colorRes("jelly_nav_indicator_light", DEF_IND_LIGHT);
-        colIndicatorStroke = night ? colorRes("jelly_nav_indicator_stroke_dark", DEF_IND_STROKE_DARK) : colorRes("jelly_nav_indicator_stroke_light", DEF_IND_STROKE_LIGHT);
-        colHighlight = night ? colorRes("jelly_nav_highlight_dark", DEF_HL_DARK) : colorRes("jelly_nav_highlight_light", DEF_HL_LIGHT);
+        colIndicator = night ? DEF_IND_DARK : DEF_IND_LIGHT;
+        colIndicatorStroke = night ? DEF_IND_STROKE_DARK : DEF_IND_STROKE_LIGHT;
+        colHighlight = night ? DEF_HL_DARK : DEF_HL_LIGHT;
         indicatorPaint.setColor(colIndicator);
         indicatorEdgePaint.setColor(colIndicatorStroke);
         indicatorEdgePaint.setStrokeWidth(Math.max(1f, dp(1)));
