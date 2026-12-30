@@ -232,9 +232,21 @@ public final class UiGlass {
         return new FrostedDrawable(c, new float[]{topRadiusDp, topRadiusDp, topRadiusDp, topRadiusDp, 0f, 0f, 0f, 0f}, true, true);
     }
 
-    /** 底部导航栏用：贴合屏幕底部，顶部圆角、底部直角，带静态磨砂玻璃纹理。 */
-    public static FrostedDrawable navDrawable(Context c, float topRadiusDp) {
-        return new FrostedDrawable(c, new float[]{topRadiusDp, topRadiusDp, topRadiusDp, topRadiusDp, 0f, 0f, 0f, 0f}, true, true);
+    /** 11.3.13：ALH Pro 风格悬浮胶囊 Dock（四角全圆角、静态模糊底图 + 深/浅玻璃渐变）。 */
+    public static FrostedDrawable navDrawable(Context c, float radiusDp, boolean dark) {
+        return new FrostedDrawable(c,
+                new float[]{radiusDp, radiusDp, radiusDp, radiusDp, radiusDp, radiusDp, radiusDp, radiusDp},
+                true, true, true, dark);
+    }
+
+    /** 兼容旧调用：按系统深浅色判断。 */
+    public static FrostedDrawable navDrawable(Context c, float radiusDp) {
+        boolean dark = true;
+        try {
+            dark = c == null || (c.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignore) {}
+        return navDrawable(c, radiusDp, dark);
     }
 
     public static void setBackground(View v, Drawable d) {
@@ -735,9 +747,13 @@ public final class UiGlass {
         private final float[] radiiPx;
         private final boolean stroke;
         private final boolean frost;
+        private final boolean dock;
+        private final boolean dockDark;
+        private final float density;
         private final float strokeWidth;
         private final float outlineRadius;
         private int opacityPercent;
+        private float dockDepth = 0f;
         private Bitmap bitmap;
         private Shader sheenShader;
         private Shader rimShader;
@@ -745,13 +761,18 @@ public final class UiGlass {
         private int shaderH;
 
         FrostedDrawable(Context c, float[] radiiDp, boolean stroke) {
-            this(c, radiiDp, stroke, false);
+            this(c, radiiDp, stroke, false, false, false);
         }
 
         FrostedDrawable(Context c, float[] radiiDp, boolean stroke, boolean frost) {
+            this(c, radiiDp, stroke, frost, false, false);
+        }
+
+        FrostedDrawable(Context c, float[] radiiDp, boolean stroke, boolean frost, boolean dock, boolean dockDark) {
             if (c != null) init(c);
             float density = 3f;
             try { if (c != null) density = c.getResources().getDisplayMetrics().density; } catch (Throwable ignore) {}
+            this.density = density;
             radiiPx = new float[8];
             if (radiiDp != null && radiiDp.length >= 8) {
                 for (int i = 0; i < 8; i++) radiiPx[i] = Math.max(0f, radiiDp[i] * density);
@@ -762,7 +783,9 @@ public final class UiGlass {
             outlineRadius = same ? r : 0f;
             this.stroke = stroke;
             this.frost = frost;
-            // 11.3.12：液态玻璃内镜面高光边约 1.1dp（裁剪后只露内半边）
+            this.dock = dock;
+            this.dockDark = dockDark;
+            // 内高光边约 1.1dp（裁剪后只露内半边）
             this.strokeWidth = Math.max(2f, density * 2.2f);
             this.opacityPercent = opacityPercent();
             strokePaint.setStyle(Paint.Style.STROKE);
@@ -771,6 +794,15 @@ public final class UiGlass {
             strokePaint.setStrokeCap(Paint.Cap.ROUND);
             strokePaint.setColor(EDGE);
             ALL_DRAWABLES.add(this);
+        }
+
+        /** 11.3.13：悬浮 Dock 按压深度 0..1；按下时玻璃变透一点（ALH DockSurface.depth）。 */
+        public void setDockDepth(float d) {
+            if (!dock) return;
+            float v = Math.max(0f, Math.min(1f, d));
+            if (Math.abs(v - dockDepth) < 0.002f) return;
+            dockDepth = v;
+            invalidateSelf();
         }
 
         public void setOpacityPercent(int p) { opacityPercent = clampPercent(p); }
@@ -818,10 +850,91 @@ public final class UiGlass {
             return Math.min(224, 110 + p * 8);
         }
 
+        /**
+         * 11.3.13：ALH Pro 悬浮胶囊 Dock 玻璃。
+         *  背景 = 59% 一次性静态模糊底图（非实时）+ 深/浅竖渐变深色玻璃（约 62% → 71%，按下时变透到 50% → 58%）
+         *  + 极细内缘描边；全圆角胶囊；没有扫光、没有 5 段亮边、没有彩色。
+         *  未抓到模糊底图时退回静态磨砂纹理；关闭模糊时自动加深玻璃保证文字清楚。
+         */
+        private void drawDock(Canvas canvas, Rect b) {
+            float w = b.width(), h = b.height();
+            float rr = Math.min(w, h) * 0.5f;
+            path.reset();
+            path.addRoundRect(rect, rr, rr, Path.Direction.CW);
+
+            float depth = Math.max(0f, Math.min(1f, dockDepth));
+            boolean hasBlur = blurPercent() > 0;
+            int save = canvas.save();
+            try {
+                canvas.clipPath(path);
+                if (hasBlur) {
+                    try {
+                        if (bitmap != null && !bitmap.isRecycled()) {
+                            // 与 ALH BackdropFilter(sigma 4.5) 等价的静态快照：59% 叠入，保留约 41% 真页面透出
+                            texturePaint.setAlpha(150);
+                            canvas.drawBitmap(bitmap, null, rect, texturePaint);
+                        } else if (frost) {
+                            Bitmap tex = frostTexture();
+                            if (tex != null && !tex.isRecycled()) {
+                                texturePaint.setAlpha(72);
+                                canvas.drawBitmap(tex, null, rect, texturePaint);
+                            }
+                        }
+                    } catch (Throwable ignore) {}
+                }
+
+                int topCol, botCol;
+                if (dockDark) {
+                    // ALH Dark：surface #222328；静止顶部 62% → 底部 71%，按下时 50% → 58%
+                    int aTop = hasBlur ? Math.round(158f - 34f * depth) : 236;
+                    int aBot = hasBlur ? Math.round(180f - 34f * depth) : 244;
+                    topCol = Color.argb(aTop, 0x22, 0x23, 0x28);
+                    botCol = Color.argb(aBot, 0x1E, 0x1F, 0x24);
+                } else {
+                    // ALH Light：surface #FDFDFE；静止顶部 61% → 底部 72%，按下时 50% → 58%
+                    int aTop = hasBlur ? Math.round(156f - 28f * depth) : 236;
+                    int aBot = hasBlur ? Math.round(184f - 36f * depth) : 246;
+                    topCol = Color.argb(aTop, 0xFD, 0xFD, 0xFE);
+                    botCol = Color.argb(aBot, 0xFA, 0xFA, 0xFC);
+                }
+                try {
+                    fillPaint.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
+                            new int[]{topCol, botCol}, new float[]{0.28f, 0.66f}, Shader.TileMode.CLAMP));
+                    fillPaint.setAlpha(255);
+                    canvas.drawRect(rect, fillPaint);
+                    fillPaint.setShader(null);
+                } catch (Throwable ignore) {
+                    fillPaint.setShader(null);
+                    fillPaint.setColor(botCol);
+                    canvas.drawRect(rect, fillPaint);
+                }
+
+                // 极细内缘：顶部一丝亮、底部压暗，像真实玻璃边缘而不是一圈亮白框
+                if (stroke) {
+                    int e0 = dockDark ? 0x4DFFFFFF : 0x99FFFFFF;
+                    int e1 = dockDark ? 0x12FFFFFF : 0x33FFFFFF;
+                    int e2 = dockDark ? 0x33000000 : 0x1F000000;
+                    try {
+                        strokePaint.setStrokeWidth(strokeWidth);
+                        strokePaint.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
+                                new int[]{e0, e1, e2}, new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                        canvas.drawPath(path, strokePaint);
+                        strokePaint.setShader(null);
+                    } catch (Throwable ignore) {}
+                }
+            } finally {
+                canvas.restoreToCount(save);
+            }
+        }
+
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
             if (b == null || b.isEmpty()) return;
             rect.set(b);
+            if (dock) {
+                drawDock(canvas, b);
+                return;
+            }
             path.reset();
             path.addRoundRect(rect, radiiPx, Path.Direction.CW);
             int w = b.width(), h = b.height();
@@ -867,8 +980,16 @@ public final class UiGlass {
 
         @Override public void getOutline(Outline outline) {
             try {
-                if (outlineRadius > 0f) outline.setRoundRect(getBounds(), outlineRadius);
-                else outline.setRect(getBounds());
+                Rect ob = getBounds();
+                if (dock) {
+                    // 悬浮胶囊：四角半径始终等于高度的一半，让系统 elevation 投影贴合胶囊形状
+                    float r = Math.min(ob.width(), ob.height()) * 0.5f;
+                    outline.setRoundRect(ob, r);
+                } else if (outlineRadius > 0f) {
+                    outline.setRoundRect(ob, outlineRadius);
+                } else {
+                    outline.setRect(ob);
+                }
             } catch (Throwable ignore) {}
         }
 

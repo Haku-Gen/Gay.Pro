@@ -225,12 +225,13 @@ public final class UiV2Helper {
     /** 把底栏变为悬浮在 WebView 之上的胶囊岛，并处理底部安全区。 */
     private static final Set<Activity> EDGE_NAV_DONE = Collections.newSetFromMap(new WeakHashMap<Activity, Boolean>());
 
-    /** 11.3.10：主页面启用底部沉浸，底栏玻璃直铺到屏幕最底部（不再露出系统导航栏的紫色空条）。 */
+    /** 11.3.10：主页面启用底部沉浸；11.3.13：悬浮 Dock 下方露出的窗口底色改为中性深灰，彻底杜绝紫色空条。 */
     private static void enableMainEdgeToEdge(final Activity a, final FrameLayout root) {
         if (a == null || root == null) return;
         try {
             Window w = a.getWindow();
             if (w == null) return;
+            try { root.setBackgroundColor(0xFF0E0E12); } catch (Throwable ignore) {}
             try { w.setNavigationBarColor(Color.TRANSPARENT); } catch (Throwable ignore) {}
             if (Build.VERSION.SDK_INT >= 29) {
                 try { w.setNavigationBarContrastEnforced(false); } catch (Throwable ignore) {}
@@ -266,8 +267,9 @@ public final class UiV2Helper {
     private static void attachJellyOverlay(final Activity a, final LinearLayout bar, final String kind) {
         if (a == null || bar == null) return;
         final int floatMargin = JellyNavBar.dp(a, JellyNavBar.baseBottomMarginDp());
-        final int baseMargin = 0;
-        final int sideMargin = JellyNavBar.dp(a, 12);
+        // 11.3.13：悬浮 Dock 与屏幕左右各留 16dp，视觉宽度与 ALH Pro 底栏一致
+        final int baseMargin = floatMargin;
+        final int sideMargin = JellyNavBar.dp(a, 16);
         try {
             bar.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 @Override public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
@@ -278,13 +280,10 @@ public final class UiV2Helper {
                     } catch (Throwable ignore) {
                         try { bottom = insets.getSystemWindowInsetBottom(); } catch (Throwable ignore2) {}
                     }
-                    if ("main".equals(kind)) {
-                        applyBarMargins(bar, 0, sideMargin);
-                        if (bar instanceof JellyNavBar) ((JellyNavBar) bar).setGlassBottomInsetPx(bottom);
-                    } else {
-                        applyBarMargins(bar, floatMargin + bottom, sideMargin);
-                        if (bar instanceof JellyNavBar) ((JellyNavBar) bar).setBottomInsetPx(bottom);
-                    }
+                    // 11.3.13：所有页面统一为「悬浮胶囊 Dock」——底部 = 10dp 悬浮间距 + 系统手势条安全区，
+                    // 页面内容可以从玻璃后面透出来，不再在导航栏下面垫一条不透明底。
+                    applyBarMargins(bar, floatMargin + bottom, sideMargin);
+                    if (bar instanceof JellyNavBar) ((JellyNavBar) bar).setBottomInsetPx(bottom);
                     View wv = getField(a, "webView") instanceof WebView ? (View) getField(a, "webView") : null;
                     if (wv instanceof WebView) JellyNavBar.applyWebPadding((WebView) wv);
                     View qp = QUICK_PANELS.get(a);
@@ -307,7 +306,7 @@ public final class UiV2Helper {
                                 flp.leftMargin = sideMargin; flp.rightMargin = sideMargin; flp.bottomMargin = baseMargin;
                                 root.addView(bar, flp);
                             }
-                            applyBarMargins(bar, 0, sideMargin);
+                            applyBarMargins(bar, baseMargin, sideMargin);
                             enableMainEdgeToEdge(a, root);
                             bar.requestApplyInsets();
                         }
