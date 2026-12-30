@@ -17367,7 +17367,6 @@ html[data-theme=sakura] .btn--primary,html[data-theme=sakura] .hsearch__go{color
         primary("我已成年", () => {
           set("v3:adult", "adult");
           p.close();
-          openAnnounce(!0);
         }),
       ],
       { variant: "modal", dismissible: !1 },
@@ -18072,7 +18071,7 @@ html[data-theme=sakura] .btn--primary,html[data-theme=sakura] .hsearch__go{color
       setInterval(() => tick(15), 15000);
     }
     showStoredL2D().catch(() => {});
-    if (get("v3:adult", null) || fam().on) setTimeout(() => openAnnounce(!0), 900);
+    if (get("v3:adult", null) || fam().on) { /* 公告改为弱提醒：侧栏公告红点，不再自动弹窗 */ }
     else setTimeout(askAdult, 600);
   };
   SL.booted ? start() : SL.on("app:ready", start);
@@ -18405,6 +18404,100 @@ function start(){
   var tm,ow=innerWidth;addEventListener("resize",function(){clearTimeout(tm);tm=setTimeout(function(){if(innerWidth!==ow||Math.abs(innerHeight-H)>140){ow=innerWidth;setup()}},250)});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
+})();
+</script>
+
+<style id="sl-weak-reminder-style">
+#menuBtn{position:relative}
+#menuBtn.sl-menu-dot::after{content:"";position:absolute;left:4px;bottom:4px;width:9px;height:9px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px var(--surface,#111),0 0 9px rgba(255,59,48,.85);z-index:5;pointer-events:none}
+.sl-nav-dot{position:relative!important}
+.sl-nav-dot::after{content:"";position:absolute;right:4px;top:4px;width:8px;height:8px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px var(--surface,#18181b),0 0 8px rgba(255,59,48,.8);z-index:6;pointer-events:none}
+.v9-notice.sl-nav-dot::after{right:8px;top:50%;transform:translateY(-50%)}
+</style>
+<script id="sl-weak-reminder-script">
+(function () {
+  "use strict";
+  if (!window.SL) return;
+  const BASE_VERSION = "11.3.1";
+  const SEEN_KEY = "slUpdateSeenRelease";
+  const cmpVer = (a, b) => {
+    const pa = String(a || "").replace(/^v/i, "").split(".").map((x) => parseInt(x, 10) || 0);
+    const pb = String(b || "").replace(/^v/i, "").split(".").map((x) => parseInt(x, 10) || 0);
+    for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+    return 0;
+  };
+  let updateLatest = "", updateUnseen = false, annUnseen = false, annHash = "", collapsedForDots = false;
+  const storeGet = (k, d) => { try { return SL.store.get(k, d); } catch (e) { return d; } };
+  const storeSet = (k, v) => { try { SL.store.set(k, v); } catch (e) {} };
+  function currentVersion() {
+    try {
+      if (window.Android) {
+        if (typeof Android.getAppVersion === "function") { const v = Android.getAppVersion(); if (v) return String(v); }
+        if (typeof Android.getVersionName === "function") { const v = Android.getVersionName(); if (v) return String(v); }
+        if (typeof Android.getDeviceInfo === "function") { const d = JSON.parse(Android.getDeviceInfo() || "{}"); if (d.version) return String(d.version); }
+      }
+    } catch (e) {}
+    return BASE_VERSION;
+  }
+  function collapseGroupsForDots() {
+    try {
+      document.querySelectorAll("#side .side__group").forEach((g) => {
+        const t = g.querySelector(".side__group-title"), l = g.querySelector(".side__list");
+        if (t && l) { t.setAttribute("aria-expanded", "false"); l.hidden = true; }
+      });
+    } catch (e) {}
+  }
+  function paintDots() {
+    const any = updateUnseen || annUnseen;
+    const mb = document.querySelector("#menuBtn");
+    if (mb) mb.classList.toggle("sl-menu-dot", any);
+    let dlBtn = null, annBtn = null;
+    document.querySelectorAll("#side .side__mini").forEach((b) => { if ((b.textContent || "").trim() === "下载应用") dlBtn = b; });
+    document.querySelectorAll("#side .v9-notice, #side button").forEach((b) => { if (!annBtn && /查看公告/.test((b.textContent || "").trim())) annBtn = b; });
+    if (dlBtn) dlBtn.classList.toggle("sl-nav-dot", updateUnseen);
+    if (annBtn) annBtn.classList.toggle("sl-nav-dot", annUnseen);
+    if (any && !collapsedForDots) { collapsedForDots = true; collapseGroupsForDots(); }
+    if (!any) collapsedForDots = false;
+  }
+  async function refreshUpdate() {
+    try {
+      if (!SL.downloads || !SL.downloads.load) return;
+      const rel = await SL.downloads.load({ force: true });
+      updateLatest = String((rel && rel.version) || "").replace(/^v/i, "");
+      const cur = currentVersion().replace(/^v/i, "");
+      const seen = String(storeGet(SEEN_KEY, "") || "");
+      updateUnseen = !!updateLatest && cmpVer(updateLatest, cur) > 0 && updateLatest !== seen;
+    } catch (e) { updateUnseen = false; }
+    paintDots();
+  }
+  async function refreshAnnounce() {
+    try {
+      const r = await fetch("gonggao-web.html", { cache: "no-store" });
+      const html = r.ok ? await r.text() : "";
+      if (!html) { annUnseen = false; return; }
+      annHash = SL.hash(html).toString(36) + ":" + html.length;
+      const prev = String(storeGet("announce:hash", "") || "");
+      annUnseen = prev !== annHash;
+    } catch (e) { annUnseen = false; }
+    paintDots();
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!t) return;
+    const txt = (t.textContent || "").trim();
+    if (txt === "下载应用" && updateUnseen) {
+      storeSet(SEEN_KEY, updateLatest);
+      updateUnseen = false;
+      paintDots();
+    }
+    if (txt === "查看公告" || txt === "网站公告") {
+      annUnseen = false;
+      paintDots();
+      setTimeout(refreshAnnounce, 1300);
+    }
+  }, true);
+  const boot = () => { paintDots(); setTimeout(refreshUpdate, 900); setTimeout(refreshAnnounce, 700); setInterval(paintDots, 1000); };
+  if (SL.booted) boot(); else SL.on("app:ready", boot);
 })();
 </script>
 </body>
