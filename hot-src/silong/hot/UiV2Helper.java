@@ -4563,6 +4563,7 @@ public final class UiV2Helper {
         try { wv.evaluateJavascript(buildDownloadHookJs(), null); } catch (Throwable ignore) {}
         try { wv.evaluateJavascript(buildNavScrollHookJs(), null); } catch (Throwable ignore) {}
         try { JellyNavBar.applyWebPadding(wv); } catch (Throwable ignore) {}
+        try { Activity nact = activityOf(wv != null ? wv.getContext() : null); if (nact != null) UiGlass.requestNavCapture(nact, 700L); } catch (Throwable ignore) {}
         try { SilongPlus.onPageFinished(wv, url); } catch (Throwable ignore) {}
         try {
             if (wv != null && wv.getContext() instanceof Activity) {

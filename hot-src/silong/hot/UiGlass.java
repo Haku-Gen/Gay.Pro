@@ -41,10 +41,11 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * 11.3.10 原生 Java / XML 界面统一「水感灰玻璃」系统：
+ * 11.3.11 原生 Java / XML 界面统一「水感灰玻璃」系统：
  *  - 可在「菜单设置 → UI 设置」里统一调节不透明度（默认 5%）与毛玻璃模糊度（默认 5%）；
- *  - 底部导航栏、快捷上拉菜单不再实时 PixelCopy 抓屏（避免滑动卡顿），改为静态预生成磨砂纹理 + 透明玻璃叠层，
- *    背后页面内容仍然实时透出，由 GPU 直接合成，滚动保持流畅；
+ *  - 底部导航栏不做任何实时/定时抓屏：滑动时零抓屏零模糊计算，保持 5% 透明玻璃 + 静态磨砂纹理；
+ *    仅当用户停止滑动后做一次极小的条形 PixelCopy（反射调用，兼容 API 24），生成静态模糊底图后持久复用，
+ *    直到下一次滚动停止再刷新；既不吃性能不发热，也能压低背后杂乱颜色、让浅灰文字清楚，不需要提高透明度；
  *  - 弹窗（设置 / 菜单设置 / UI 设置 / 标签页 / 各类 AlertDialog）在 Android 12+ 使用窗口背景模糊；
  *  - 所有原生填充色统一改成浅灰描边 + 当前不透明度的深灰玻璃，彻底去掉紫色残留。
  */
@@ -69,6 +70,10 @@ public final class UiGlass {
     private static final Set<Drawable> ALL_DRAWABLES = Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>());
     private static final Map<Dialog, Boolean> DIALOGS = new WeakHashMap<Dialog, Boolean>();
     private static final Set<JellyNavBar> NAVS = Collections.newSetFromMap(new WeakHashMap<JellyNavBar, Boolean>());
+    private static final Map<Activity, WeakReference<View>> NAV_BARS = new WeakHashMap<Activity, WeakReference<View>>();
+    private static final Map<Activity, Runnable> NAV_PENDING = new WeakHashMap<Activity, Runnable>();
+    private static final Map<Activity, Integer> NAV_TOKENS = new WeakHashMap<Activity, Integer>();
+    private static int sNavTokenCounter = 0;
     private static volatile Bitmap sFrost;
     private static final Map<Activity, View> ACTIVE_PANELS = new WeakHashMap<Activity, View>();
     private static final Map<View, Integer> PANEL_TOKENS = new WeakHashMap<View, Integer>();
@@ -247,7 +252,17 @@ public final class UiGlass {
         try {
             List<JellyNavBar> ns = new ArrayList<JellyNavBar>(NAVS);
             for (JellyNavBar v : ns) {
-                try { if (v != null) v.refreshGlass(); } catch (Throwable ignore) {}
+                try {
+                    if (v != null) {
+                        v.refreshGlass();
+                        Activity a = activityOf(v.getContext());
+                        if (a != null) {
+                            NAV_BARS.put(a, new WeakReference<View>(v));
+                            if (sBlur <= 0) { incrementNavToken(a); clearNavGlassBitmap(v); }
+                            else requestNavCapture(a, 420L);
+                        }
+                    }
+                } catch (Throwable ignore) {}
             }
         } catch (Throwable ignore) {}
     }
@@ -294,11 +309,205 @@ public final class UiGlass {
 
     // ------------------------------------------------------------------ 底栏 / 上拉菜单静态毛玻璃
 
-    /** 11.3.10：只登记，不再启动任何后台抓屏；底栏/菜单用静态磨砂纹理叠层，滚动零卡顿。 */
+    private static View navBarOf(Activity a) {
+        if (a == null) return null;
+        try {
+            WeakReference<View> w = NAV_BARS.get(a);
+            View v = w != null ? w.get() : null;
+            return v != null && v.isAttachedToWindow() ? v : null;
+        } catch (Throwable ignore) { return null; }
+    }
+
+    private static void clearNavGlassBitmap(View bar) {
+        try {
+            Drawable d = bar != null ? bar.getBackground() : null;
+            if (d instanceof FrostedDrawable) ((FrostedDrawable) d).clearBitmap();
+        } catch (Throwable ignore) {}
+    }
+
+    private static int incrementNavToken(Activity a) {
+        Integer cur = NAV_TOKENS.get(a);
+        int n = (cur == null ? 0 : cur.intValue()) + 1;
+        if (n <= 0) n = sNavTokenCounter + 1;
+        NAV_TOKENS.put(a, n);
+        sNavTokenCounter = n;
+        return n;
+    }
+
+    /** 滑动过程中只做防抖重置，绝不抓屏；等滚动停止后才生成一张静态模糊底图。 */
+    public static void onWebContentScrolled(final Activity a) {
+        if (a == null) return;
+        requestNavCapture(a, 420L);
+    }
+
+    /** 11.3.11：一次性（非定时循环）请求生成底栏静态毛玻璃底图。 */
+    public static void requestNavCapture(final Activity a, long delayMs) {
+        if (a == null) return;
+        init(a);
+        final View bar = navBarOf(a);
+        if (bar == null) return;
+        try {
+            final Runnable old = NAV_PENDING.remove(a);
+            if (old != null) MAIN.removeCallbacks(old);
+        } catch (Throwable ignore) {}
+        if (blurPercent() <= 0) {
+            incrementNavToken(a);
+            clearNavGlassBitmap(bar);
+            return;
+        }
+        final int token = incrementNavToken(a);
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                try { NAV_PENDING.remove(a); } catch (Throwable ignore) {}
+                captureNavBlur(a, token);
+            }
+        };
+        NAV_PENDING.put(a, r);
+        MAIN.postDelayed(r, Math.max(120L, delayMs));
+    }
+
+    private interface CopyDone { void onDone(int result); }
+
+    /** 反射调用 PixelCopy（API 26+），避免 API 24/25 类校验问题；失败自动退回静态磨砂纹理。 */
+    private static boolean requestPixelCopy(Window window, Rect src, final Bitmap dest, final CopyDone done) {
+        if (Build.VERSION.SDK_INT < 26 || window == null || src == null || dest == null) return false;
+        try {
+            Class<?> pcCls = Class.forName("android.view.PixelCopy");
+            Class<?> lCls = Class.forName("android.view.PixelCopy$OnPixelCopyFinishedListener");
+            Object listener = java.lang.reflect.Proxy.newProxyInstance(lCls.getClassLoader(), new Class<?>[]{lCls},
+                    new java.lang.reflect.InvocationHandler() {
+                        @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                            try {
+                                if (method != null && "onPixelCopyFinished".equals(method.getName())
+                                        && args != null && args.length > 0 && args[0] instanceof Integer) {
+                                    final int res = ((Integer) args[0]).intValue();
+                                    MAIN.post(new Runnable() {
+                                        @Override public void run() {
+                                            try { if (done != null) done.onDone(res); } catch (Throwable ignore) {}
+                                        }
+                                    });
+                                }
+                            } catch (Throwable ignore) {}
+                            return null;
+                        }
+                    });
+            java.lang.reflect.Method req = pcCls.getMethod("request", Window.class, Rect.class, Bitmap.class, lCls, Handler.class);
+            req.invoke(null, window, src, dest, listener, MAIN);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void captureNavBlur(final Activity a, final int token) {
+        final Bitmap raw;
+        final int ow, oh;
+        try {
+            if (Build.VERSION.SDK_INT < 26 || a == null || a.isFinishing() || blurPercent() <= 0) return;
+            final View bar = navBarOf(a);
+            if (bar == null || a.getWindow() == null) return;
+            View panel = ACTIVE_PANELS.get(a);
+            if (panel != null && panel.getVisibility() == View.VISIBLE) return;
+            int w = bar.getWidth(), h = bar.getHeight();
+            if (w < 8 || h < 8) return;
+            int[] loc = new int[2];
+            bar.getLocationInWindow(loc);
+            int top = loc[1];
+            Rect src = new Rect(loc[0], Math.max(0, top - h), loc[0] + w, top);
+            if (src.width() < 8 || src.height() < 6) return;
+            ow = Math.max(24, Math.round(src.width() / 12f));
+            oh = Math.max(8, Math.round(src.height() / 12f));
+            raw = Bitmap.createBitmap(src.width(), src.height(), Bitmap.Config.ARGB_8888);
+            if (!requestPixelCopy(a.getWindow(), src, raw, new CopyDone() {
+                @Override public void onDone(int result) {
+                    try {
+                        if (result != 0) { raw.recycle(); return; }
+                        Bitmap tiny = downsampleAndBlur(raw, ow, oh);
+                        raw.recycle();
+                        if (tiny == null) return;
+                        Integer cur = NAV_TOKENS.get(a);
+                        View curBar = navBarOf(a);
+                        if (cur == null || cur.intValue() != token || curBar == null) { tiny.recycle(); return; }
+                        FrostedDrawable fd = bgOf(curBar);
+                        if (fd != null) fd.setBitmap(tiny); else tiny.recycle();
+                    } catch (Throwable ignore) { try { raw.recycle(); } catch (Throwable ignore2) {} }
+                }
+            })) {
+                raw.recycle();
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static Bitmap downsampleAndBlur(Bitmap raw, int outW, int outH) {
+        try {
+            int w = Math.max(8, outW), h = Math.max(8, outH);
+            Bitmap tiny = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(tiny);
+            Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            canvas.drawBitmap(raw, new Rect(0, 0, raw.getWidth(), raw.getHeight()), new Rect(0, 0, w, h), p);
+            int pct = blurPercent();
+            int radius = Math.max(0, Math.round(pct / 100f * 12f)); // 5% -> 1px（叠加 12 倍降采样）
+            if (radius <= 0) return tiny;
+            int[] pix = new int[w * h];
+            tiny.getPixels(pix, 0, w, 0, 0, w, h);
+            pix = boxBlur(pix, w, h, radius);
+            pix = boxBlur(pix, w, h, radius);
+            tiny.setPixels(pix, 0, w, 0, 0, w, h);
+            return tiny;
+        } catch (Throwable ignore) { return null; }
+    }
+
+    private static int[] boxBlur(int[] src, int w, int h, int radius) {
+        int[] tmp = new int[w * h];
+        int[] out = new int[w * h];
+        int div = radius * 2 + 1;
+        for (int y = 0; y < h; y++) {
+            int a = 0, r = 0, g = 0, b = 0;
+            for (int x = -radius; x <= radius; x++) {
+                int c = src[y * w + Math.max(0, Math.min(w - 1, x))];
+                a += Color.alpha(c); r += Color.red(c); g += Color.green(c); b += Color.blue(c);
+            }
+            for (int x = 0; x < w; x++) {
+                tmp[y * w + x] = Color.argb(a / div, r / div, g / div, b / div);
+                int outX = Math.max(0, Math.min(w - 1, x - radius));
+                int inX = Math.max(0, Math.min(w - 1, x + radius + 1));
+                int co = src[y * w + outX], ci = src[y * w + inX];
+                a += Color.alpha(ci) - Color.alpha(co);
+                r += Color.red(ci) - Color.red(co);
+                g += Color.green(ci) - Color.green(co);
+                b += Color.blue(ci) - Color.blue(co);
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            int a = 0, r = 0, g = 0, b = 0;
+            for (int y = -radius; y <= radius; y++) {
+                int c = tmp[Math.max(0, Math.min(h - 1, y)) * w + x];
+                a += Color.alpha(c); r += Color.red(c); g += Color.green(c); b += Color.blue(c);
+            }
+            for (int y = 0; y < h; y++) {
+                out[y * w + x] = Color.argb(a / div, r / div, g / div, b / div);
+                int outY = Math.max(0, Math.min(h - 1, y - radius));
+                int inY = Math.max(0, Math.min(h - 1, y + radius + 1));
+                int co = tmp[outY * w + x], ci = tmp[inY * w + x];
+                a += Color.alpha(ci) - Color.alpha(co);
+                r += Color.red(ci) - Color.red(co);
+                g += Color.green(ci) - Color.green(co);
+                b += Color.blue(ci) - Color.blue(co);
+            }
+        }
+        return out;
+    }
+
+    /** 登记底栏并安排一次初始静态模糊（不是定时循环）。 */
     public static void attachNavBackdrop(View bar) {
         if (bar == null) return;
         init(bar.getContext());
         if (bar instanceof JellyNavBar) NAVS.add((JellyNavBar) bar);
+        Activity a = activityOf(bar.getContext());
+        if (a != null) {
+            NAV_BARS.put(a, new WeakReference<View>(bar));
+            requestNavCapture(a, 650L);
+        }
     }
 
     /** 上拉菜单显示：立即显示，不做 PixelCopy 抓屏，不闪屏。 */
@@ -313,6 +522,7 @@ public final class UiGlass {
         if (panel == null) return;
         if (a != null && ACTIVE_PANELS.get(a) == panel) ACTIVE_PANELS.remove(a);
         try { panel.setAlpha(1f); } catch (Throwable ignore) {}
+        if (a != null) requestNavCapture(a, 320L);
     }
 
     // ------------------------------------------------------------------ 树遍历：统一不透明度、去紫、浅灰
@@ -464,6 +674,7 @@ public final class UiGlass {
         private final float strokeWidth;
         private final float outlineRadius;
         private int opacityPercent;
+        private Bitmap bitmap;
 
         FrostedDrawable(Context c, float[] radiiDp, boolean stroke) {
             this(c, radiiDp, stroke, false);
@@ -494,14 +705,21 @@ public final class UiGlass {
         public void setOpacityPercent(int p) { opacityPercent = clampPercent(p); }
         public int getOpacityPercent() { return opacityPercent; }
 
-        /** 兼容旧调用：不再接收/绘制实时抓屏图。 */
+        /** 设置滚动停止后一次性生成的静态模糊底图；不回收旧图，交给 GC，避免渲染线程正在绘制。 */
         public void setBitmap(Bitmap b) {
-            try { if (b != null && !b.isRecycled()) b.recycle(); } catch (Throwable ignore) {}
+            if (b == null) return;
+            bitmap = b;
+            invalidateSelf();
         }
 
-        public boolean hasBitmap() { return false; }
+        public boolean hasBitmap() { return bitmap != null && !bitmap.isRecycled(); }
 
-        public void clearBitmap() {}
+        public void clearBitmap() {
+            if (bitmap != null) {
+                bitmap = null;
+                invalidateSelf();
+            }
+        }
 
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
@@ -511,10 +729,14 @@ public final class UiGlass {
             path.addRoundRect(rect, radiiPx, Path.Direction.CW);
             canvas.save();
             canvas.clipPath(path);
-            if (frost && blurPercent() > 0) {
+            if (blurPercent() > 0) {
                 try {
-                    Bitmap tex = frostTexture();
-                    if (tex != null && !tex.isRecycled()) canvas.drawBitmap(tex, null, rect, texturePaint);
+                    if (bitmap != null && !bitmap.isRecycled()) {
+                        canvas.drawBitmap(bitmap, null, rect, texturePaint);
+                    } else if (frost) {
+                        Bitmap tex = frostTexture();
+                        if (tex != null && !tex.isRecycled()) canvas.drawBitmap(tex, null, rect, texturePaint);
+                    }
                 } catch (Throwable ignore) {}
             }
             int alpha = alphaFor(opacityPercent);
