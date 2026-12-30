@@ -10,12 +10,14 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -23,6 +25,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -41,11 +44,12 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * 11.3.11 原生 Java / XML 界面统一「水感灰玻璃」系统：
+ * 11.3.12 原生 Java / XML 界面统一「液态灰玻璃」系统：
  *  - 可在「菜单设置 → UI 设置」里统一调节不透明度（默认 5%）与毛玻璃模糊度（默认 5%）；
- *  - 底部导航栏不做任何实时/定时抓屏：滑动时零抓屏零模糊计算，保持 5% 透明玻璃 + 静态磨砂纹理；
- *    仅当用户停止滑动后做一次极小的条形 PixelCopy（反射调用，兼容 API 24），生成静态模糊底图后持久复用，
- *    直到下一次滚动停止再刷新；既不吃性能不发热，也能压低背后杂乱颜色、让浅灰文字清楚，不需要提高透明度；
+ *  - 底部导航栏不做任何实时/定时抓屏：滑动时零抓屏零模糊计算、零 Handler 重排/零反射，保持 5% 透明玻璃；
+ *    仅当用户停止滑动后做一次极小的条形 PixelCopy（反射调用，兼容 API 24），生成静态模糊底图后持久复用；
+ *  - 参考青音液态玻璃 3.0 的分层高光/镜面边缘做法：透明底图只按约 59% 叠入，加对角高光、内镜面渐变描边与底部压暗，
+ *    让底栏真正透出背后的页面，同时浅灰图标仍然清晰、不靠提高底色不透明度；
  *  - 弹窗（设置 / 菜单设置 / UI 设置 / 标签页 / 各类 AlertDialog）在 Android 12+ 使用窗口背景模糊；
  *  - 所有原生填充色统一改成浅灰描边 + 当前不透明度的深灰玻璃，彻底去掉紫色残留。
  */
@@ -56,7 +60,7 @@ public final class UiGlass {
     public static final String KEY_BLUR = "ui_blur_percent";
     public static final int DEFAULT_PERCENT = 5;
 
-    private static final int EDGE = 0x2EFFFFFF;
+    private static final int EDGE = 0x42FFFFFF;
     private static final int COL_TEXT = 0xFFECECEC;
     private static final int COL_MUTED = 0xFFB3B3B3;
 
@@ -71,7 +75,7 @@ public final class UiGlass {
     private static final Map<Dialog, Boolean> DIALOGS = new WeakHashMap<Dialog, Boolean>();
     private static final Set<JellyNavBar> NAVS = Collections.newSetFromMap(new WeakHashMap<JellyNavBar, Boolean>());
     private static final Map<Activity, WeakReference<View>> NAV_BARS = new WeakHashMap<Activity, WeakReference<View>>();
-    private static final Map<Activity, Runnable> NAV_PENDING = new WeakHashMap<Activity, Runnable>();
+    private static final Map<Activity, NavDebounce> NAV_DEBOUNCE = new WeakHashMap<Activity, NavDebounce>();
     private static final Map<Activity, Integer> NAV_TOKENS = new WeakHashMap<Activity, Integer>();
     private static int sNavTokenCounter = 0;
     private static volatile Bitmap sFrost;
@@ -334,36 +338,88 @@ public final class UiGlass {
         return n;
     }
 
+    /**
+     * 11.3.12：零分配防抖器。滚动事件只更新 lastAt（一个 long 赋值），不 new Runnable、不反复 post/removeCallbacks，
+     * 因此 WebView 滚动时主线程不再被 Handler 队列操作或 GC 拖慢。停止滚动后才触发一次静态抓屏。
+     */
+    private static final class NavDebounce implements Runnable {
+        final WeakReference<Activity> ref;
+        long lastAt;
+        long delayMs = 420L;
+        boolean posted;
+
+        NavDebounce(Activity a) { ref = new WeakReference<Activity>(a); }
+
+        void schedule(long delay) {
+            lastAt = SystemClock.uptimeMillis();
+            delayMs = Math.max(120L, delay);
+            if (!posted) {
+                posted = true;
+                MAIN.postDelayed(this, delayMs);
+            }
+        }
+
+        void cancel() {
+            posted = false;
+            MAIN.removeCallbacks(this);
+        }
+
+        @Override public void run() {
+            posted = false;
+            Activity a = ref.get();
+            if (a == null || a.isFinishing()) return;
+            long remain = lastAt + delayMs - SystemClock.uptimeMillis();
+            if (remain > 0) {
+                posted = true;
+                MAIN.postDelayed(this, remain);
+                return;
+            }
+            runNavCapture(a);
+        }
+    }
+
+    private static NavDebounce debounceOf(Activity a) {
+        NavDebounce d = NAV_DEBOUNCE.get(a);
+        if (d == null) {
+            d = new NavDebounce(a);
+            NAV_DEBOUNCE.put(a, d);
+        }
+        return d;
+    }
+
     /** 滑动过程中只做防抖重置，绝不抓屏；等滚动停止后才生成一张静态模糊底图。 */
     public static void onWebContentScrolled(final Activity a) {
         if (a == null) return;
-        requestNavCapture(a, 420L);
+        if (blurPercent() <= 0) return;
+        // 快速路径：底栏未显示/未挂载时不做任何队列操作
+        if (navBarOf(a) == null) return;
+        debounceOf(a).schedule(420L);
     }
 
-    /** 11.3.11：一次性（非定时循环）请求生成底栏静态毛玻璃底图。 */
+    /** 11.3.12：零分配一次性（非定时循环）请求生成底栏静态毛玻璃底图。 */
     public static void requestNavCapture(final Activity a, long delayMs) {
         if (a == null) return;
         init(a);
         final View bar = navBarOf(a);
         if (bar == null) return;
-        try {
-            final Runnable old = NAV_PENDING.remove(a);
-            if (old != null) MAIN.removeCallbacks(old);
-        } catch (Throwable ignore) {}
         if (blurPercent() <= 0) {
+            NavDebounce d = NAV_DEBOUNCE.get(a);
+            if (d != null) d.cancel();
             incrementNavToken(a);
             clearNavGlassBitmap(bar);
             return;
         }
-        final int token = incrementNavToken(a);
-        Runnable r = new Runnable() {
-            @Override public void run() {
-                try { NAV_PENDING.remove(a); } catch (Throwable ignore) {}
-                captureNavBlur(a, token);
-            }
-        };
-        NAV_PENDING.put(a, r);
-        MAIN.postDelayed(r, Math.max(120L, delayMs));
+        debounceOf(a).schedule(delayMs);
+    }
+
+    private static void runNavCapture(final Activity a) {
+        try {
+            if (a == null || a.isFinishing() || blurPercent() <= 0) return;
+            final View bar = navBarOf(a);
+            if (bar == null || a.getWindow() == null) return;
+            final int token = incrementNavToken(a);
+            captureNavBlur(a, token);
+        } catch (Throwable ignore) {}
     }
 
     private interface CopyDone { void onDone(int result); }
@@ -594,34 +650,41 @@ public final class UiGlass {
         return r > 205 && g > 205 && b > 205;
     }
 
+    /** 11.3.12：所有原生 XML 圆角块统一成「上方一丝高光 + 中间 5% 深灰 + 底部一丝压暗」的透明液态玻璃渐变。 */
+    private static int[] glassGradientColors() {
+        int a = alphaFor(opacityPercent());
+        if (a <= 0) return new int[]{0, 0, 0};
+        int top = Math.min(255, a + Math.max(3, a / 3));
+        int bottom = Math.min(255, a + Math.max(2, a / 4));
+        return new int[]{
+                Color.argb(top, 0xEC, 0xEC, 0xEC),
+                Color.argb(a, 0x1A, 0x1A, 0x1A),
+                Color.argb(bottom, 0x08, 0x08, 0x08)
+        };
+    }
+
     private static void mapGradient(GradientDrawable gd, Context c) {
         boolean had = false;
         try {
             int[] cols = null;
             try { cols = gd.getColors(); } catch (Throwable ignore) {}
             if (cols != null && cols.length > 0) {
-                int[] nc = new int[cols.length];
-                boolean any = false;
-                for (int i = 0; i < cols.length; i++) {
-                    int col = cols[i];
-                    if (Color.alpha(col) == 0) { nc[i] = col; continue; }
-                    nc[i] = surfaceColor(col);
-                    any = true;
+                for (int col : cols) {
+                    if (Color.alpha(col) > 0) { had = true; break; }
                 }
-                if (any) { try { gd.setColors(nc); } catch (Throwable ignore) {} }
-                had = any;
             } else {
                 int col = 0;
                 try {
                     ColorStateList csl = gd.getColor();
                     if (csl != null) col = csl.getDefaultColor();
                 } catch (Throwable ignore) {}
-                if (col != 0 && Color.alpha(col) > 0) {
-                    int m = surfaceColor(col);
-                    if (m != col) { gd.setColor(m); had = true; }
-                }
+                if (col != 0 && Color.alpha(col) > 0) had = true;
             }
             if (had) {
+                try {
+                    gd.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                    gd.setColors(glassGradientColors());
+                } catch (Throwable ignore) {}
                 try { gd.setStroke(Math.max(1, dp(c, 1f)), EDGE); } catch (Throwable ignore) {}
             }
         } catch (Throwable ignore) {}
@@ -665,6 +728,7 @@ public final class UiGlass {
     public static final class FrostedDrawable extends Drawable {
         private final Paint texturePaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final Path path = new Path();
@@ -675,6 +739,10 @@ public final class UiGlass {
         private final float outlineRadius;
         private int opacityPercent;
         private Bitmap bitmap;
+        private Shader sheenShader;
+        private Shader rimShader;
+        private int shaderW;
+        private int shaderH;
 
         FrostedDrawable(Context c, float[] radiiDp, boolean stroke) {
             this(c, radiiDp, stroke, false);
@@ -694,11 +762,14 @@ public final class UiGlass {
             outlineRadius = same ? r : 0f;
             this.stroke = stroke;
             this.frost = frost;
-            this.strokeWidth = Math.max(1f, density);
+            // 11.3.12：液态玻璃内镜面高光边约 1.1dp（裁剪后只露内半边）
+            this.strokeWidth = Math.max(2f, density * 2.2f);
             this.opacityPercent = opacityPercent();
             strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setColor(EDGE);
             strokePaint.setStrokeWidth(strokeWidth);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setColor(EDGE);
             ALL_DRAWABLES.add(this);
         }
 
@@ -721,29 +792,77 @@ public final class UiGlass {
             }
         }
 
+        private void updateShaders(int w, int h) {
+            if (w == shaderW && h == shaderH && sheenShader != null && rimShader != null) return;
+            shaderW = w; shaderH = h;
+            try {
+                // 对角薄高光：左上透亮、右下压暗，让 5% 透明玻璃有弧面厚度，不增加整体底色浓度。
+                sheenShader = new LinearGradient(0f, 0f, Math.max(1, w), Math.max(1, h),
+                        new int[]{0x24FFFFFF, 0x0AFFFFFF, 0x00000000, 0x0C000000, 0x24000000},
+                        new float[]{0f, 0.30f, 0.55f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                // 参考青音液态玻璃 3.0 的 5 段镜面边：亮白 → 冷白 → 暗蓝灰 → 冷白 → 亮白。
+                rimShader = new LinearGradient(0f, 0f, Math.max(1, w), Math.max(1, h),
+                        new int[]{0xD9FFFFFF, 0x5CE8F6FF, 0x1A7393AC, 0x4FB2CCED, 0xC2FFFFFF},
+                        new float[]{0f, 0.27f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+            } catch (Throwable ignore) {
+                sheenShader = null;
+                rimShader = null;
+            }
+        }
+
+        private int snapshotAlpha() {
+            int p = clampPercent(opacityPercent);
+            if (p <= 0) return 0;
+            // 默认 5% → 150/255（约 59% 静态模糊底图 + 41% 真页面透出来），保持透明水感；
+            // 用户上调不透明度时再渐增，不需要靠加深底色来保证文字可读。
+            return Math.min(224, 110 + p * 8);
+        }
+
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
             if (b == null || b.isEmpty()) return;
             rect.set(b);
             path.reset();
             path.addRoundRect(rect, radiiPx, Path.Direction.CW);
+            int w = b.width(), h = b.height();
+            updateShaders(w, h);
             canvas.save();
-            canvas.clipPath(path);
-            if (blurPercent() > 0) {
-                try {
-                    if (bitmap != null && !bitmap.isRecycled()) {
-                        canvas.drawBitmap(bitmap, null, rect, texturePaint);
-                    } else if (frost) {
-                        Bitmap tex = frostTexture();
-                        if (tex != null && !tex.isRecycled()) canvas.drawBitmap(tex, null, rect, texturePaint);
-                    }
-                } catch (Throwable ignore) {}
+            try {
+                canvas.clipPath(path);
+                if (blurPercent() > 0) {
+                    try {
+                        if (bitmap != null && !bitmap.isRecycled()) {
+                            int sa = snapshotAlpha();
+                            if (sa > 0) {
+                                texturePaint.setAlpha(sa);
+                                canvas.drawBitmap(bitmap, null, rect, texturePaint);
+                            }
+                        } else if (frost) {
+                            Bitmap tex = frostTexture();
+                            if (tex != null && !tex.isRecycled()) {
+                                texturePaint.setAlpha(255);
+                                canvas.drawBitmap(tex, null, rect, texturePaint);
+                            }
+                        }
+                    } catch (Throwable ignore) {}
+                }
+                // 底色严格跟随「UI 设置 → 不透明度」，默认仍是 5% 深灰（13/255）
+                fillPaint.setShader(null);
+                fillPaint.setColor(Color.argb(alphaFor(opacityPercent), 0x18, 0x18, 0x18));
+                canvas.drawRect(rect, fillPaint);
+                if (sheenShader != null) {
+                    sheenPaint.setShader(sheenShader);
+                    canvas.drawRect(rect, sheenPaint);
+                }
+                if (stroke) {
+                    if (rimShader != null) strokePaint.setShader(rimShader);
+                    else strokePaint.setColor(EDGE);
+                    strokePaint.setAlpha(255);
+                    canvas.drawPath(path, strokePaint);
+                }
+            } finally {
+                canvas.restore();
             }
-            int alpha = alphaFor(opacityPercent);
-            fillPaint.setColor(Color.argb(alpha, 0x18, 0x18, 0x18));
-            canvas.drawRect(rect, fillPaint);
-            canvas.restore();
-            if (stroke) canvas.drawPath(path, strokePaint);
         }
 
         @Override public void getOutline(Outline outline) {

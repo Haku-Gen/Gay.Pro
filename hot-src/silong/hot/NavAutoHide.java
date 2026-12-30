@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
@@ -140,14 +141,19 @@ public final class NavAutoHide {
             final boolean[] dragged = new boolean[]{false};
             final boolean[] fingerDown = new boolean[]{false};
             final Runnable[] longPress = new Runnable[1];
+            final Controller[] cachedCtl = new Controller[1];
             final int slop = Math.max(24, Math.round(12f * wv.getResources().getDisplayMetrics().density));
             wv.setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent event) {
                     try {
                         int action = event.getActionMasked();
-                        Activity cur = activityOf(v.getContext());
-                        if (cur == null) cur = act;
-                        final Controller ctl = cur != null ? CONTROLLERS.get(cur) : null;
+                        Controller ctl = cachedCtl[0];
+                        if (action == MotionEvent.ACTION_DOWN || ctl == null) {
+                            Activity cur = activityOf(v.getContext());
+                            if (cur == null) cur = act;
+                            ctl = cur != null ? CONTROLLERS.get(cur) : null;
+                            cachedCtl[0] = ctl;
+                        }
                         if (ctl == null) return false;
                         if (action == MotionEvent.ACTION_DOWN) {
                             downY[0] = event.getY();
@@ -160,12 +166,13 @@ public final class NavAutoHide {
                             // 11.3.9：全屏模式按住网页任意位置 3 秒才唤出底栏；滑动/轻点不再唤出
                             if (ctl.isFullscreenNow()) {
                                 final WebView web = (WebView) v;
+                                final Controller pressCtl = ctl;
                                 Runnable press = new Runnable() {
                                     @Override public void run() {
                                         try {
-                                            if (!fingerDown[0] || !ctl.isFullscreenNow()) return;
+                                            if (!fingerDown[0] || !pressCtl.isFullscreenNow()) return;
                                             fingerDown[0] = false;
-                                            ctl.wakeFromFullscreen();
+                                            pressCtl.wakeFromFullscreen();
                                             try { web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) {}
                                         } catch (Throwable ignore) {}
                                     }
@@ -181,13 +188,14 @@ public final class NavAutoHide {
                                 Runnable oldPress = longPress[0];
                                 if (oldPress != null) { MAIN.removeCallbacks(oldPress); longPress[0] = null; }
                                 // 非全屏：滑动页面会重新显示底栏并重新计时；全屏：忽略滑动，只认长按 3 秒
-                                if (!ctl.isFullscreenNow()) ctl.onScroll((WebView) v);
+                                if (!ctl.isFullscreenNow()) ctl.onScroll();
                             } else if (!dragged[0] && !ctl.isFullscreenNow()) {
                                 ctl.onTouch();
                             }
                         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                             fingerDown[0] = false;
                             dragged[0] = false;
+                            cachedCtl[0] = null;
                             Runnable oldPress = longPress[0];
                             if (oldPress != null) { MAIN.removeCallbacks(oldPress); longPress[0] = null; }
                         }
@@ -198,23 +206,32 @@ public final class NavAutoHide {
         } catch (Throwable ignore) {}
     }
 
-    /** 页面滑动（原生滚动回调或网页 JS 桥）触发：这是唯一能在全屏模式下唤出底栏的入口。 */
+    /** 页面滑动（原生滚动回调或网页 JS 桥）触发；11.3.12 起主线程滚动直接同步处理，零 post、零分配。 */
     public static void onWebViewScrolled(final WebView wv) {
         if (wv == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            handleWebViewScrolled(wv);
+            return;
+        }
         MAIN.post(new Runnable() {
-            @Override public void run() {
-                try {
-                    WeakReference<Activity> ref = WEBVIEW_ACTS.get(wv);
-                    Activity a = ref != null ? ref.get() : null;
-                    if (a == null) a = activityOf(wv.getContext());
-                    if (a == null) return;
-                    Controller ctl = CONTROLLERS.get(a);
-                    if (ctl != null) ctl.onScroll(wv);
-                    // 11.3.11：只重置防抖计时，滚动中绝不抓屏；停止 420ms 后才生成一张静态毛玻璃底图
-                    try { UiGlass.onWebContentScrolled(a); } catch (Throwable ignore) {}
-                } catch (Throwable ignore) {}
-            }
+            @Override public void run() { handleWebViewScrolled(wv); }
         });
+    }
+
+    private static void handleWebViewScrolled(WebView wv) {
+        try {
+            WeakReference<Activity> ref = WEBVIEW_ACTS.get(wv);
+            Activity a = ref != null ? ref.get() : null;
+            if (a == null) a = activityOf(wv.getContext());
+            if (a == null) return;
+            Controller ctl = CONTROLLERS.get(a);
+            if (ctl == null) return;
+            ctl.onScroll();
+            // 全屏模式底栏隐藏，不需要抓屏；其余情况只更新 O(1) 防抖时间戳，停止 420ms 后才拍一张静态底图
+            if (!ctl.isFullscreenNow()) {
+                try { UiGlass.onWebContentScrolled(a); } catch (Throwable ignore) {}
+            }
+        } catch (Throwable ignore) {}
     }
 
     /** 底栏自身被触摸：重置计时，但全屏模式不参与。 */
@@ -294,9 +311,23 @@ public final class NavAutoHide {
         int holdCount;
         boolean panelOpen;
         int animToken;
+        // 11.3.12：缓存设置，滚动热路径不读 SharedPreferences、不反射查找 WebView。
+        boolean autoHideEnabled = true;
+        boolean fullscreen = false;
+        long timeoutSec = DEFAULT_TIMEOUT_SEC;
+        long lastActivity;
+        boolean scheduled;
 
         Controller(Activity a) {
             actRef = new WeakReference<Activity>(a);
+        }
+
+        void refreshPrefs() {
+            Activity a = actRef.get();
+            if (a == null) return;
+            autoHideEnabled = isAutoHideEnabled(a);
+            fullscreen = isFullscreen(a);
+            timeoutSec = getTimeoutSec(a);
         }
 
         void bindCurrentWebView() {
@@ -307,26 +338,48 @@ public final class NavAutoHide {
         }
 
         void cancelTimer() {
+            scheduled = false;
             MAIN.removeCallbacks(this);
+        }
+
+        long delayMs() {
+            return timeoutSec > 1000000000L ? 1000000000000L : Math.max(1L, timeoutSec) * 1000L;
+        }
+
+        /** 只记录最后一次交互时间：一次 long 赋值，不操作 Handler，不产生任何对象。 */
+        void noteActivity() {
+            lastActivity = SystemClock.uptimeMillis();
+        }
+
+        void ensureTimer() {
+            if (scheduled) return;
+            Activity a = actRef.get();
+            if (a == null || bar == null || a.isFinishing()) return;
+            if (holdCount > 0 || panelOpen || fullscreen || !autoHideEnabled) return;
+            scheduled = true;
+            MAIN.postDelayed(this, delayMs());
         }
 
         void schedule() {
-            MAIN.removeCallbacks(this);
-            Activity a = actRef.get();
-            if (a == null || bar == null || a.isFinishing()) return;
-            if (holdCount > 0 || panelOpen) return;
-            if (isFullscreen(a) || !isAutoHideEnabled(a)) return;
-            long sec = getTimeoutSec(a);
-            long delay = sec > 1000000000L ? 1000000000000L : sec * 1000L;
-            MAIN.postDelayed(this, delay);
+            noteActivity();
+            ensureTimer();
         }
 
         @Override public void run() {
+            scheduled = false;
             Activity a = actRef.get();
             if (a == null || bar == null || a.isFinishing()) return;
-            if (holdCount > 0 || isFullscreen(a) || !isAutoHideEnabled(a)) return;
+            if (holdCount > 0 || fullscreen || !autoHideEnabled) return;
             if (panelOpen) {
+                lastActivity = SystemClock.uptimeMillis();
+                scheduled = true;
                 MAIN.postDelayed(this, 600L);
+                return;
+            }
+            long remain = lastActivity + delayMs() - SystemClock.uptimeMillis();
+            if (remain > 0) {
+                scheduled = true;
+                MAIN.postDelayed(this, remain);
                 return;
             }
             if (bar.getVisibility() != View.VISIBLE) return;
@@ -335,69 +388,75 @@ public final class NavAutoHide {
 
         void applySettings(boolean showBar) {
             cancelTimer();
+            refreshPrefs();
             Activity a = actRef.get();
             if (a == null || bar == null) return;
-            if (isFullscreen(a)) {
+            if (fullscreen) {
                 hideNow(true);
                 return;
             }
-            if (!isAutoHideEnabled(a)) {
+            if (!autoHideEnabled) {
                 showNow(true);
                 return;
             }
             if (showBar) showNow(true);
-            schedule();
+            noteActivity();
+            ensureTimer();
         }
 
         void onResume() {
             cancelTimer();
+            refreshPrefs();
             Activity a = actRef.get();
             if (a == null || bar == null) return;
-            if (isFullscreen(a)) { hideNow(false); return; }
+            if (fullscreen) { hideNow(false); return; }
             showNow(false);
-            if (isAutoHideEnabled(a)) schedule();
+            if (autoHideEnabled) {
+                noteActivity();
+                ensureTimer();
+            }
         }
 
         void onTouch() {
             Activity a = actRef.get();
             if (a == null || bar == null) return;
-            if (isFullscreen(a)) return;
+            if (fullscreen) return;
             if (holdCount > 0 || panelOpen) return;
-            if (!isAutoHideEnabled(a)) {
+            noteActivity();
+            if (!autoHideEnabled) {
                 showNow(true);
                 return;
             }
             showNow(true);
-            schedule();
+            ensureTimer();
         }
 
         boolean isFullscreenNow() {
-            Activity a = actRef.get();
-            return a != null && isFullscreen(a);
+            return fullscreen;
         }
 
         void wakeFromFullscreen() {
             Activity a = actRef.get();
             if (a == null || bar == null) return;
-            if (!isFullscreen(a)) return;
+            if (!fullscreen) return;
             // 全屏模式：长按 3 秒后重新显示底栏；没有自动隐藏计时器
             showNow(true);
         }
 
-        void onScroll(WebView source) {
+        /** 11.3.12 滚动热路径：O(1) 时间戳 + 是否需要唤出，无反射/无动画 cancel/无 Handler 重排。 */
+        void onScroll() {
             Activity a = actRef.get();
             if (a == null || bar == null) return;
-            if (source != null && !isCurrentWebView(a, source)) return;
-            if (isFullscreen(a)) {
-                // 11.3.9：全屏模式滑动不再唤出底栏，只有长按 3 秒才唤出
-                return;
-            }
-            if (!isAutoHideEnabled(a)) {
+            if (fullscreen) return;
+            noteActivity();
+            if (!autoHideEnabled) {
                 showNow(true);
                 return;
             }
-            showNow(true);
-            schedule();
+            if (bar.getVisibility() != View.VISIBLE || bar.getAlpha() < 0.999f || bar.getTranslationY() != 0f) {
+                showNow(true);
+            }
+            ensureTimer();
         }
 
         void hold() {
@@ -414,6 +473,8 @@ public final class NavAutoHide {
         void showNow(boolean animate) {
             Activity a = actRef.get();
             if (bar == null) return;
+            // 已经完全显示时直接返回：不创建/取消 ViewPropertyAnimator，滚动时零动画开销
+            if (bar.getVisibility() == View.VISIBLE && bar.getAlpha() >= 0.999f && bar.getTranslationY() == 0f) return;
             animToken++;
             try { bar.animate().cancel(); } catch (Throwable ignore) {}
             boolean wasVisible = bar.getVisibility() == View.VISIBLE;
