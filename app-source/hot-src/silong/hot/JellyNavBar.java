@@ -5,27 +5,30 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 import android.webkit.WebView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -34,14 +37,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 11.3.2 底部导航「果冻岛」原生 View（Java + XML item / resource，禁止 Compose / WebView / Rust / C++）。
+ * 11.3.13 底部悬浮「液态玻璃 Dock」。
  *
- * 设计目标：
- *  - 悬浮圆角胶囊、半透明纯色 #66FFFFFF / #66000000、1dp 半透明描边、轻高光与阴影，不使用任何模糊；
- *  - 选中指示器胶囊平滑移动，伴随水平拉伸、垂直压缩和 Overshoot 回弹；
- *  - 图标选中放大并平滑变色；全部在 dispatchDraw 内用预分配 Paint/RectF 绘制，动画帧零对象分配；
- *  - 支持浅色 / 深色 / 跟随系统，颜色优先读取 res/values/jelly_nav_colors.xml；
- *  - 根容器消费自身触摸，按钮区域优先由子 View 处理，不穿透到 WebView。
+ * 视觉与动效按 ALH Pro 的 Dock（flutter_ui/lib/dock.dart / dock_glass.dart / dock_lens.dart）重写：
+ *  - 独立悬浮的全圆角胶囊 Dock（64dp 高、左右 16dp 边距、底部 10dp + 手势安全区）；
+ *  - 外层为静态磨砂 + 深灰玻璃渐变（顶部 62% → 底部 71% 叠在 59% 静态模糊底图上），按下时玻璃自动变透一点；
+ *  - 选中项是一颗干净的「实心」胶囊（深色 #383A40 / 浅色 #E8EAEE），静止时没有高光边、没有扫光、没有触摸光斑；
+ *  - 按住胶囊可左右拖动：胶囊跟手连续移动，速度越快越流畅——后缘圆角拉长、前缘收紧，宽高随按压/速度形变；
+ *  - 松手弹簧回弹，点击/切页用 settleCurve 190~280ms 落位，不再 Overshoot 跳动；
+ *  - 图标只做颜色过渡（浅灰 → 白），不做放大缩小，去掉深色描边衬底，保持 ALH 干净的单色线条。
+ *
+ * 性能：滚动时零抓屏、零 Shader 重建、零对象分配；只有手指按住/拖动时才在 dispatchDraw 内绘制胶囊及内斜面。
  */
 public final class JellyNavBar extends LinearLayout {
 
@@ -51,52 +57,100 @@ public final class JellyNavBar extends LinearLayout {
 
     private static final String PREFS = "silong_jelly_nav";
     private static final String PREF_THEME = "theme_mode";
-    private static volatile int sWebPadDp = 84;
+    private static volatile int sWebPadDp = 90;
 
-    private static final int DEF_BG_LIGHT = 0x0DE6E6E6;
-    private static final int DEF_BG_DARK = 0x0DE6E6E6;
-    private static final int DEF_STROKE_LIGHT = 0x1FFFFFFF;
-    private static final int DEF_STROKE_DARK = 0x1FFFFFFF;
-    private static final int DEF_ICON_LIGHT = 0xD9E6E6E6;
-    private static final int DEF_ICON_LIGHT_SEL = 0xFFFFFFFF;
-    private static final int DEF_ICON_DARK = 0xFFD9D9D9;
-    private static final int DEF_ICON_DARK_SEL = 0xFFFFFFFF;
-    private static final int DEF_IND_LIGHT = 0x0AFFFFFF;
-    private static final int DEF_IND_DARK = 0x0AFFFFFF;
-    private static final int DEF_IND_STROKE_LIGHT = 0x2EFFFFFF;
-    private static final int DEF_IND_STROKE_DARK = 0x2EFFFFFF;
-    private static final int DEF_HL_LIGHT = 0x0DFFFFFF;
-    private static final int DEF_HL_DARK = 0x0DFFFFFF;
+    // ALH Dock 尺寸：Dock 64dp = 上下 5dp 内边距 + 54dp 胶囊
+    private static final float INSET_DP = 5f;
+    private static final float ITEM_H_DP = 54f;
+    private static final float PILL_W_INSET_DP = 2f;
+
+    private static final PathInterpolator SETTLE = new PathInterpolator(0.22f, 0.74f, 0.2f, 1f);
+    private static final PathInterpolator RELEASE = new PathInterpolator(0.3f, 0.03f, 0.25f, 1f);
 
     private final float density;
-    private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint indicatorEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint highlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF indicatorRect = new RectF();
-    private final RectF highlightRect = new RectF();
-    private final OvershootInterpolator jellyInterpolator = new OvershootInterpolator(1.45f);
-    private final DecelerateInterpolator fadeInterpolator = new DecelerateInterpolator();
+    private final float touchSlop;
+    private final Choreographer choreographer = Choreographer.getInstance();
+
+    private final Paint capsulePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bevelStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bevelFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF capsuleRect = new RectF();
+    private final Path capsulePath = new Path();
+    private final float[] contourRadii = new float[8];
 
     private final List<Item> items = new ArrayList<Item>();
+
     private int selectedIndex = -1;
-    private int fromIndex = -1;
-    private float animFraction = 1f;
+    private int highlightIndex = -1;
+    private int moveGoal = -1;
+
+    /** 当前胶囊所在的连续槽位（0 .. n-1），可带小数。 */
+    private float pos = 0f;
+    /** 按压深度 0..1（ALH press）。 */
+    private float press = 0f;
+    /** 过滤后的拖动速度 -1..1（ALH speed）。 */
+    private float speed = 0f;
+    /** 松手弹簧脉冲（ALH recoil），0..~1.3。 */
+    private float recoil = 0f;
+
     private ValueAnimator moveAnim;
+    private ValueAnimator pressAnim;
+    private ValueAnimator recoilAnim;
     private boolean layoutReady = false;
+
     private int themeMode = THEME_AUTO;
+    private boolean night = true;
     private int insetBottom = 0;
 
-    private int colBg;
-    private int colStroke;
+    // 触摸/拖动状态（与 ALH Dock 一致：整条 Dock 都能按、都能拖）
+    private int activePointer = -1;
+    private float downX, downY;
+    private int downSlot = -1;
+    private boolean dragging = false;
+
+    // 速度采样流（只在移动/拖动时运行，停止后自动退出，空闲零帧回调）
+    private boolean flowRunning = false;
+    private long lastFrameNanos = 0L;
+    private float lastFlowPos = 0f;
+
     private int colIconIdle;
     private int colIconSel;
-    private int colLabelIdle;
-    private int colLabelSel;
-    private int colIndicator;
-    private int colIndicatorStroke;
-    private int colHighlight;
+    private int colCapsule;
+    private int colCapsuleTinted;
+    private int colBevelTint;
+
+    private final Choreographer.FrameCallback flowCallback = new Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
+            if (!flowRunning) return;
+            if (lastFrameNanos == 0L) {
+                lastFrameNanos = frameTimeNanos;
+                lastFlowPos = pos;
+                if (flowRunning) choreographer.postFrameCallback(this);
+                return;
+            }
+            float dt = (frameTimeNanos - lastFrameNanos) / 1000000000f;
+            if (dt < 0.001f) dt = 0.001f;
+            if (dt > 0.05f) dt = 0.05f;
+            float delta = pos - lastFlowPos;
+            lastFlowPos = pos;
+            lastFrameNanos = frameTimeNanos;
+            float rate = delta / dt;
+            float target = rate / (float) Math.sqrt(rate * rate + 25f);
+            speed += (target - speed) * (1f - (float) Math.exp(-dt / 0.052f));
+            boolean moving = dragging || (moveAnim != null && moveAnim.isRunning());
+            if (!moving && Math.abs(delta) < 0.0001f && Math.abs(speed) < 0.004f) {
+                speed = 0f;
+                flowRunning = false;
+                invalidate();
+                return;
+            }
+            invalidate();
+            if (flowRunning) choreographer.postFrameCallback(this);
+        }
+    };
 
     private static final class Item {
+        int index;
         View root;
         TextView icon;
         TextView label;
@@ -112,19 +166,27 @@ public final class JellyNavBar extends LinearLayout {
     public JellyNavBar(Context context, AttributeSet attrs) {
         super(context, attrs);
         density = getResources().getDisplayMetrics().density;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         try { UiGlass.init(context); } catch (Throwable ignore) {}
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setWillNotDraw(false);
-        indicatorEdgePaint.setStyle(Paint.Style.STROKE);
         setClipToOutline(false);
+        setClipChildren(false);
         setClickable(true);
         setFocusable(true);
-        setPadding(dp(7), dp(6), dp(7), dp(6));
+        setPadding(dp(INSET_DP), dp(INSET_DP), dp(INSET_DP), dp(INSET_DP));
+        bevelStrokePaint.setStyle(Paint.Style.STROKE);
+        bevelStrokePaint.setStrokeJoin(Paint.Join.ROUND);
+        bevelStrokePaint.setStrokeCap(Paint.Cap.ROUND);
+        bevelFillPaint.setStyle(Paint.Style.FILL);
         try { themeMode = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(PREF_THEME, THEME_AUTO); } catch (Throwable ignore) {}
         resolvePalette();
         applyShellBackground();
-        try { setElevation(dp(5)); } catch (Throwable ignore) {}
+        try {
+            setElevation(dp(10));
+            if (Build.VERSION.SDK_INT >= 21) setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        } catch (Throwable ignore) {}
     }
 
     public static int dp(Context c, float v) {
@@ -135,57 +197,59 @@ public final class JellyNavBar extends LinearLayout {
         return Math.round(v * density);
     }
 
-    private int colorRes(String name, int fallback) {
-        try {
-            int id = getResources().getIdentifier(name, "color", getContext().getPackageName());
-            if (id != 0) return getResources().getColor(id);
-        } catch (Throwable ignore) {}
-        return fallback;
+    private void resolvePalette() {
+        // 11.3.16：底栏图标/选中胶囊颜色跟随「UI 基调色」（默认黑色 -> 深灰胶囊，彩色 -> 同色系胶囊），
+        // 同时根据底色深浅自动切换图标明暗，保证任何主色下都看得清。
+        UiGlass.init(getContext());
+        boolean lightBase = UiGlass.isLightBase();
+        night = !lightBase;
+        colIconIdle = UiGlass.textIcon();
+        colCapsule = UiGlass.selectedCapsuleColor();
+        boolean capLight = UiGlass.isLightColor(colCapsule);
+        colIconSel = UiGlass.contrastTextColor(colCapsule);
+        // 按下时胶囊叠入一点点同向明暗
+        int tint = capLight ? Color.argb(18, 0x00, 0x00, 0x00) : Color.argb(24, 0xFF, 0xFF, 0xFF);
+        colCapsuleTinted = blendOver(tint, colCapsule);
+        colBevelTint = capLight ? 0xFF000000 : 0xFFFFFFFF;
+        capsulePaint.setColor(colCapsule);
     }
 
-    private void resolvePalette() {
-        boolean night;
-        if (themeMode == THEME_LIGHT) night = false;
-        else if (themeMode == THEME_DARK) night = true;
-        else night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        // 11.3.7：5% 超透水感参数直接走代码常量，确保热更模块在旧 APK 上也能立即生效，不被旧资源色覆盖。
-        // 11.3.9：底栏组件的实际透明度/模糊度由 UiGlass 的 FrostedDrawable 统一控制；
-        // 图标与文字保持浅灰不变，选中胶囊改成 5% 浅灰半透明（不再出现紫色）。
-        colBg = UiGlass.surfaceColor(0x331A1A1A);
-        colStroke = night ? DEF_STROKE_DARK : DEF_STROKE_LIGHT;
-        colIconIdle = night ? DEF_ICON_DARK : DEF_ICON_LIGHT;
-        colIconSel = night ? DEF_ICON_DARK_SEL : DEF_ICON_LIGHT_SEL;
-        colLabelIdle = colIconIdle;
-        colLabelSel = colIconSel;
-        int indAlpha = Math.max(14, UiGlass.alphaFor(UiGlass.opacityPercent()));
-        colIndicator = Color.argb(indAlpha, 0xEC, 0xEC, 0xEC);
-        colIndicatorStroke = night ? DEF_IND_STROKE_DARK : DEF_IND_STROKE_LIGHT;
-        colHighlight = night ? DEF_HL_DARK : DEF_HL_LIGHT;
-        indicatorPaint.setColor(colIndicator);
-        indicatorEdgePaint.setColor(colIndicatorStroke);
-        indicatorEdgePaint.setStrokeWidth(Math.max(1f, dp(1)));
-        highlightPaint.setColor(colHighlight);
+    private static int blendOver(int top, int bottom) {
+        float a = Color.alpha(top) / 255f;
+        int r = Math.round(Color.red(top) * a + Color.red(bottom) * (1f - a));
+        int g = Math.round(Color.green(top) * a + Color.green(bottom) * (1f - a));
+        int b = Math.round(Color.blue(top) * a + Color.blue(bottom) * (1f - a));
+        return Color.argb(Color.alpha(bottom), r, g, b);
     }
 
     private void applyShellBackground() {
         try {
             UiGlass.init(getContext());
-            UiGlass.FrostedDrawable glass = UiGlass.roundedDrawable(getContext(), 26f, true);
+            UiGlass.FrostedDrawable glass = UiGlass.navDrawable(getContext(), 34f, night);
             setBackground(glass);
+            setDockDepth(press);
             UiGlass.attachNavBackdrop(this);
+            try { if (Build.VERSION.SDK_INT >= 21) setOutlineProvider(ViewOutlineProvider.BACKGROUND); } catch (Throwable ignore) {}
         } catch (Throwable t) {
             try {
                 GradientDrawable bg = new GradientDrawable();
                 bg.setShape(GradientDrawable.RECTANGLE);
-                bg.setColor(colBg);
-                bg.setCornerRadius(dp(26));
-                bg.setStroke(Math.max(1, dp(1)), colStroke);
+                bg.setColor(night ? 0xE6222328 : 0xE6FDFDFE);
+                bg.setCornerRadius(dp(32));
+                bg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
                 setBackground(bg);
             } catch (Throwable ignore) {}
         }
     }
 
-    /** 11.3.9：UI 设置里改动不透明度/模糊度后立即刷新底栏（保留毛玻璃背景）。 */
+    private void setDockDepth(float d) {
+        try {
+            Drawable bg = getBackground();
+            if (bg instanceof UiGlass.FrostedDrawable) ((UiGlass.FrostedDrawable) bg).setDockDepth(d);
+        } catch (Throwable ignore) {}
+    }
+
+    /** UI 设置里改动不透明度/模糊度后立即刷新底栏。 */
     public void refreshGlass() {
         UiGlass.init(getContext());
         resolvePalette();
@@ -199,9 +263,6 @@ public final class JellyNavBar extends LinearLayout {
         UiGlass.attachNavBackdrop(this);
     }
 
-    /**
-     * 切换浅色/深色接口（THEME_AUTO / THEME_LIGHT / THEME_DARK）。不跟网页实时染色。
-     */
     public void setThemeMode(int mode, boolean persist) {
         if (mode != THEME_AUTO && mode != THEME_LIGHT && mode != THEME_DARK) return;
         themeMode = mode;
@@ -215,20 +276,19 @@ public final class JellyNavBar extends LinearLayout {
 
     /** 设置底部手势条/安全区高度（px），用于更新网页底部预留。 */
     public void setBottomInsetPx(int bottomPx) {
-        insetBottom = Math.max(0, bottomPx);
+        int v = Math.max(0, bottomPx);
+        if (insetBottom == v) return;
+        insetBottom = v;
         int insetDp = Math.round(insetBottom / density);
-        sWebPadDp = 84 + insetDp;
+        sWebPadDp = 90 + insetDp;
+    }
+
+    /** 兼容旧 API：新 Dock 悬浮在手势条上方，安全区由外层 margin 处理，不再增加内部 padding。 */
+    public void setGlassBottomInsetPx(int bottomPx) {
+        setBottomInsetPx(bottomPx);
     }
 
     public static int getWebPadDp() { return sWebPadDp; }
-
-    private Drawable rippleFlat() {
-        try {
-            return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, null);
-        } catch (Throwable ignore) {
-            return new GradientDrawable();
-        }
-    }
 
     private View createItemView() {
         int layoutId = 0;
@@ -240,7 +300,6 @@ public final class JellyNavBar extends LinearLayout {
                 if (v != null) return v;
             } catch (Throwable ignore) {}
         }
-        // 旧 APK 只收到热更 dex、没有新 XML 资源时的回退：等价 Java 构建
         LinearLayout box = new LinearLayout(getContext());
         box.setOrientation(VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -265,14 +324,21 @@ public final class JellyNavBar extends LinearLayout {
     public View addNavItem(String iconText, String labelText, boolean active, final Runnable action) {
         final int index = items.size();
         final Item it = new Item();
+        it.index = index;
         it.root = createItemView();
         it.root.setClickable(true);
         it.root.setFocusable(true);
         it.root.setContentDescription(labelText);
-        it.root.setBackground(rippleFlat());
-        // 11.3.9：只保留图标时上下严格居中，避免 XML 的 paddingTop/Bottom 或空文字造成上偏
-        try { it.root.setPadding(0, 0, 0, 0); it.root.setMinimumHeight(0); } catch (Throwable ignore) {}
-        try { if (it.root instanceof LinearLayout) { LinearLayout ll = (LinearLayout) it.root; ll.setGravity(Gravity.CENTER); ll.setOrientation(LinearLayout.VERTICAL); } } catch (Throwable ignore) {}
+        // 触摸由 Dock 统一接管（ALH 的 Listener 模式），不挂 Ripple / 背景，避免出现方形水波纹或多余色块
+        it.root.setBackground(null);
+        try { it.root.setPadding(0, 0, 0, 0); it.root.setMinimumHeight(0); it.root.setMinimumWidth(0); } catch (Throwable ignore) {}
+        try {
+            if (it.root instanceof LinearLayout) {
+                LinearLayout ll = (LinearLayout) it.root;
+                ll.setGravity(Gravity.CENTER);
+                ll.setOrientation(LinearLayout.VERTICAL);
+            }
+        } catch (Throwable ignore) {}
         int iconId = 0, labelId = 0;
         try {
             iconId = getResources().getIdentifier("jelly_nav_icon", "id", getContext().getPackageName());
@@ -282,14 +348,14 @@ public final class JellyNavBar extends LinearLayout {
         it.label = (TextView) (labelId != 0 ? it.root.findViewById(labelId) : it.root.findViewWithTag("jelly_label"));
         if (it.icon == null) return it.root;
         it.icon.setText("");
-        int iconPx = dp(23);
-        it.drawable = new NavIcon(iconText == null ? "●" : iconText, colIconIdle, dp(1) * 1.8f);
+        int iconPx = dp(24);
+        it.drawable = new NavIcon(iconText == null ? "●" : iconText, colIconIdle, density * 1.85f);
         it.drawable.setBounds(0, 0, iconPx, iconPx);
         it.icon.setCompoundDrawables(it.drawable, null, null, null);
         it.icon.setGravity(Gravity.CENTER);
         try { it.icon.setIncludeFontPadding(false); it.icon.setPadding(0, 0, 0, 0); } catch (Throwable ignore) {}
         if (it.label != null) {
-            // 11.3.4：底部导航栏只保留图标，文字隐藏（快捷菜单/设置等其它页面文字保留）
+            // 底部导航栏只保留图标，文字隐藏（快捷菜单/设置等其它页面文字保留）
             it.label.setText(labelText == null ? "" : labelText);
             it.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
             it.label.setGravity(Gravity.CENTER);
@@ -299,91 +365,109 @@ public final class JellyNavBar extends LinearLayout {
         }
         it.root.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
-                selectItem(index, true);
+                if (index != selectedIndex) selectItem(index, true);
                 if (action != null) action.run();
             }
         });
-        LayoutParams lp = new LayoutParams(0, dp(52), 1f);
+        LayoutParams lp = new LayoutParams(0, dp(ITEM_H_DP), 1f);
         addView(it.root, lp);
         items.add(it);
         applyItemVisual(it);
         if (active) {
             selectedIndex = index;
-            fromIndex = index;
-            animFraction = 1f;
+            highlightIndex = index;
+            moveGoal = index;
+            pos = index;
             it.active = 1f;
             applyItemVisual(it);
         }
         return it.root;
     }
 
-    /** 手动同步选中态；animate=true 时触发果冻移动与回弹。 */
+    /** 手动同步选中态；animate=true 时触发胶囊平滑滑动。 */
     public void selectItem(int index, boolean animate) {
         if (index < 0 || index >= items.size()) return;
         if (index == selectedIndex) return;
         if (!animate || !layoutReady) {
             selectedIndex = index;
-            fromIndex = index;
-            animFraction = 1f;
-            for (int i = 0; i < items.size(); i++) {
-                Item it = items.get(i);
-                if (it.anim != null) { it.anim.cancel(); it.anim = null; }
-                it.active = i == index ? 1f : 0f;
-                applyItemVisual(it);
-            }
+            moveGoal = index;
+            cancelMove();
+            pos = index;
+            setHighlightImmediate(index);
             invalidate();
             return;
         }
-        fromIndex = selectedIndex < 0 ? index : selectedIndex;
         selectedIndex = index;
-        if (moveAnim != null) moveAnim.cancel();
-        moveAnim = ValueAnimator.ofFloat(0f, 1f);
-        moveAnim.setDuration(380L);
-        moveAnim.setInterpolator(jellyInterpolator);
-        moveAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override public void onAnimationUpdate(ValueAnimator animation) {
-                animFraction = ((Float) animation.getAnimatedValue()).floatValue();
-                invalidate();
-            }
-        });
-        moveAnim.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                animFraction = 1f;
-                fromIndex = selectedIndex;
-                invalidate();
-            }
-        });
-        moveAnim.start();
+        setHighlight(index);
+        moveTo(index);
+    }
+
+    public int getSelectedIndex() { return selectedIndex; }
+
+    private void setHighlight(int index) {
+        index = clampIndex(index);
+        if (index == highlightIndex) return;
+        highlightIndex = index;
         for (int i = 0; i < items.size(); i++) {
             final Item it = items.get(i);
             float target = i == index ? 1f : 0f;
-            if (it.anim != null) { it.anim.cancel(); it.anim = null; }
-            if (Math.abs(it.active - target) < 0.001f) { it.active = target; applyItemVisual(it); continue; }
+            if (it.anim != null) {
+                try { it.anim.cancel(); } catch (Throwable ignore) {}
+                it.anim = null;
+            }
+            if (Math.abs(it.active - target) < 0.001f) {
+                it.active = target;
+                applyItemVisual(it);
+                continue;
+            }
             it.anim = ValueAnimator.ofFloat(it.active, target);
-            it.anim.setDuration(220L);
-            it.anim.setInterpolator(fadeInterpolator);
+            it.anim.setDuration(170L);
+            it.anim.setInterpolator(new DecelerateInterpolator(1.6f));
             it.anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override public void onAnimationUpdate(ValueAnimator animation) {
                     it.active = ((Float) animation.getAnimatedValue()).floatValue();
                     applyItemVisual(it);
                 }
             });
+            it.anim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    it.anim = null;
+                }
+            });
             it.anim.start();
         }
     }
 
-    public int getSelectedIndex() { return selectedIndex; }
+    private void setHighlightImmediate(int index) {
+        index = clampIndex(index);
+        highlightIndex = index;
+        for (int i = 0; i < items.size(); i++) {
+            Item it = items.get(i);
+            if (it.anim != null) {
+                try { it.anim.cancel(); } catch (Throwable ignore) {}
+                it.anim = null;
+            }
+            it.active = i == index ? 1f : 0f;
+            applyItemVisual(it);
+        }
+    }
+
+    private int clampIndex(int index) {
+        if (items.isEmpty()) return 0;
+        return Math.max(0, Math.min(items.size() - 1, index));
+    }
 
     private void applyItemVisual(Item it) {
         if (it == null) return;
         float a = Math.max(0f, Math.min(1f, it.active));
-        if (it.drawable != null) it.drawable.setColor(blendColor(colIconIdle, colIconSel, a));
-        if (it.label != null) it.label.setTextColor(blendColor(colLabelIdle, colLabelSel, a));
-        float scale = 1f + 0.14f * a;
+        int col = blendColor(colIconIdle, colIconSel, a);
+        if (it.drawable != null) it.drawable.setColor(col);
+        if (it.label != null) it.label.setTextColor(col);
         if (it.icon != null) {
-            it.icon.setScaleX(scale);
-            it.icon.setScaleY(scale);
-            it.icon.setAlpha(0.86f + 0.14f * a);
+            // ALH 图标不做缩放跳动，只做颜色渐变，保持干净利落的原生质感
+            it.icon.setScaleX(1f);
+            it.icon.setScaleY(1f);
+            it.icon.setAlpha(1f);
         }
     }
 
@@ -398,12 +482,7 @@ public final class JellyNavBar extends LinearLayout {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        try {
-            // 顶部轻高光：仅在尺寸变化时重建 Shader，不在每帧分配
-            highlightRect.set(dp(1), dp(1), Math.max(dp(2), w - dp(1)), Math.max(dp(2), h * 0.46f));
-            highlightPaint.setShader(new LinearGradient(0f, dp(1), 0f, Math.max(dp(2), h * 0.46f),
-                    colHighlight, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        } catch (Throwable ignore) {}
+        invalidate();
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -411,73 +490,503 @@ public final class JellyNavBar extends LinearLayout {
         if (!layoutReady) {
             layoutReady = true;
             if (selectedIndex < 0 && !items.isEmpty()) selectedIndex = 0;
-            fromIndex = selectedIndex;
-            animFraction = 1f;
+            moveGoal = selectedIndex;
+            pos = selectedIndex;
+            speed = 0f;
+            setHighlightImmediate(selectedIndex);
+            invalidate();
         }
     }
 
-    private float itemCenterX(int index) {
-        if (index < 0 || index >= items.size()) return getWidth() / 2f;
-        View v = items.get(index).root;
-        return v.getLeft() + v.getWidth() / 2f;
+    // ------------------------------------------------------------------ 位置与形变计算（ALH Dock 参数）
+
+    private float stepPx() {
+        if (items.isEmpty()) return Math.max(1f, getWidth());
+        View v = items.get(0).root;
+        int w = v != null ? v.getWidth() : 0;
+        return Math.max(1f, w > 0 ? w : (getWidth() - getPaddingLeft() - getPaddingRight()) / (float) items.size());
     }
 
-    private void computeIndicatorRect() {
-        if (items.isEmpty()) { indicatorRect.setEmpty(); return; }
-        int toIdx = selectedIndex < 0 ? 0 : selectedIndex;
-        int fromIdx = fromIndex < 0 ? toIdx : fromIndex;
-        float f = animFraction;
-        float t = f < 0f ? 0f : (f > 1f ? 1f : f);
-        float cx = itemCenterX(fromIdx) + (itemCenterX(toIdx) - itemCenterX(fromIdx)) * f;
-        float pulse = (float) Math.sin(Math.PI * t);
-        float over = f > 1f ? (f - 1f) : 0f;
-        View target = items.get(toIdx).root;
-        float baseW = Math.max(dp(36), target.getWidth() - dp(8));
-        float baseH = Math.max(dp(30), getHeight() - getPaddingTop() - getPaddingBottom() - dp(6));
-        float w = baseW * (1f + 0.17f * pulse + 0.07f * over);
-        float h = baseH * (1f - 0.13f * pulse - 0.05f * over);
-        float cy = getHeight() / 2f;
-        float minCx = getPaddingLeft() + w / 2f;
-        float maxCx = getWidth() - getPaddingRight() - w / 2f;
-        if (maxCx >= minCx) cx = Math.max(minCx, Math.min(maxCx, cx));
-        indicatorRect.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+    private float firstCenterX() {
+        if (items.isEmpty()) return getWidth() / 2f;
+        View v = items.get(0).root;
+        int w = v != null ? v.getWidth() : 0;
+        return getPaddingLeft() + w / 2f;
+    }
+
+    private float slotAt(float x) {
+        float step = stepPx();
+        return (x - firstCenterX()) / step;
+    }
+
+    private float indicatorBaseWidth() {
+        return Math.max(dp(24), stepPx() - dp(PILL_W_INSET_DP));
+    }
+
+    private float indicatorBaseHeight() {
+        int h = getHeight();
+        if (h <= 0) h = dp(64);
+        return Math.max(dp(24), h - getPaddingTop() - getPaddingBottom());
+    }
+
+    private void computeCapsuleGeometry() {
+        if (items.isEmpty() || getWidth() <= 0 || getHeight() <= 0) {
+            capsuleRect.setEmpty();
+            return;
+        }
+        float step = stepPx();
+        float cx = firstCenterX() + pos * step;
+        float cy = (getPaddingTop() + getHeight() - getPaddingBottom()) / 2f;
+        float depth = clamp01(press);
+        float bend = speed * depth;
+        float travel = Math.abs(bend);
+        float pulse = Math.max(0f, recoil);
+        float baseW = indicatorBaseWidth();
+        float baseH = indicatorBaseHeight();
+
+        float w = baseW + depth * dp(3f) + travel * dp(24f) - pulse * dp(10f);
+        float maxW = 2f * Math.max(dp(1f), Math.min(cx - dp(1.5f), getWidth() - cx - dp(1.5f)));
+        if (w > maxW) w = maxW;
+        if (w < dp(8f)) w = dp(8f);
+        float h = baseH + depth * dp(2.5f) - travel * dp(10.5f) + pulse * dp(3.2f);
+        if (h > getHeight() - dp(2f)) h = getHeight() - dp(2f);
+        if (h < dp(12f)) h = dp(12f);
+        capsuleRect.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+
+        // ALH liquidContour：后缘椭圆拉长、前缘收紧，和方向一致且不越过中轴
+        float r = Math.min(w, h) * 0.5f;
+        float room = w * 0.5f - r;
+        float dx = Math.max(-room, Math.min(room, bend * r * 0.24f));
+        float rxL = r + dx;
+        float rxR = r - dx;
+        contourRadii[0] = rxL; contourRadii[1] = r;
+        contourRadii[2] = rxR; contourRadii[3] = r;
+        contourRadii[4] = rxR; contourRadii[5] = r;
+        contourRadii[6] = rxL; contourRadii[7] = r;
+        capsulePath.reset();
+        capsulePath.addRoundRect(capsuleRect, contourRadii, Path.Direction.CW);
+    }
+
+    private void drawCapsule(Canvas canvas) {
+        if (capsuleRect.isEmpty()) return;
+        float depth = clamp01(press);
+        int baseColor = depth > 0.001f ? blendColor(colCapsule, colCapsuleTinted, depth) : colCapsule;
+        capsulePaint.setShader(null);
+        capsulePaint.setStyle(Paint.Style.FILL);
+        capsulePaint.setColor(baseColor);
+        canvas.drawPath(capsulePath, capsulePaint);
+
+        // 静止时零描边、零高光；只有按住/拖动时才有 ALH 的细内斜面 + 轻微渐变
+        if (depth <= 0.001f) return;
+        int save = canvas.save();
+        try {
+            canvas.clipPath(capsulePath);
+            float cx = capsuleRect.centerX();
+            float top = capsuleRect.top;
+            float bottom = capsuleRect.bottom;
+            float h = Math.max(1f, bottom - top);
+            float w = Math.max(1f, capsuleRect.width());
+            float shift = (speed * depth) * 0.48f;
+            float gx0 = cx - w * 0.5f + shift * w;
+            float gx1 = cx + w * 0.5f * 0.8f;
+
+            // 渐变填充：顶部透亮，中段冷灰，底部略沉
+            int cTop = night ? Color.argb(Math.round(255f * depth * 0.10f), 255, 255, 255)
+                    : Color.argb(Math.round(255f * depth * 0.15f), 255, 255, 255);
+            int cMid = night ? Color.argb(Math.round(255f * depth * 0.025f), 195, 207, 227)
+                    : Color.argb(Math.round(255f * depth * 0.018f), 99, 115, 140);
+            int cBot = night ? Color.argb(Math.round(255f * depth * 0.095f), 195, 207, 227)
+                    : Color.argb(Math.round(255f * depth * 0.087f), 99, 115, 140);
+            try {
+                bevelFillPaint.setShader(new LinearGradient(gx0, top, gx1, bottom,
+                        new int[]{cTop, cMid, cBot}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawRect(capsuleRect, bevelFillPaint);
+            } catch (Throwable ignore) {}
+
+            // 细内斜面：上缘一丝白 → 下缘压暗；只画内半边，不再出现第二道亮白唇边
+            int sTop = night ? Color.argb(Math.round(255f * depth * 0.27f), 255, 255, 255)
+                    : Color.argb(Math.round(255f * depth * 0.51f), 255, 255, 255);
+            int sMid = night ? Color.argb(Math.round(255f * depth * 0.18f), 0, 0, 0)
+                    : Color.argb(Math.round(255f * depth * 0.11f), 0, 0, 0);
+            int sBot = night ? Color.argb(Math.round(255f * depth * 0.19f), 0, 0, 0)
+                    : Color.argb(Math.round(255f * depth * 0.12f), 0, 0, 0);
+            try {
+                bevelStrokePaint.setStrokeWidth(dp(1.72f));
+                bevelStrokePaint.setShader(new LinearGradient(cx, top, cx, bottom,
+                        new int[]{sTop, sMid, sBot}, new float[]{0f, 0.44f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawPath(capsulePath, bevelStrokePaint);
+            } catch (Throwable ignore) {}
+        } catch (Throwable ignore) {
+        } finally {
+            canvas.restoreToCount(save);
+        }
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
-        // 轻高光（不模糊）
-        if (highlightRect.width() > 0f && highlightPaint.getShader() != null) {
-            canvas.drawRoundRect(highlightRect, dp(22), dp(22), highlightPaint);
-        }
-        computeIndicatorRect();
-        if (!indicatorRect.isEmpty()) {
-            float rad = indicatorRect.height() / 2f;
-            canvas.drawRoundRect(indicatorRect, rad, rad, indicatorPaint);
-            canvas.drawRoundRect(indicatorRect, rad, rad, indicatorEdgePaint);
-        }
+        computeCapsuleGeometry();
+        if (!capsuleRect.isEmpty()) drawCapsule(canvas);
         super.dispatchDraw(canvas);
     }
 
-    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+    // ------------------------------------------------------------------ 运动：平滑落位 + 按压 + 回弹弹簧
+
+    private void startFlow() {
+        if (flowRunning) return;
+        flowRunning = true;
+        lastFrameNanos = 0L;
+        lastFlowPos = pos;
+        try { choreographer.postFrameCallback(flowCallback); } catch (Throwable ignore) { flowRunning = false; }
+    }
+
+    private void stopFlow() {
+        flowRunning = false;
+        try { choreographer.removeFrameCallback(flowCallback); } catch (Throwable ignore) {}
+    }
+
+    private void cancelMove() {
+        if (moveAnim != null) {
+            try { moveAnim.cancel(); } catch (Throwable ignore) {}
+            moveAnim = null;
+        }
+        moveGoal = -1;
+    }
+
+    private void onPosChanged() {
+        if (dragging) {
+            int h = clampIndex(Math.round(pos));
+            if (Math.abs(pos - highlightIndex) > 0.53f && h != highlightIndex) setHighlight(h);
+        } else {
+            int h = clampIndex(Math.round(pos));
+            if (h != highlightIndex) setHighlight(h);
+        }
+    }
+
+    /** 胶囊滑动到指定槽位（ALH _move：190~280ms settleCurve，可被新的目标打断）。 */
+    private void moveTo(final int to) {
+        final int targetIdx = clampIndex(to);
+        if (!layoutReady) {
+            pos = targetIdx;
+            moveGoal = targetIdx;
+            return;
+        }
+        if (moveAnim != null && moveAnim.isRunning() && moveGoal == targetIdx) return;
+        cancelMove();
+        final float target = targetIdx;
+        final float dist = Math.abs(pos - target);
+        if (dist < 0.001f) {
+            pos = target;
+            moveGoal = targetIdx;
+            onPosChanged();
+            invalidate();
+            return;
+        }
+        moveGoal = targetIdx;
+        startFlow();
+        moveAnim = ValueAnimator.ofFloat(pos, target);
+        long dur = Math.round(188f + 32f * dist);
+        moveAnim.setDuration(Math.max(190L, Math.min(280L, dur)));
+        moveAnim.setInterpolator(SETTLE);
+        moveAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                pos = ((Float) animation.getAnimatedValue()).floatValue();
+                onPosChanged();
+                invalidate();
+            }
+        });
+        moveAnim.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled = false;
+            @Override public void onAnimationCancel(Animator animation) { cancelled = true; }
+            @Override public void onAnimationEnd(Animator animation) {
+                if (cancelled) return;
+                moveAnim = null;
+                moveGoal = -1;
+                pos = target;
+                if (!dragging) setHighlight(targetIdx);
+                invalidate();
+            }
+        });
+        moveAnim.start();
+    }
+
+    private void pressDown() {
+        if (pressAnim != null) {
+            try { pressAnim.cancel(); } catch (Throwable ignore) {}
+            pressAnim = null;
+        }
+        pressAnim = ValueAnimator.ofFloat(press, 1f);
+        pressAnim.setDuration(162L);
+        pressAnim.setInterpolator(SETTLE);
+        pressAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                press = ((Float) animation.getAnimatedValue()).floatValue();
+                setDockDepth(press);
+                invalidate();
+            }
+        });
+        pressAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) { pressAnim = null; }
+        });
+        pressAnim.start();
+        startFlow();
+    }
+
+    private void releasePress(boolean cancel) {
+        if (pressAnim != null) {
+            try { pressAnim.cancel(); } catch (Throwable ignore) {}
+            pressAnim = null;
+        }
+        if (cancel || press >= 0.72f) {
+            animatePressToZero();
+            return;
+        }
+        pressAnim = ValueAnimator.ofFloat(press, 0.72f);
+        pressAnim.setDuration(96L);
+        pressAnim.setInterpolator(SETTLE);
+        pressAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                press = ((Float) animation.getAnimatedValue()).floatValue();
+                setDockDepth(press);
+                invalidate();
+            }
+        });
+        pressAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                pressAnim = null;
+                animatePressToZero();
+            }
+        });
+        pressAnim.start();
+    }
+
+    private void animatePressToZero() {
+        if (pressAnim != null) {
+            try { pressAnim.cancel(); } catch (Throwable ignore) {}
+            pressAnim = null;
+        }
+        if (press <= 0.0001f) {
+            press = 0f;
+            setDockDepth(0f);
+            invalidate();
+            return;
+        }
+        pressAnim = ValueAnimator.ofFloat(press, 0f);
+        pressAnim.setDuration(276L);
+        pressAnim.setInterpolator(RELEASE);
+        pressAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                press = ((Float) animation.getAnimatedValue()).floatValue();
+                setDockDepth(press);
+                invalidate();
+            }
+        });
+        pressAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                pressAnim = null;
+                press = 0f;
+                setDockDepth(0f);
+                invalidate();
+            }
+        });
+        pressAnim.start();
+    }
+
+    /** 松手弹簧：mass=1, stiffness=470, damping=19，初速度 19 + 13*|speed|（ALH 同参数）。 */
+    private void triggerRecoil() {
+        if (recoilAnim != null) {
+            try { recoilAnim.cancel(); } catch (Throwable ignore) {}
+            recoilAnim = null;
+        }
+        final double omega = Math.sqrt(470.0);
+        final double zeta = 19.0 / (2.0 * Math.sqrt(470.0));
+        final double omegaD = omega * Math.sqrt(1.0 - zeta * zeta);
+        final double v0 = 19.0 + 13.0 * Math.abs(speed);
+        recoilAnim = ValueAnimator.ofFloat(0f, 1f);
+        recoilAnim.setDuration(460L);
+        recoilAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                float f = ((Float) animation.getAnimatedValue()).floatValue();
+                double t = f * 0.46d;
+                double y = (v0 / omegaD) * Math.exp(-zeta * omega * t) * Math.sin(omegaD * t);
+                recoil = (float) Math.max(0f, y);
+                invalidate();
+            }
+        });
+        recoilAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                recoilAnim = null;
+                recoil = 0f;
+                invalidate();
+            }
+        });
+        recoilAnim.start();
+    }
+
+    private void cancelRecoil() {
+        if (recoilAnim != null) {
+            try { recoilAnim.cancel(); } catch (Throwable ignore) {}
+            recoilAnim = null;
+        }
+        if (recoil > 0.001f) {
+            // 按下时把回弹残余快速收回，和 ALH 的 72ms easeOut 一致
+            final float from = recoil;
+            recoilAnim = ValueAnimator.ofFloat(0f, 1f);
+            recoilAnim.setDuration(72L);
+            recoilAnim.setInterpolator(new DecelerateInterpolator());
+            recoilAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator animation) {
+                    float f = ((Float) animation.getAnimatedValue()).floatValue();
+                    recoil = from * (1f - f);
+                    invalidate();
+                }
+            });
+            recoilAnim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    recoilAnim = null;
+                    recoil = 0f;
+                    invalidate();
+                }
+            });
+            recoilAnim.start();
+        } else {
+            recoil = 0f;
+        }
+    }
+
+    // ------------------------------------------------------------------ 触摸：整条 Dock 可点、可按住横拖
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
         try {
-            int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE) {
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
                 NavAutoHide.onBarTouch(getContext());
             }
         } catch (Throwable ignore) {}
-        return super.dispatchTouchEvent(event);
+        if (items.isEmpty()) return super.dispatchTouchEvent(event);
+        try {
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    handleDown(event);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    handleMove(event);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    handleUp(event);
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    handleCancel();
+                    return true;
+                default:
+                    return true;
+            }
+        } catch (Throwable t) {
+            handleCancel();
+            return true;
+        }
     }
 
-    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
-        // 根容器消费自身区域触摸，避免空白点击穿透到下层 WebView；子按钮仍优先接收点击
-        return true;
+    private void handleDown(MotionEvent ev) {
+        activePointer = ev.getPointerId(0);
+        downX = ev.getX();
+        downY = ev.getY();
+        dragging = false;
+        try {
+            ViewParent p = getParent();
+            if (p != null) p.requestDisallowInterceptTouchEvent(true);
+        } catch (Throwable ignore) {}
+        cancelRecoil();
+        float slot = slotAt(downX);
+        float clamped = Math.max(0f, Math.min(items.size() - 1, slot));
+        downSlot = Math.max(0, Math.min(items.size() - 1, Math.round(clamped)));
+        cancelMove();
+        moveTo(downSlot);
+        pressDown();
+        invalidate();
+    }
+
+    private void handleMove(MotionEvent ev) {
+        if (activePointer < 0) return;
+        int idx = ev.findPointerIndex(activePointer);
+        if (idx < 0) return;
+        float x = ev.getX(idx);
+        float y = ev.getY(idx);
+        float dx = x - downX;
+        float dy = y - downY;
+        if (!dragging) {
+            float cancelDy = dp(11f);
+            if (Math.abs(dy) > cancelDy && Math.abs(dy) > Math.abs(dx)) {
+                handleCancel();
+                return;
+            }
+            float startDx = Math.max(dp(6f), touchSlop * 0.75f);
+            if (Math.abs(dx) < startDx || Math.abs(dx) < Math.abs(dy)) return;
+            dragging = true;
+            cancelMove();
+        }
+        float step = stepPx();
+        float to = downSlot + dx / step;
+        to = Math.max(0f, Math.min(items.size() - 1, to));
+        float error = (to - pos) * step;
+        if (Math.abs(error) < dp(0.65f)) return;
+        pos += (to - pos) * Math.max(0f, Math.min(1f, Math.abs(error) / Math.max(1f, dp(3f))));
+        onPosChanged();
+        startFlow();
+        invalidate();
+    }
+
+    private void handleUp(MotionEvent ev) {
+        if (activePointer < 0) return;
+        boolean wasDragging = dragging;
+        int target = wasDragging ? clampIndex(Math.round(pos)) : downSlot;
+        target = clampIndex(target);
+        activePointer = -1;
+        dragging = false;
+        releaseParentIntercept();
+        if (wasDragging) triggerRecoil();
+        moveTo(target);
+        releasePress(false);
+        if (target >= 0 && target < items.size()) {
+            try { items.get(target).root.performClick(); } catch (Throwable ignore) {}
+        }
+    }
+
+    private void handleCancel() {
+        if (activePointer < 0 && !dragging) return;
+        activePointer = -1;
+        dragging = false;
+        releaseParentIntercept();
+        releasePress(true);
+        if (selectedIndex >= 0) moveTo(selectedIndex);
+        invalidate();
+    }
+
+    private void releaseParentIntercept() {
+        try {
+            ViewParent p = getParent();
+            if (p != null) p.requestDisallowInterceptTouchEvent(false);
+        } catch (Throwable ignore) {}
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopFlow();
+        cancelMove();
+        if (pressAnim != null) { try { pressAnim.cancel(); } catch (Throwable ignore) {} pressAnim = null; }
+        if (recoilAnim != null) { try { recoilAnim.cancel(); } catch (Throwable ignore) {} recoilAnim = null; }
+        for (Item it : items) {
+            try { if (it.anim != null) it.anim.cancel(); } catch (Throwable ignore) {}
+        }
+        super.onDetachedFromWindow();
+    }
+
+    private static float clamp01(float v) {
+        return v < 0f ? 0f : (v > 1f ? 1f : v);
     }
 
     /** 默认底部外边距（不含手势条安全区）。 */
     public static int baseBottomMarginDp() { return 10; }
 
     /**
-     * 给 WebView 页面底部预留导航栏高度：注入独立 style，不修改页面 DOM 结构与导航栏无关的逻辑。
-     * 页面自身的 fixed 底栏不会被 body padding 顶起，需按项目文档处理（见集成说明）。
+     * 给 WebView 页面底部预留悬浮 Dock 高度：注入独立 style，不修改页面 DOM 结构与导航栏无关的逻辑。
      */
     public static void applyWebPadding(WebView wv) {
         if (wv == null) return;
@@ -486,23 +995,10 @@ public final class JellyNavBar extends LinearLayout {
                 "if(!s){s=document.createElement('style');s.id=id;(document.head||document.documentElement).appendChild(s);}" +
                 "s.textContent='html{scroll-padding-bottom:'+P+'px!important;}'+" +
                 "'body{padding-bottom:0!important;box-sizing:border-box!important;}'+" +
-                "'body::after{content:\\'\\';display:block;height:'+P+'px;width:100%;background:var(--silong-jelly-fill,transparent);pointer-events:none;}'+" +
+                "'body::after{content:\\'\\';display:block;height:'+P+'px;width:100%;background:transparent;pointer-events:none;}'+" +
                 "'.side{padding-bottom:calc('+P+'px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc('+P+'px + env(safe-area-inset-bottom,0px))!important;}'+" +
                 "'.side__scroll{padding-bottom:24px!important;}';" +
-                "var side=document.getElementById('side');" +
-                "function rgbOf(el){try{var c=getComputedStyle(el).backgroundColor;var m=c&&c.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);if(!m)return null;if(m[4]!==undefined&&parseFloat(m[4])<0.45)return null;return m[1]+','+m[2]+','+m[3];}catch(e){return null;}}" +
-                "function pick(){if(!side)return;try{var w=window.innerWidth||document.documentElement.clientWidth||360;var h=window.innerHeight||document.documentElement.clientHeight||640;" +
-                "var counts={},best=null,bn=0;var rr=side.getBoundingClientRect();var inSide=rr.width>40&&rr.right>0&&rr.left<w-20;" +
-                "for(var ix=0;ix<6;ix++){for(var iy=0;iy<4;iy++){var x=inSide?(rr.left+rr.width*(ix+0.5)/6):(w*(ix+0.5)/6);var y=h-P-6-iy*18;if(y<4)continue;" +
-                "var el=document.elementFromPoint(Math.max(1,Math.min(w-1,x)),Math.max(1,Math.min(h-1,y)));var n=0;" +
-                "while(el&&n<10){var c=rgbOf(el);if(c){counts[c]=(counts[c]||0)+1;if(counts[c]>bn){bn=counts[c];best=c;}break;}el=el.parentElement;n++;}}}" +
-                "if(!best){var bb=rgbOf(document.body);if(bb)best=bb;}" +
-                "if(best){document.documentElement.style.setProperty('--silong-jelly-fill','rgb('+best+')');}}catch(e){}}" +
-                "if(window.__silongJellyFill){window.removeEventListener('scroll',window.__silongJellyFill,true);}" +
-                "var raf=0;window.__silongJellyFill=function(){if(raf)return;raf=setTimeout(function(){raf=0;pick();},90);};" +
-                "window.addEventListener('scroll',window.__silongJellyFill,true);window.addEventListener('resize',window.__silongJellyFill);" +
-                "if(side){side.addEventListener('scroll',window.__silongJellyFill,{passive:true});}" +
-                "setTimeout(pick,120);setTimeout(pick,650);" +
+                "if(window.__silongJellyFill){try{window.removeEventListener('scroll',window.__silongJellyFill,true);window.removeEventListener('resize',window.__silongJellyFill);}catch(e){}window.__silongJellyFill=null;}" +
                 "}catch(e){}})();";
         try { wv.evaluateJavascript(js, null); } catch (Throwable ignore) {}
     }

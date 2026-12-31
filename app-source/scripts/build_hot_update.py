@@ -72,7 +72,8 @@ def build_dex(tools_dir: Path, tmp: Path, out_dex: Path):
     cp = f"{android_jar}:{libbox_jar}:{jlt_jar}"
     run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", "-nowarn",
          "-classpath", cp, "-d", str(kernel_classes)] + kernel_src)
-    hot_cp_parts = [cp, str(kernel_classes)]
+    aptools_jars = sorted((tools_dir / "aptools").glob("*.jar")) if (tools_dir / "aptools").is_dir() else []
+    hot_cp_parts = [cp, str(kernel_classes)] + [str(j) for j in aptools_jars]
     if hot_stubs:
         hot_stub_classes = tmp / "hot-stub-classes"
         hot_stub_classes.mkdir(parents=True, exist_ok=True)
@@ -88,9 +89,10 @@ def build_dex(tools_dir: Path, tmp: Path, out_dex: Path):
     dex_dir = tmp / "dex-out"
     dex_dir.mkdir(parents=True, exist_ok=True)
     hot_class_files = [str(p) for p in sorted(hot_classes.rglob("*.class"))]
+    d8_inputs = hot_class_files + [str(j) for j in aptools_jars]
     run([java, "-Xmx2g", "-cp", str(d8_jar), "com.android.tools.r8.D8",
          "--release", "--min-api", "24", "--lib", str(android_jar),
-         "--classpath", str(kernel_jar), "--output", str(dex_dir)] + hot_class_files)
+         "--classpath", str(kernel_jar), "--output", str(dex_dir)] + d8_inputs)
     dex = dex_dir / "classes.dex"
     if not dex.is_file() or (dex_dir / "classes2.dex").exists():
         raise SystemExit("D8 输出应只包含单个 classes.dex")

@@ -135,6 +135,7 @@ public final class AppScanner {
         long mtime;
         boolean rootShell;
         boolean media;
+        String owner = "";
         FsEntry(String name, String path, boolean dir, long size, long mtime, boolean rootShell) {
             this.name = name; this.path = path; this.dir = dir; this.size = size; this.mtime = mtime; this.rootShell = rootShell;
         }
@@ -185,6 +186,11 @@ public final class AppScanner {
         TextView detailPath;
         TextView detailStatus;
         TextView detailUpBtn;
+        List<FsEntry> hubItems = new ArrayList<FsEntry>();
+        boolean hubLoading = false;
+        int hubToken = 0;
+        String hubError = null;
+        TextView hubStatus;
         int detailMode = 0; // 0 总览，1 浏览目录
         int detailScanToken = 0;
         int browseToken = 0;
@@ -270,6 +276,14 @@ public final class AppScanner {
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setTextColor(UiGlass.textPrimary());
             head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView hubBtn = new TextView(a);
+            hubBtn.setText("下载专区");
+            hubBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            hubBtn.setTextColor(UiGlass.textPrimary());
+            hubBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+            hubBtn.setBackground(scanBoxBg());
+            hubBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hideSoftKeyboard(); showDownloadsHubScreen(); } });
+            head.addView(hubBtn);
             TextView close = new TextView(a);
             close.setText("×");
             close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
@@ -546,6 +560,9 @@ public final class AppScanner {
                         showFileActions(r.entry);
                     } else if (r.type == 5) {
                         goParent();
+                    } else if (r.type == 7 && currentApp != null) {
+                        try { ApkWorkbench.open(a, currentApp.label, currentApp.pkg, currentApp.info != null ? currentApp.info.sourceDir : null); }
+                        catch (Throwable t) { toast(a, "APK 工坊打开失败：" + t); }
                     }
                 }
             });
@@ -619,6 +636,13 @@ public final class AppScanner {
                 if (downloads.size() > n) rows.add(note("还有 " + (downloads.size() - n) + " 个文件未显示，可在下方目录中浏览。"));
             }
 
+            rows.add(header("APK 工坊（查看包内文件 / 反编译 / 重打包）"));
+            Row apkRow = new Row();
+            apkRow.type = 7;
+            apkRow.title = "APK 工坊：反编译 · 改版本号 · 加权限 · 重新打包签名";
+            apkRow.subtitle = "无需私有目录权限即可浏览安装包内所有文件；支持解包 smali 与编辑后重新打包并签名";
+            rows.add(apkRow);
+
             rows.add(header("应用目录（点击进入浏览）"));
             if (roots == null || roots.isEmpty()) {
                 rows.add(note("未找到该应用的存储目录"));
@@ -636,7 +660,7 @@ public final class AppScanner {
             }
 
             rows.add(header("说明"));
-            rows.add(note("点文件可「分享」或「导出到公共下载（Download/应用扫描导出）」，导出后会自动通知文件管理器刷新。其他应用私有目录受 Android 限制时显示无权读取，可开启所有文件访问权限或 Root 后重试。"));
+            rows.add(note("点文件可「打开查看」「分享」或「导出到公共下载（Download/应用扫描导出）」，导出后会自动通知文件管理器刷新。Android 11+ 其他应用的私有目录（data）未 Root/Shizuku 时系统禁止读取；查看安装包里的全部内容请用上方 APK 工坊。"));
             if (detailAdapter != null) detailAdapter.setRows(rows);
         }
 
@@ -672,7 +696,7 @@ public final class AppScanner {
                                 if (detailStatus != null) detailStatus.setText("共 " + res.entries.size() + " 项" + (res.rootUsed ? " · 通过 Root 读取" : ""));
                             } else {
                                 curDirEntries = null;
-                                curDirError = "无法读取该目录（可能无权限、被系统限制或目录不存在）";
+                                curDirError = "无法读取该目录：无权限或不存在（Android 系统限制私有目录，未 Root 时请用 APK 工坊查看安装包内容）";
                                 if (detailStatus != null) detailStatus.setText(curDirError);
                             }
                             renderBrowse();
@@ -725,7 +749,11 @@ public final class AppScanner {
         }
 
         void navigateBack() {
-            if (screen == 1) {
+            if (screen == 2) {
+                screen = 0;
+                hubToken++;
+                showAppListScreen();
+            } else if (screen == 1) {
                 if (detailMode == 1) {
                     goParent();
                 } else {
@@ -752,6 +780,330 @@ public final class AppScanner {
 
         void runOnUi(Runnable r) {
             try { a.runOnUiThread(r); } catch (Throwable ignore) {}
+        }
+
+        // ---------------------------------------------------------- 下载专区
+        void showDownloadsHubScreen() {
+            screen = 2;
+            root.removeAllViews();
+            hubItems = new ArrayList<FsEntry>();
+            hubLoading = false;
+            hubError = null;
+            LinearLayout head = new LinearLayout(a);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView back = new TextView(a);
+            back.setText("‹");
+            back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f);
+            back.setTextColor(UiGlass.textPrimary());
+            back.setPadding(dp(4), 0, dp(8), dp(4));
+            back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hubToken++; showAppListScreen(); } });
+            head.addView(back);
+            TextView title = new TextView(a);
+            title.setText("下载专区");
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTextColor(UiGlass.textPrimary());
+            title.setPadding(dp(2), 0, 0, 0);
+            head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView refresh = new TextView(a);
+            refresh.setText("刷新");
+            refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            refresh.setTextColor(UiGlass.textPrimary());
+            refresh.setPadding(dp(8), dp(6), dp(8), dp(6));
+            refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startHubScan(); } });
+            head.addView(refresh);
+            TextView close = new TextView(a);
+            close.setText("×");
+            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+            close.setTextColor(UiGlass.textPrimary());
+            close.setPadding(dp(10), dp(2), dp(4), dp(2));
+            close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
+            head.addView(close);
+            root.addView(head);
+
+            hubStatus = new TextView(a);
+            hubStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            hubStatus.setTextColor(UiGlass.textSecondary());
+            hubStatus.setPadding(dp(2), dp(8), dp(2), dp(6));
+            hubStatus.setText("全设备下载文件：公共下载目录、系统下载索引、各应用内外目录，点文件可打开查看、分享或导出。");
+            root.addView(hubStatus);
+
+            ListView lv = new ListView(a);
+            lv.setDivider(null);
+            lv.setDividerHeight(0);
+            lv.setSelector(new ColorDrawable(Color.TRANSPARENT));
+            lv.setBackgroundColor(Color.TRANSPARENT);
+            lv.setCacheColorHint(Color.TRANSPARENT);
+            lv.setClipToPadding(false);
+            lv.setPadding(0, 0, 0, dp(6));
+            detailAdapter = new DetailAdapter(this);
+            lv.setAdapter(detailAdapter);
+            lv.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+                @Override public void onItemClick(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                    if (detailAdapter == null) return;
+                    Row r = detailAdapter.getItem(position);
+                    if (r != null && r.type == 4 && r.entry != null) showFileActions(r.entry);
+                }
+            });
+            root.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            startHubScan();
+        }
+
+        void startHubScan() {
+            final int token = ++hubToken;
+            hubLoading = true;
+            hubError = null;
+            if (hubStatus != null) hubStatus.setText("正在扫描全设备下载文件…");
+            renderHubRows();
+            final Activity act = a;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    final List<FsEntry> list = collectHubDownloads(act, token);
+                    runOnUi(new Runnable() {
+                        @Override public void run() {
+                            if (!isAlive() || screen != 2 || token != hubToken) return;
+                            hubLoading = false;
+                            hubItems = list;
+                            if (list.isEmpty()) hubError = "未发现下载文件。可检查所有文件访问权限；应用内部私有下载需 Root；可到应用详情使用 APK 工坊。";
+                            renderHubRows();
+                            if (hubStatus != null) hubStatus.setText("共找到 " + list.size() + " 个下载文件 · 点文件可打开查看、分享或导出到公共下载目录");
+                        }
+                    });
+                }
+            }, "silong-downloads-hub").start();
+        }
+
+        void renderHubRows() {
+            if (detailAdapter == null) return;
+            List<Row> rows = new ArrayList<Row>();
+            if (hubLoading && (hubItems == null || hubItems.isEmpty())) {
+                rows.add(note("正在扫描全设备下载文件（公共 Download、系统索引、各应用目录）…"));
+            } else if (hubItems == null || hubItems.isEmpty()) {
+                rows.add(note(hubError == null ? "未发现下载文件" : hubError));
+            } else {
+                rows.add(header("下载文件（" + hubItems.size() + "）"));
+                int n = Math.min(hubItems.size(), 300);
+                for (int i = 0; i < n; i++) rows.add(fileRow(hubItems.get(i), true));
+                if (hubItems.size() > n) rows.add(note("还有 " + (hubItems.size() - n) + " 个文件未显示，可到对应应用详情查看。"));
+            }
+            rows.add(header("说明"));
+            rows.add(note("这里汇总公共下载目录、系统媒体库下载索引、各应用的 Android/data 与 Android/media 等可访问目录中的文件。点文件选「打开查看」可在本应用内直接阅读文本/查看图片，或「用其他应用打开」「分享」「导出」到 Download/应用扫描导出。私有目录（data）需 Root 才能访问。"));
+            detailAdapter.setRows(rows);
+        }
+
+        // ---------------------------------------------------------- 打开查看文件
+        void viewEntry(final FsEntry e) {
+            if (e == null) return;
+            final String lower = e.name == null ? "" : e.name.toLowerCase(Locale.ROOT);
+            if (isImageName(lower)) {
+                toast(a, "正在加载图片…");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        byte[] data = readEntryLimited(e, 24 * 1024 * 1024);
+                        android.graphics.Bitmap bmp = null;
+                        if (data != null) {
+                            try { bmp = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length); } catch (Throwable ignore) {}
+                        }
+                        final android.graphics.Bitmap fb = bmp;
+                        final boolean fdata = data != null;
+                        runOnUi(new Runnable() {
+                            @Override public void run() {
+                                if (!isAlive()) return;
+                                if (fb == null) {
+                                    if (fdata) toast(a, "图片无法解码或文件过大，改用其他应用打开");
+                                    else toast(a, "读取文件失败：无权限访问");
+                                    if (fdata) openEntryExternal(e);
+                                } else {
+                                    showImageViewer(e, fb);
+                                }
+                            }
+                        });
+                    }
+                }, "silong-view-img").start();
+            } else if (isTextName(lower)) {
+                toast(a, "正在读取文本…");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final byte[] data = readEntryLimited(e, 900 * 1024);
+                        final String text;
+                        if (data == null) text = null;
+                        else text = decodeText(data);
+                        runOnUi(new Runnable() {
+                            @Override public void run() {
+                                if (!isAlive()) return;
+                                if (text == null) {
+                                    toast(a, "读取失败：无权限访问该文件，改用其他应用打开");
+                                    openEntryExternal(e);
+                                } else {
+                                    showTextViewer(e, text + (e.size > data.length ? "\n\n…（仅显示前 " + formatSize(data.length) + "）" : ""));
+                                }
+                            }
+                        });
+                    }
+                }, "silong-view-text").start();
+            } else {
+                openEntryExternal(e);
+            }
+        }
+
+        void showTextViewer(final FsEntry e, String text) {
+            final Dialog d = new Dialog(a);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout box = new LinearLayout(a);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(16), dp(14), dp(16), dp(10));
+            box.setBackground(UiGlass.roundedDrawable(a, 20f, true));
+            TextView title = new TextView(a);
+            title.setText(e.name);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTextColor(UiGlass.textPrimary());
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            box.addView(title);
+            TextView path = new TextView(a);
+            path.setText(e.path);
+            path.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            path.setTextColor(UiGlass.textSecondary());
+            path.setPadding(0, dp(3), 0, dp(6));
+            box.addView(path);
+            android.widget.ScrollView sv = new android.widget.ScrollView(a);
+            TextView body = new TextView(a);
+            body.setText(text);
+            body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            body.setTypeface(Typeface.MONOSPACE);
+            body.setTextColor(UiGlass.textPrimary());
+            body.setTextIsSelectable(true);
+            body.setLineSpacing(dp(2), 1f);
+            body.setPadding(dp(8), dp(8), dp(8), dp(8));
+            body.setBackground(scanBoxBg());
+            sv.addView(body);
+            box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            LinearLayout btns = new LinearLayout(a);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(8);
+            TextView ext = buildButton(a, "用其他应用打开", true, new Runnable() { @Override public void run() { d.dismiss(); openEntryExternal(e); } });
+            btns.addView(ext, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView share = buildButton(a, "分享", false, new Runnable() { @Override public void run() { d.dismiss(); shareEntry(e); } });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); slp.leftMargin = dp(8);
+            btns.addView(share, slp);
+            TextView close = buildButton(a, "关闭", false, new Runnable() { @Override public void run() { d.dismiss(); } });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); clp.leftMargin = dp(8);
+            btns.addView(close, clp);
+            box.addView(btns, blp);
+            d.setContentView(box);
+            Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new ColorDrawable(0));
+                WindowManager.LayoutParams lp = w.getAttributes();
+                int sw = a.getResources().getDisplayMetrics().widthPixels;
+                int sh = a.getResources().getDisplayMetrics().heightPixels;
+                lp.width = Math.min((int) (sw * 0.94f), dp(460));
+                lp.height = Math.min((int) (sh * 0.84f), dp(720));
+                lp.gravity = Gravity.CENTER;
+                lp.dimAmount = 0.5f;
+                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                w.setAttributes(lp);
+            }
+            d.show();
+            try { UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
+        }
+
+        void showImageViewer(final FsEntry e, android.graphics.Bitmap bmp) {
+            final Dialog d = new Dialog(a);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout box = new LinearLayout(a);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(16), dp(14), dp(16), dp(10));
+            box.setBackground(UiGlass.roundedDrawable(a, 20f, true));
+            TextView title = new TextView(a);
+            title.setText(e.name);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTextColor(UiGlass.textPrimary());
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            box.addView(title);
+            TextView path = new TextView(a);
+            path.setText(e.path);
+            path.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            path.setTextColor(UiGlass.textSecondary());
+            path.setPadding(0, dp(3), 0, dp(6));
+            box.addView(path);
+            android.widget.ScrollView sv = new android.widget.ScrollView(a);
+            ImageView iv = new ImageView(a);
+            iv.setAdjustViewBounds(true);
+            iv.setImageBitmap(bmp);
+            sv.addView(iv);
+            box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            LinearLayout btns = new LinearLayout(a);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(8);
+            TextView ext = buildButton(a, "用其他应用打开", true, new Runnable() { @Override public void run() { d.dismiss(); openEntryExternal(e); } });
+            btns.addView(ext, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView share = buildButton(a, "分享", false, new Runnable() { @Override public void run() { d.dismiss(); shareEntry(e); } });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); slp.leftMargin = dp(8);
+            btns.addView(share, slp);
+            TextView close = buildButton(a, "关闭", false, new Runnable() { @Override public void run() { d.dismiss(); } });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); clp.leftMargin = dp(8);
+            btns.addView(close, clp);
+            box.addView(btns, blp);
+            d.setContentView(box);
+            Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new ColorDrawable(0));
+                WindowManager.LayoutParams lp = w.getAttributes();
+                int sw = a.getResources().getDisplayMetrics().widthPixels;
+                int sh = a.getResources().getDisplayMetrics().heightPixels;
+                lp.width = Math.min((int) (sw * 0.94f), dp(460));
+                lp.height = Math.min((int) (sh * 0.84f), dp(720));
+                lp.gravity = Gravity.CENTER;
+                lp.dimAmount = 0.5f;
+                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                w.setAttributes(lp);
+            }
+            d.show();
+            try { UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
+        }
+
+        void openEntryExternal(final FsEntry e) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    Uri uri = null; String err = null;
+                    try {
+                        File direct = new File(e.path);
+                        if (!e.rootShell && direct.isFile() && direct.canRead()) uri = fileProviderUri(a, direct);
+                        if (uri == null) {
+                            File dir = new File(a.getCacheDir(), "appscan_open");
+                            if (!dir.exists()) dir.mkdirs();
+                            File tmp = uniqueFile(dir, safeName(e.name));
+                            if (copyEntryToFile(e, tmp)) uri = fileProviderUri(a, tmp);
+                            else err = "读取失败：无权限访问该文件";
+                        }
+                    } catch (Throwable t) { err = "准备文件失败：" + t; }
+                    final Uri furi = uri; final String ferr = err;
+                    runOnUi(new Runnable() {
+                        @Override public void run() {
+                            if (!isAlive()) return;
+                            if (ferr != null) { toast(a, ferr); return; }
+                            if (furi == null) { toast(a, "无法生成文件链接"); return; }
+                            try {
+                                Intent i = new Intent(Intent.ACTION_VIEW);
+                                i.setDataAndType(furi, mimeOf(e.name));
+                                try { i.setClipData(ClipData.newUri(a.getContentResolver(), e.name, furi)); } catch (Throwable ignore) {}
+                                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                a.startActivity(Intent.createChooser(i, "用其他应用打开"));
+                            } catch (Throwable t) {
+                                toast(a, "没有可打开此文件的应用，可改用分享/导出：" + t);
+                            }
+                        }
+                    });
+                }
+            }, "silong-open-ext").start();
         }
 
         // ---------------------------------------------------------- 文件操作弹窗
@@ -781,9 +1133,25 @@ public final class AppScanner {
             info.setTextIsSelectable(true);
             box.addView(info);
 
+            LinearLayout row0 = new LinearLayout(a);
+            row0.setOrientation(LinearLayout.HORIZONTAL);
+            TextView open = buildButton(a, "打开查看", true, new Runnable() {
+                @Override public void run() { d.dismiss(); viewEntry(e); }
+            });
+            row0.addView(open, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView openExt = buildButton(a, "用其他应用打开", false, new Runnable() {
+                @Override public void run() { d.dismiss(); openEntryExternal(e); }
+            });
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            olp.leftMargin = dp(8);
+            row0.addView(openExt, olp);
+            box.addView(row0);
+
             LinearLayout row1 = new LinearLayout(a);
             row1.setOrientation(LinearLayout.HORIZONTAL);
-            TextView share = buildButton(a, "分享", true, new Runnable() {
+            LinearLayout.LayoutParams r1lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            r1lp.topMargin = dp(8);
+            TextView share = buildButton(a, "分享", false, new Runnable() {
                 @Override public void run() { d.dismiss(); shareEntry(e); }
             });
             row1.addView(share, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -793,7 +1161,7 @@ public final class AppScanner {
             LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             elp.leftMargin = dp(8);
             row1.addView(exp, elp);
-            box.addView(row1);
+            box.addView(row1, r1lp);
 
             LinearLayout row2 = new LinearLayout(a);
             row2.setOrientation(LinearLayout.HORIZONTAL);
@@ -993,7 +1361,7 @@ public final class AppScanner {
         @Override public boolean areAllItemsEnabled() { return false; }
         @Override public boolean isEnabled(int pos) {
             Row r = getItem(pos);
-            return r != null && (r.type == 2 || r.type == 3 || r.type == 4 || r.type == 5);
+            return r != null && (r.type == 2 || r.type == 3 || r.type == 4 || r.type == 5 || r.type == 7);
         }
 
         @Override public View getView(int pos, View convertView, ViewGroup parent) {
@@ -1339,6 +1707,192 @@ public final class AppScanner {
         }
     }
 
+    // ------------------------------------------------------------------ 下载专区扫描
+    private static boolean isImageName(String lower) {
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp");
+    }
+
+    private static boolean isTextName(String lower) {
+        if (lower.equals("readme") || lower.equals("license") || lower.equals("notice")) return true;
+        String[] exts = new String[]{".txt", ".json", ".xml", ".html", ".htm", ".css", ".js", ".mjs", ".ts",
+                ".md", ".log", ".ini", ".conf", ".cfg", ".yml", ".yaml", ".properties", ".csv", ".smali",
+                ".java", ".kt", ".sh", ".py", ".php", ".sql", ".srt", ".ass", ".vtt", ".svg", ".nfo"};
+        for (String x : exts) if (lower.endsWith(x)) return true;
+        return false;
+    }
+
+    private static String decodeText(byte[] data) {
+        if (data == null) return null;
+        try {
+            int off = 0;
+            if (data.length >= 3 && (data[0] & 0xFF) == 0xEF && (data[1] & 0xFF) == 0xBB && (data[2] & 0xFF) == 0xBF) off = 3;
+            String s = new String(data, off, data.length - off, "UTF-8");
+            int bad = 0;
+            for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '\uFFFD') bad++;
+            if (bad > 4) {
+                try { return new String(data, off, data.length - off, "GB18030"); } catch (Throwable ignore) {}
+            }
+            return s;
+        } catch (Throwable t) {
+            return new String(data);
+        }
+    }
+
+    private static byte[] readEntryLimited(FsEntry e, int max) {
+        if (e == null) return null;
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        if (!e.rootShell) {
+            FileInputStream fis = null;
+            try {
+                File f = new File(e.path);
+                if (f.isFile() && f.canRead()) {
+                    fis = new FileInputStream(f);
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while (bos.size() < max && (n = fis.read(buf, 0, Math.min(buf.length, max - bos.size()))) > 0) bos.write(buf, 0, n);
+                    return bos.toByteArray();
+                }
+            } catch (Throwable ignore) {
+            } finally {
+                try { if (fis != null) fis.close(); } catch (Throwable ignore) {}
+            }
+        }
+        if (!rootAvailable()) return null;
+        Process p = null;
+        try {
+            p = new ProcessBuilder(sRootBinary, "-c", "cat -- " + shq(e.path)).start();
+            InputStream in = p.getInputStream();
+            final InputStream err = p.getErrorStream();
+            Thread te = new Thread(new Runnable() { @Override public void run() { try { byte[] b = new byte[1024]; while (err.read(b) > 0) {} } catch (Throwable ignore) {} finally { try { err.close(); } catch (Throwable ignore) {} } } });
+            te.setDaemon(true); te.start();
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while (bos.size() < max && (n = in.read(buf, 0, Math.min(buf.length, max - bos.size()))) > 0) bos.write(buf, 0, n);
+            try { in.close(); } catch (Throwable ignore) {}
+            try { p.destroyForcibly(); } catch (Throwable ignore) {}
+            sRootConfirmed = true;
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            if (p != null) try { p.destroyForcibly(); } catch (Throwable ignore) {}
+            return null;
+        }
+    }
+
+    private static List<FsEntry> collectHubDownloads(Activity a, int token) {
+        final long deadline = System.currentTimeMillis() + 6800L;
+        final int[] budget = new int[]{0};
+        final LinkedHashMap<String, FsEntry> map = new LinkedHashMap<String, FsEntry>();
+        PackageManager pm = a.getPackageManager();
+        List<ApplicationInfo> ais = null;
+        Map<String, String> labels = new HashMap<String, String>();
+        try {
+            ais = pm.getInstalledApplications(0);
+            if (ais != null) for (ApplicationInfo ai : ais) {
+                String lb = ai.packageName;
+                try { CharSequence cs = ai.loadLabel(pm); if (cs != null) lb = cs.toString(); } catch (Throwable ignore) {}
+                labels.put(ai.packageName, lb);
+            }
+        } catch (Throwable ignore) {}
+        queryAllDownloadsMediaStore(a, labels, map);
+        File ext = Environment.getExternalStorageDirectory();
+        String[] pubNames = new String[]{"Download", "Downloads", "Documents", "Movies", "Pictures", "Music", "DCIM"};
+        for (String n : pubNames) {
+            if (System.currentTimeMillis() > deadline || budget[0] > 3000) break;
+            File d = new File(ext, n);
+            if (d.isDirectory()) scanHubDir(d, 0, n.toLowerCase(Locale.ROOT).startsWith("download") ? 3 : 2, map, budget, deadline, n.startsWith("Download") || n.startsWith("Downloads"), "");
+        }
+        // 本应用目录与外部应用目录
+        try { scanHubDir(a.getFilesDir(), 0, 4, map, budget, deadline, false, "本应用"); } catch (Throwable ignore) {}
+        try { File ef = a.getExternalFilesDir(null); if (ef != null) scanHubDir(ef, 0, 4, map, budget, deadline, false, "本应用"); } catch (Throwable ignore) {}
+        if (ais != null) {
+            for (ApplicationInfo ai : ais) {
+                if (System.currentTimeMillis() > deadline || budget[0] > 3000) break;
+                String pkg = ai.packageName;
+                File ad = new File(ext, "Android/data/" + pkg);
+                if (ad.isDirectory()) scanHubDir(ad, 0, 4, map, budget, deadline, false, labels.get(pkg));
+                File am = new File(ext, "Android/media/" + pkg);
+                if (am.isDirectory()) scanHubDir(am, 0, 3, map, budget, deadline, false, labels.get(pkg));
+            }
+        }
+        List<FsEntry> out = new ArrayList<FsEntry>(map.values());
+        Collections.sort(out, new Comparator<FsEntry>() {
+            @Override public int compare(FsEntry x, FsEntry y) {
+                if (x.mtime != y.mtime) return x.mtime > y.mtime ? -1 : 1;
+                return x.name.compareToIgnoreCase(y.name);
+            }
+        });
+        if (out.size() > 400) out = new ArrayList<FsEntry>(out.subList(0, 400));
+        return out;
+    }
+
+    private static void queryAllDownloadsMediaStore(Activity a, Map<String, String> labels, LinkedHashMap<String, FsEntry> map) {
+        if (Build.VERSION.SDK_INT < 29) return;
+        Cursor cur = null;
+        try {
+            ContentResolver cr = a.getContentResolver();
+            Uri uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            String[] proj = new String[]{"_data", "_display_name", "_size", "date_modified", "owner_package_name", "relative_path"};
+            cur = cr.query(uri, proj, null, null, "date_modified DESC");
+            if (cur == null) return;
+            int idxData = cur.getColumnIndex("_data");
+            int idxName = cur.getColumnIndex("_display_name");
+            int idxSize = cur.getColumnIndex("_size");
+            int idxDate = cur.getColumnIndex("date_modified");
+            int idxOwner = cur.getColumnIndex("owner_package_name");
+            int idxRel = cur.getColumnIndex("relative_path");
+            int guard = 0;
+            while (cur.moveToNext() && guard < 900) {
+                guard++;
+                String data = idxData >= 0 ? cur.getString(idxData) : null;
+                String name = idxName >= 0 ? cur.getString(idxName) : null;
+                String rel = idxRel >= 0 ? cur.getString(idxRel) : null;
+                String owner = idxOwner >= 0 ? cur.getString(idxOwner) : null;
+                long size = idxSize >= 0 ? cur.getLong(idxSize) : 0;
+                long mtime = idxDate >= 0 ? cur.getLong(idxDate) * 1000L : 0;
+                if ((data == null || data.length() == 0) && rel != null && name != null) {
+                    try { data = new File(Environment.getExternalStorageDirectory(), rel + name).getAbsolutePath(); } catch (Throwable ignore) {}
+                }
+                if (data == null || data.length() == 0) continue;
+                if (name == null || name.length() == 0) name = new File(data).getName();
+                if (map.containsKey(data)) continue;
+                FsEntry e = new FsEntry(name, data, false, size, mtime, false);
+                e.media = true;
+                if (owner != null && owner.length() > 0) e.owner = labels.containsKey(owner) ? labels.get(owner) : owner;
+                map.put(data, e);
+            }
+        } catch (Throwable ignore) {
+        } finally {
+            try { if (cur != null) cur.close(); } catch (Throwable ignore) {}
+        }
+    }
+
+    private static void scanHubDir(File dir, int depth, int maxDepth, LinkedHashMap<String, FsEntry> map, int[] budget, long deadline, boolean allFiles, String owner) {
+        if (dir == null || depth > maxDepth || budget[0] > 3000 || System.currentTimeMillis() > deadline) return;
+        File[] fs = null;
+        try { fs = dir.listFiles(); } catch (Throwable ignore) {}
+        if (fs == null) return;
+        for (File f : fs) {
+            if (f == null) continue;
+            if (budget[0] > 3000 || System.currentTimeMillis() > deadline) return;
+            String name = f.getName();
+            if (name == null || name.equals(".") || name.equals("..")) continue;
+            if (f.isDirectory()) {
+                String ln = name.toLowerCase(Locale.ROOT);
+                if (ln.equals("lib") || ln.equals("oat") || ln.equals("code_cache") || ln.equals("databases") || ln.equals("shared_prefs") || ln.equals("app_webview") || ln.equals("cache") || ln.equals("no_backup")) continue;
+                scanHubDir(f, depth + 1, maxDepth, map, budget, deadline, allFiles, owner);
+            } else {
+                budget[0]++;
+                String path = f.getAbsolutePath();
+                if (map.containsKey(path)) continue;
+                FsEntry e = new FsEntry(name, path, false, f.length(), f.lastModified(), false);
+                if (!allFiles && !isDownloadCandidate(e)) continue;
+                e.owner = owner == null ? "" : owner;
+                map.put(path, e);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Root 工具（可选）
     private static synchronized boolean rootAvailable() {
         if (sRootChecked) return sRootBinary != null;
@@ -1614,8 +2168,10 @@ public final class AppScanner {
         if (downloadMode) {
             String parent = new File(e.path).getParent();
             if (parent == null) parent = e.path;
-            sb.append("\n").append(parent);
-            if (e.media) sb.append(" · 系统媒体索引");
+            sb.append("\n");
+            if (e.owner != null && e.owner.length() > 0) sb.append("来自：").append(e.owner).append(" · ");
+            sb.append(parent);
+            if (e.media) sb.append(" · 系统下载索引");
         }
         r.subtitle = sb.toString();
         return r;
