@@ -509,6 +509,15 @@ body.sl-nyx-on #slNyxLanterns{display:block}
 .nyx-btn.ghost{background:rgba(255,224,154,.12);color:#ffe6b5;border:1px solid rgba(255,214,110,.32)}
 .nyx-wishes{margin-top:10px;max-height:120px;overflow:auto;font-size:12px;line-height:1.7;color:#ffe0ad}
 .nyx-wishes i{font-style:normal;opacity:.7}
+
+#slNyxClose{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));right:10px;z-index:146;display:none;align-items:center;gap:4px;padding:7px 11px;border-radius:999px;border:1px solid rgba(255,214,110,.8);background:rgba(24,8,8,.72);color:#ffe7a6;font-size:12px;font-weight:800;letter-spacing:.04em;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);cursor:pointer;font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+body.sl-nyx-on #slNyxClose{display:inline-flex}
+#slNyxClose:active{transform:scale(.96)}
+.nyx-theme-row{display:flex;align-items:center;gap:10px;margin-top:10px;padding:11px 13px;border:1px solid var(--line, rgba(255,255,255,.18));border-radius:14px;background:var(--card, rgba(255,255,255,.05));cursor:pointer}
+.nyx-theme-row .nyx-theme-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.nyx-theme-row b{font-size:14px;font-weight:800;color:var(--text-1,#fff)}
+.nyx-theme-row small{font-size:11px;line-height:1.45;color:var(--text-2,rgba(255,255,255,.66))}
+.nyx-theme-row input[type=checkbox]{width:44px;height:24px;flex:none;accent-color:#d9a441;cursor:pointer}
 </style>
 </head>
 <body>
@@ -12773,12 +12782,29 @@ ${i.url}`
           dataset: { theme: theme.id },
           onclick: () => {
             on || SL.theme.apply(theme.id);
+            if (theme.id === "springfestival" && window.SL_NYX && window.SL_NYX.isOff()) window.SL_NYX.enable();
           },
         },
         preview,
         SL.h("span.themecard__name", null, theme.name, on ? SL.icon("check", "ico--sm") : null),
         SL.h("span.themecard__desc", null, theme.desc || theme.family || ""),
       );
+    }
+    function nyxThemeRow() {
+      const off = !!(window.SL_NYX && window.SL_NYX.isOff());
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = !off; cb.setAttribute("aria-label", "新春弹幕与祝福");
+      const txt = document.createElement("span"); txt.className = "nyx-theme-txt";
+      const b = document.createElement("b"); b.textContent = "新春弹幕与祝福";
+      const sm = document.createElement("small"); sm.textContent = "关闭后隐藏金色弹幕、祝福签、灯笼和烟花；在这里重新打开，或在主页面点「关闭弹幕」。";
+      txt.appendChild(b); txt.appendChild(sm);
+      const row = document.createElement("label"); row.className = "nyx-theme-row";
+      row.appendChild(txt); row.appendChild(cb);
+      cb.addEventListener("change", function () {
+        if (!window.SL_NYX) return;
+        if (cb.checked) window.SL_NYX.enable(); else window.SL_NYX.disable();
+      });
+      return row;
     }
     function renderThemes() {
       SL.replace(
@@ -12789,6 +12815,7 @@ ${i.url}`
           { role: "radiogroup", "aria-label": "\u9009\u62E9\u4E3B\u9898" },
           SL.theme.list().map(card),
         ),
+        nyxThemeRow(),
       );
     }
     let busy = !1;
@@ -18612,7 +18639,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   var START = Date.parse("2027-01-01T00:00:00+08:00");
   var END = Date.parse("2027-02-14T00:00:00+08:00");
   var WISH_KEY = "sl:ny_wishes2027";
-  var phrases = ["新年快乐","万事顺意","马到成功","阖家安康","岁岁平安","大吉大利","新春大吉","心想事成","福星高照","喜乐常伴","财源广进","平安顺遂","好运连连","红红火火","吉祥如意","健康长寿","笑口常开","前程似锦","顺风顺水","团团圆圆","福气满满","年年有余","步步高升","所愿皆成"];
+  var phrases = ["新年快乐","羊年大吉","三羊开泰","喜气洋洋","金羊献瑞","吉羊如意","羊年行大运","羊眉吐气","羊帆起航","洋洋得意","福羊迎春","羊年纳福","羊财广进","玉羊送福","万事顺意","阖家安康","岁岁平安","大吉大利","新春大吉","心想事成","福星高照","喜乐常伴","财源广进","平安顺遂","好运连连","红红火火","吉祥如意","健康长寿","笑口常开","前程似锦","顺风顺水","团团圆圆","福气满满","年年有余","步步高升","所愿皆成"];
   function loadWishes() {
     try { var a = JSON.parse(localStorage.getItem(WISH_KEY) || "[]"); return Array.isArray(a) ? a.filter(function (x) { return typeof x === "string" && x.trim(); }).slice(-40) : []; } catch (e) { return []; }
   }
@@ -18624,8 +18651,10 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   lanterns.innerHTML = '<span class="nyx-lantern l1"></span><span class="nyx-lantern l2"></span><span class="nyx-lantern r1"></span><span class="nyx-lantern r2"></span>';
   var sign = document.createElement("button"); sign.id = "slNyxSign"; sign.type = "button"; sign.setAttribute("aria-label", "写新年祝福签");
   sign.innerHTML = "祝福签 · 写心愿";
+  var closeBtn = document.createElement("button"); closeBtn.id = "slNyxClose"; closeBtn.type = "button"; closeBtn.setAttribute("aria-label", "关闭新春弹幕和祝福");
+  closeBtn.innerHTML = "× 关闭弹幕";
   var banner = document.createElement("div"); banner.id = "slNyxBanner";
-  banner.innerHTML = "<b>2027 新春快乐</b><span>金马迎春 · 巳泷愿你新岁顺遂，万事胜意</span>";
+  banner.innerHTML = "<b>2027 新春快乐 · 羊年大吉</b><span>三羊开泰 · 巳泷愿你新岁顺遂，万事胜意</span>";
   var panel = document.createElement("div"); panel.id = "slNyxPanel";
   panel.innerHTML = '<div class="nyx-card"><h3>2027 新春祝福签</h3><p>写下你的新年祝福和愿望，它会变成金色弹幕飘过屏幕，也会保存在这台设备上。</p><textarea id="nyxInput" maxlength="60" placeholder="例如：愿新的一年家人平安，所求皆如愿"></textarea><div class="nyx-row"><button type="button" class="nyx-btn main" id="nyxSend">放进弹幕</button><button type="button" class="nyx-btn ghost" id="nyxFire">放一串烟花</button><button type="button" class="nyx-btn ghost" id="nyxClose">关闭</button></div><div class="nyx-wishes" id="nyxWishes"></div></div>';
   function addDom() {
@@ -18633,12 +18662,20 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
     if (!layer.parentNode) document.body.appendChild(layer);
     if (!lanterns.parentNode) document.body.appendChild(lanterns);
     if (!sign.parentNode) document.body.appendChild(sign);
+    if (!closeBtn.parentNode) document.body.appendChild(closeBtn);
     if (!banner.parentNode) document.body.appendChild(banner);
     if (!panel.parentNode) document.body.appendChild(panel);
   }
+  var OFF_KEY = "sl:nyx_off";
+  function isOff() { try { return localStorage.getItem(OFF_KEY) === "1"; } catch (e) { return false; } }
+  function setOff(v) {
+    try { if (v) localStorage.setItem(OFF_KEY, "1"); else localStorage.removeItem(OFF_KEY); } catch (e) {}
+    if (v) { setOn(false); try { if (window.SL && SL.toast) SL.toast("已关闭新春弹幕与祝福，可在「主题」里重新打开", { type: "info", duration: 2600 }); } catch (e) {} }
+    else { window.__slNyxGreeted = false; refresh(); try { if (window.SL && SL.toast) SL.toast("已重新打开新春弹幕与祝福", { type: "success", duration: 2200 }); } catch (e) {} }
+  }
   function inWindow() { var t = Date.now(); return t >= START && t < END; }
   function themeOn() { return document.documentElement.getAttribute("data-theme") === "springfestival"; }
-  function active() { return inWindow() && themeOn(); }
+  function active() { return !isOff() && inWindow() && themeOn(); }
   var on = false, timers = [], raf = 0, particles = [], rockets = [], lastTick = 0, running = false;
   function spawnDanmu(text, big) {
     if (!active() || !text) return;
@@ -18784,6 +18821,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
     setTimeout(function () { try { inp && inp.focus(); } catch (e) {} }, 80);
   }
   sign.addEventListener("click", openPanel);
+  closeBtn.addEventListener("click", function () { setOff(true); });
   panel.addEventListener("click", function (e) { if (e.target === panel) panel.classList.remove("show"); });
   panel.querySelector("#nyxClose").addEventListener("click", function () { panel.classList.remove("show"); });
   panel.querySelector("#nyxFire").addEventListener("click", function () { firework(); setTimeout(firework, 220); setTimeout(cracker, 420); });
@@ -18807,6 +18845,13 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
     else refresh();
   });
   try { new MutationObserver(function () { refresh(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); } catch (e) {}
+  window.SL_NYX = {
+    isOff: isOff,
+    isActive: active,
+    enable: function () { if (isOff()) setOff(false); else refresh(); },
+    disable: function () { setOff(true); },
+    refresh: refresh
+  };
   addDom(); refresh(); startTimers();
   setInterval(function () { refresh(); }, 1500);
 })();
