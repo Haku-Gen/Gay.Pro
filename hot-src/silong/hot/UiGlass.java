@@ -30,6 +30,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -59,20 +61,28 @@ public final class UiGlass {
     public static final String KEY_OPACITY = "ui_opacity_percent";
     public static final String KEY_BLUR = "ui_blur_percent";
     public static final String KEY_OPACITY_VER = "ui_opacity_semantics";
+    public static final String KEY_BASE_COLOR = "ui_base_color";
+    public static final String KEY_AUTO_THEME = "ui_auto_page_theme";
     /** 11.3.15：不透明度 = 毛玻璃卡片本身的不透明度（0 全透，100 不透明），默认 50%。 */
     public static final int DEFAULT_OPACITY = 50;
-    /** 毛玻璃模糊强度，默认仍是 5%。 */
+    /** 11.3.16：模糊度参数已移除，固定 5%（不可调）。 */
     public static final int DEFAULT_BLUR = 5;
-    public static final int DEFAULT_PERCENT = DEFAULT_BLUR;
+    public static final int DEFAULT_PERCENT = DEFAULT_OPACITY;
+    /** 卡片默认色：黑色（0xFF000000）；用户可在 菜单设置 → UI 用色盘自定义整体基调色。 */
+    public static final int DEFAULT_BASE_COLOR = 0xFF000000;
 
     private static final int EDGE = 0x42FFFFFF;
-    private static final int COL_TEXT = 0xFFECECEC;
-    private static final int COL_MUTED = 0xFFB3B3B3;
 
     private static volatile int sOpacity = DEFAULT_OPACITY;
     private static volatile int sBlur = DEFAULT_BLUR;
+    private static volatile int sManualColor = DEFAULT_BASE_COLOR;
+    private static volatile int sAutoColor = 0;
+    private static volatile boolean sAutoTheme = false;
     private static volatile boolean sLoaded = false;
     private static volatile Context sApp;
+    private static volatile Runnable sThemeListener;
+    private static volatile String sLastExtractUrl = "";
+    private static volatile long sLastAutoExtractAt = 0L;
     private static final Object LOCK = new Object();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -113,27 +123,59 @@ public final class UiGlass {
                     sp.edit().putInt(KEY_OPACITY, oldOpacity).putInt(KEY_OPACITY_VER, 2).apply();
                 }
                 sOpacity = clampPercent(oldOpacity);
-                sBlur = clampPercent(sp.getInt(KEY_BLUR, DEFAULT_BLUR));
+                sBlur = DEFAULT_BLUR;
+                sManualColor = normalizeColor(sp.getInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR));
+                sAutoTheme = sp.getBoolean(KEY_AUTO_THEME, false);
+                sAutoColor = 0;
             } catch (Throwable ignore) {
                 sOpacity = DEFAULT_OPACITY;
                 sBlur = DEFAULT_BLUR;
+                sManualColor = DEFAULT_BASE_COLOR;
+                sAutoTheme = false;
+                sAutoColor = 0;
             }
             sLoaded = true;
         }
     }
 
-    private static int clampPercent(int v) {
-        return v < 0 ? 0 : (v > 100 ? 100 : v);
+    private static void ensureInit() {
+        if (!sLoaded) {
+            Context c = sApp;
+            if (c != null) init(c);
+        }
+    }
+
+    /** 卡片默认色/基调色（不透明白色、灰、黑、彩色均可）。 */
+    public static int normalizeColor(int c) {
+        return 0xFF000000 | (c & 0x00FFFFFF);
+    }
+
+    public static int manualBaseColor() {
+        ensureInit();
+        return sManualColor;
+    }
+
+    /** 当前实际生效的基调色：自动适配开启且已取到网页色时用网页色，否则用用户手动色。 */
+    public static int currentBaseColor() {
+        ensureInit();
+        int auto = sAutoColor;
+        if (sAutoTheme && auto != 0) return auto;
+        return sManualColor;
+    }
+
+    public static boolean autoThemeEnabled() {
+        ensureInit();
+        return sAutoTheme;
     }
 
     public static int opacityPercent() {
-        if (!sLoaded && sApp != null) init(sApp);
+        ensureInit();
         return sOpacity;
     }
 
+    /** 11.3.16：模糊度固定 5%，不再提供参数。 */
     public static int blurPercent() {
-        if (!sLoaded && sApp != null) init(sApp);
-        return sBlur;
+        return DEFAULT_BLUR;
     }
 
     public static void setOpacityPercent(Context c, int percent) {
@@ -145,27 +187,76 @@ public final class UiGlass {
         refreshAll();
     }
 
-    public static void setBlurPercent(Context c, int percent) {
+    /** 兼容旧调用：模糊度参数已移除，固定 5%。 */
+    public static void setBlurPercent(Context c, int percent) { /* no-op */ }
+
+    /** 用户通过色盘/预设选色：更新手动基调色（若自动适配开着，由调用方决定是否关闭自动适配）。 */
+    public static void setBaseColor(Context c, int color) {
         init(c);
-        int v = clampPercent(percent);
-        sBlur = v;
+        int v = normalizeColor(color);
+        if (v == sManualColor) { refreshAll(); return; }
+        sManualColor = v;
         Context ctx = sApp != null ? sApp : c;
-        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_BLUR, v).apply(); } catch (Throwable ignore) {}
+        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_BASE_COLOR, v).apply(); } catch (Throwable ignore) {}
+        notifyBaseChanged();
+    }
+
+    /** 自动适配网页颜色开关（默认关闭）。关闭后回到用户手动选的基调色。 */
+    public static void setAutoThemeEnabled(Context c, boolean on) {
+        init(c);
+        if (sAutoTheme == on) { notifyBaseChanged(); return; }
+        sAutoTheme = on;
+        if (!on) sAutoColor = 0;
+        Context ctx = sApp != null ? sApp : c;
+        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_THEME, on).apply(); } catch (Throwable ignore) {}
+        notifyBaseChanged();
+    }
+
+    /** 收到网页提取出的主色后调用；只在自动适配开启时生效。 */
+    public static boolean applyAutoColor(int color) {
+        ensureInit();
+        if (!sAutoTheme) return false;
+        int c = normalizeColor(color);
+        int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+        int sat = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+        float lum = luminance(c) / 255f;
+        if (sat >= 24) {
+            // 太暗的网站主色（接近黑）稍微提亮，太浅的粉彩稍微压深，保证基调色看得出来。
+            if (lum < 0.20f) c = mixColor(c, 0xFFFFFFFF, 0.30f);
+            else if (lum > 0.84f) c = mixColor(c, 0xFF000000, 0.20f);
+        }
+        if (c == sAutoColor) return false;
+        sAutoColor = c;
+        notifyBaseChanged();
+        return true;
+    }
+
+    private static void notifyBaseChanged() {
+        try { UiV2Helper.onBaseColorChanged(); } catch (Throwable ignore) {}
         refreshAll();
-        refreshDialogBlur();
+        try { Runnable r = sThemeListener; if (r != null) r.run(); } catch (Throwable ignore) {}
     }
 
     public static void resetDefaults(Context c) {
         init(c);
         sOpacity = DEFAULT_OPACITY;
         sBlur = DEFAULT_BLUR;
+        sManualColor = DEFAULT_BASE_COLOR;
+        sAutoTheme = false;
+        sAutoColor = 0;
         Context ctx = sApp != null ? sApp : c;
         try {
             if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putInt(KEY_OPACITY, DEFAULT_OPACITY).putInt(KEY_BLUR, DEFAULT_BLUR).putInt(KEY_OPACITY_VER, 2).apply();
+                    .putInt(KEY_OPACITY, DEFAULT_OPACITY).putInt(KEY_BLUR, DEFAULT_BLUR).putInt(KEY_OPACITY_VER, 2)
+                    .putInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR).putBoolean(KEY_AUTO_THEME, false).apply();
         } catch (Throwable ignore) {}
-        refreshAll();
-        refreshDialogBlur();
+        notifyBaseChanged();
+    }
+
+    public static void setThemeListener(Runnable r) { sThemeListener = r; }
+
+    private static int clampPercent(int v) {
+        return v < 0 ? 0 : (v > 100 ? 100 : v);
     }
 
     private static void refreshDialogBlur() {
@@ -183,26 +274,82 @@ public final class UiGlass {
         return Math.round(255f * v / 100f);
     }
 
-    /** 当前设置下，某个深色/彩色表面色 -> 浅灰玻璃填充色（保留水感透明度）。 */
+    /** 当前设置下，某个深色/彩色表面色 -> 当前基调色的半透明玻璃填充色。 */
     public static int surfaceColor(int baseColor) {
         if (Color.alpha(baseColor) == 0) return baseColor;
-        int r = Color.red(baseColor), g = Color.green(baseColor), b = Color.blue(baseColor);
-        int avg = (r * 30 + g * 59 + b * 11) / 100;
-        int neutral;
-        if (avg < 70) neutral = 0x1A1A1A;
-        else if (avg < 165) neutral = 0x242424;
-        else neutral = 0x323232;
+        int base = currentBaseColor();
         // 11.3.15：卡片本身由 FROSTED 背景按 opacityPercent 控制；按钮/输入框/小色块等扁平元素用更轻的透明度，避免颜色发重。
         int flatAlpha = Math.min(90, Math.max(10, Math.round(alphaFor(opacityPercent()) * 0.36f)));
-        return Color.argb(flatAlpha, neutral, neutral, neutral);
+        return Color.argb(flatAlpha, Color.red(base), Color.green(base), Color.blue(base));
     }
 
-    /** 图标/文字用的浅灰（0xFFECECEC / 0xFFB3B3B3）。 */
+    // ------------------------------------------------------------------ 主题色计算（11.3.16）
+
+    public static float luminance(int c) {
+        return (Color.red(c) * 299f + Color.green(c) * 587f + Color.blue(c) * 114f) / 1000f;
+    }
+
+    public static boolean isLightBase() {
+        return luminance(currentBaseColor()) > 156f;
+    }
+
+    public static int mixColor(int a, int b, float t) {
+        if (t <= 0f) return a;
+        if (t >= 1f) return b;
+        int ar = Color.red(a), ag = Color.green(a), ab = Color.blue(a);
+        int br = Color.red(b), bg = Color.green(b), bb = Color.blue(b);
+        return Color.argb(255,
+                Math.round(ar + (br - ar) * t),
+                Math.round(ag + (bg - ag) * t),
+                Math.round(ab + (bb - ab) * t));
+    }
+
+    /** 主文字色：深色基调用近白，浅色基调（白/浅绿/浅黄等）自动换成深色字，保证看得清。 */
+    public static int textPrimary() {
+        return isLightBase() ? 0xFF16181D : 0xFFF2F2F4;
+    }
+
+    public static int textSecondary() {
+        return isLightBase() ? 0xFF4A4E57 : 0xFFBFC2C9;
+    }
+
+    public static int textIcon() {
+        return isLightBase() ? 0xFF2A2D34 : 0xFFD6D8DE;
+    }
+
+    /** 强调/数值文字：默认黑色基调时保持原来的浅灰白；选了彩色时自动变成同色系的亮色（浅基调则同色系深色）。 */
+    public static int textAccent() {
+        int base = currentBaseColor();
+        int r = Color.red(base), g = Color.green(base), b = Color.blue(base);
+        int sat = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+        if (sat < 24) return textPrimary();
+        if (isLightBase()) return mixColor(base, 0xFF000000, 0.55f);
+        return mixColor(base, 0xFFFFFFFF, 0.64f);
+    }
+
+    /** 图标/文字用的主次色。 */
     public static int textGray(boolean primary) {
-        return primary ? COL_TEXT : COL_MUTED;
+        return primary ? textPrimary() : textSecondary();
     }
 
-    /** 当前模糊度对应的窗口/控件模糊半径（px）。5% 约等于 3dp，只是轻毛玻璃。 */
+    /** 底栏选中胶囊色：由当前基调色派生（默认黑 -> 深灰胶囊，彩色 -> 同色系亮一点的胶囊）。 */
+    public static int selectedCapsuleColor() {
+        int base = currentBaseColor();
+        int r = Color.red(base), g = Color.green(base), b = Color.blue(base);
+        int sat = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+        if (isLightBase()) return mixColor(base, 0xFF000000, 0.26f);
+        return mixColor(base, 0xFFFFFFFF, sat < 24 ? 0.22f : 0.26f);
+    }
+
+    public static int cardStrokeColor() {
+        return isLightBase() ? 0x33000000 : 0x2EFFFFFF;
+    }
+
+    public static int cardInnerStrokeColor() {
+        return isLightBase() ? 0x26000000 : 0x24FFFFFF;
+    }
+
+    /** 当前模糊度对应的窗口/控件模糊半径（px）。固定 5% ≈ 3dp，只是轻毛玻璃。 */
     public static int blurRadiusPx(Context c) {
         int p = blurPercent();
         if (p <= 0) return 0;
@@ -294,6 +441,42 @@ public final class UiGlass {
                         }
                     }
                 } catch (Throwable ignore) {}
+            }
+        } catch (Throwable ignore) {}
+        try { retintOpenDialogs(); } catch (Throwable ignore) {}
+    }
+
+    private static void retintOpenDialogs() {
+        List<Dialog> dl = new ArrayList<Dialog>(DIALOGS.keySet());
+        for (Dialog d : dl) {
+            try {
+                if (d != null && d.isShowing() && d.getWindow() != null) {
+                    retintTree(d.getWindow().getDecorView());
+                }
+            } catch (Throwable ignore) {}
+        }
+    }
+
+    /** 主题色变化后，把已打开弹窗里的文字按「主文字/次要文字/强调值」重新上色。 */
+    public static void retintTree(View v) {
+        if (v == null) return;
+        try {
+            if (v instanceof TextView && !(v instanceof EditText)) {
+                TextView tv = (TextView) v;
+                CharSequence cs = tv.getText();
+                String t = cs == null ? "" : cs.toString().trim();
+                float density = 3f;
+                try { density = tv.getResources().getDisplayMetrics().scaledDensity; } catch (Throwable ignore) {}
+                boolean small = density > 0 && tv.getTextSize() / density <= 12.4f;
+                int col;
+                if (t.endsWith("%") || (t.startsWith("#") && t.length() <= 12)) col = textAccent();
+                else if (small) col = textSecondary();
+                else col = textPrimary();
+                tv.setTextColor(col);
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) retintTree(g.getChildAt(i));
             }
         } catch (Throwable ignore) {}
     }
@@ -402,6 +585,7 @@ public final class UiGlass {
                 return;
             }
             runNavCapture(a);
+            maybeAutoExtract(a);
         }
     }
 
@@ -707,24 +891,35 @@ public final class UiGlass {
                 int col = tv.getCurrentTextColor();
                 if (isPurple(col)) {
                     int lum = (Color.red(col) * 30 + Color.green(col) * 59 + Color.blue(col) * 11) / 100;
-                    tv.setTextColor(Color.argb(Color.alpha(col), Color.red(lum >= 120 ? COL_TEXT : COL_MUTED),
-                            Color.green(lum >= 120 ? COL_TEXT : COL_MUTED), Color.blue(lum >= 120 ? COL_TEXT : COL_MUTED)));
+                    int repl = lum >= 120 ? textPrimary() : textSecondary();
+                    tv.setTextColor(Color.argb(Color.alpha(col), Color.red(repl), Color.green(repl), Color.blue(repl)));
+                } else if (isLightBase()) {
+                    // 浅色基调（白/浅绿/浅黄等）时，把原本为深色背景准备的近白/浅灰文字自动换成深色字，保证看得清。
+                    int a = Color.alpha(col);
+                    float lum = luminance(col);
+                    if (a > 0 && lum >= 198f) {
+                        int repl = textPrimary();
+                        tv.setTextColor(Color.argb(a, Color.red(repl), Color.green(repl), Color.blue(repl)));
+                    } else if (a > 0 && lum >= 120f && lum < 198f) {
+                        int repl = textSecondary();
+                        tv.setTextColor(Color.argb(a, Color.red(repl), Color.green(repl), Color.blue(repl)));
+                    }
                 } else if (col == 0xFFFFFFFF) {
-                    tv.setTextColor(COL_TEXT);
+                    tv.setTextColor(textPrimary());
                 }
             }
             if (v instanceof CompoundButton) {
                 try {
                     CompoundButton cb = (CompoundButton) v;
                     int cur = cb.getCurrentTextColor();
-                    if (isPurple(cur)) cb.setTextColor(COL_TEXT);
+                    if (isPurple(cur)) cb.setTextColor(textPrimary());
                 } catch (Throwable ignore) {}
             }
             if (v instanceof ImageView) {
                 // 原生图标若被染成紫色，换成浅灰；不碰实际图片内容
                 try {
                     ImageView iv = (ImageView) v;
-                    if (iv.getColorFilter() != null) iv.setColorFilter(COL_TEXT);
+                    if (iv.getColorFilter() != null) iv.setColorFilter(textPrimary());
                 } catch (Throwable ignore) {}
             }
             if (v instanceof ViewGroup) {
@@ -739,12 +934,13 @@ public final class UiGlass {
         return r > 205 && g > 205 && b > 205;
     }
 
-    /** 11.3.15：原生 XML 圆角块统一成单纯的半透明浅灰底，不再加顶部亮边/底部压暗等纹理。 */
+    /** 11.3.16：原生 XML 圆角块统一成单纯半透明「当前基调色」底，不加纹理。 */
     private static int[] glassGradientColors() {
         int a = alphaFor(opacityPercent());
         if (a <= 0) return new int[]{0, 0, 0};
         int t = Math.min(110, Math.max(10, Math.round(a * 0.36f)));
-        int c = Color.argb(t, 0x1C, 0x1C, 0x1C);
+        int base = currentBaseColor();
+        int c = Color.argb(t, Color.red(base), Color.green(base), Color.blue(base));
         return new int[]{c, c, c};
     }
 
@@ -770,10 +966,108 @@ public final class UiGlass {
                     gd.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
                     gd.setColors(glassGradientColors());
                 } catch (Throwable ignore) {}
-                try { gd.setStroke(Math.max(1, Math.round(dp(c, 0.8f))), 0x24FFFFFF); } catch (Throwable ignore) {}
+                try { gd.setStroke(Math.max(1, Math.round(dp(c, 0.8f))), cardInnerStrokeColor()); } catch (Throwable ignore) {}
             }
         } catch (Throwable ignore) {}
     }
+
+    // ------------------------------------------------------------------ 11.3.16 网页主色自动适配
+
+    private static Object getField(Object o, String name) throws Exception {
+        if (o == null) return null;
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
+    }
+
+    private static WebView currentWebView(Activity a) {
+        try {
+            Object tab = getField(a, "currentTab");
+            Object w = tab != null ? getField(tab, "webView") : null;
+            if (w instanceof WebView) return (WebView) w;
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    /** 页面加载完成钩子（UiV2Helper.injectEnhancements 调用）：自动适配开启时提取当前网站主色。 */
+    public static void onPageLoaded(final WebView wv, final String url) {
+        if (wv == null) return;
+        init(wv.getContext());
+        if (!autoThemeEnabled()) return;
+        wv.postDelayed(new Runnable() {
+            @Override public void run() {
+                try { if (autoThemeEnabled()) extractFromWebView(wv, true); } catch (Throwable ignore) {}
+            }
+        }, 550L);
+    }
+
+    /** 从主界面当前标签页提取网站主色（切换标签/滚动停止/打开菜单/开关打开时调用，带节流）。 */
+    public static void extractFromCurrentTab(Activity a) {
+        if (a == null) return;
+        init(a);
+        if (!autoThemeEnabled()) return;
+        WebView wv = currentWebView(a);
+        if (wv != null) extractFromWebView(wv, false);
+    }
+
+    private static void maybeAutoExtract(Activity a) {
+        try {
+            if (!autoThemeEnabled()) return;
+            long now = SystemClock.uptimeMillis();
+            if (now - sLastAutoExtractAt < 1800L) return;
+            sLastAutoExtractAt = now;
+            extractFromCurrentTab(a);
+        } catch (Throwable ignore) {}
+    }
+
+    private static void extractFromWebView(final WebView wv, boolean force) {
+        if (wv == null) return;
+        try {
+            long now = SystemClock.uptimeMillis();
+            String url = "";
+            try { url = String.valueOf(wv.getUrl()); } catch (Throwable ignore) {}
+            if (!force && url.equals(sLastExtractUrl) && now - sLastAutoExtractAt < 800L) return;
+            sLastExtractUrl = url;
+            wv.evaluateJavascript(PAGE_COLOR_JS, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    try {
+                        if (!autoThemeEnabled()) return;
+                        String hex = parseHexFromJs(value);
+                        if (hex != null) applyAutoColor(Color.parseColor(hex));
+                    } catch (Throwable ignore) {}
+                }
+            });
+        } catch (Throwable ignore) {}
+    }
+
+    private static String parseHexFromJs(String value) {
+        if (value == null || value.isEmpty() || "null".equals(value)) return null;
+        String s = value;
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}").matcher(s);
+        return m.find() ? m.group() : null;
+    }
+
+    /** 轻量取色脚本：meta theme-color 优先，其次页面主要色块（header/nav/按钮/链接）按饱和度与面积权重投票，同色相聚合。 */
+    private static final String PAGE_COLOR_JS =
+        "(function(){try{" +
+        "function P(s){if(!s)return null;var m=s.match(/rgba?\\((\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,\\s\\/]+([\\d.]+))?\\)/i);if(!m)return null;var a=m[4]===undefined?1:parseFloat(m[4]);if(a<0.25)return null;return [parseInt(m[1],10),parseInt(m[2],10),parseInt(m[3],10)];}" +
+        "function H(c){var s='#';for(var i=0;i<3;i++){var h=Math.max(0,Math.min(255,Math.round(c[i]))).toString(16);s+=(h.length<2?'0':'')+h;}return s;}" +
+        "function C(v){if(!v)return null;v=(''+v).replace(/^\\s+|\\s+$/g,'');if(v.charAt(0)!=='#')return P(v);var h=v.substring(1);if(h.length===3)h=h.charAt(0)+h.charAt(0)+h.charAt(1)+h.charAt(1)+h.charAt(2)+h.charAt(2);if(h.length<6)return null;return [parseInt(h.substring(0,2),16),parseInt(h.substring(2,4),16),parseInt(h.substring(4,6),16)];}" +
+        "function S(c){var r=c[0],g=c[1],b=c[2];var mx=Math.max(r,g,b),mn=Math.min(r,g,b);return {sat:(mx-mn)/255,lum:(0.299*r+0.587*g+0.114*b)/255};}" +
+        "var cols=[],neus=[];" +
+        "function add(c,w){if(!c)return;var st=S(c);var it={c:c,w:w,sat:st.sat,lum:st.lum};if(st.sat>=0.12)cols.push(it);else neus.push(it);}" +
+        "try{var ms=document.querySelectorAll('meta[name=\"theme-color\"],meta[name=\"msapplication-TileColor\"]');for(var i=0;i<ms.length;i++){var mc=ms[i].content||ms[i].getAttribute('content');var pc=C(mc);if(pc){var st=S(pc);var it={c:pc,w:14,sat:st.sat,lum:st.lum};if(st.sat>=0.12)cols.push(it);else neus.push({c:pc,w:8,sat:st.sat,lum:st.lum});}}}catch(e){}" +
+        "try{var bd=document.body,de=document.documentElement;if(bd){add(C(getComputedStyle(bd).backgroundColor),2.0);}if(de){add(C(getComputedStyle(de).backgroundColor),1.2);}}catch(e){}" +
+        "try{var els=document.querySelectorAll('header,nav,footer,[role=\"banner\"],button,a,[class*=\"btn\"],[class*=\"button\"],[class*=\"primary\"],[class*=\"header\"],[class*=\"navbar\"],[class*=\"nav\"],[class*=\"tab\"]');var n=Math.min(els.length,160);for(var j=0;j<n;j++){var el=els[j];if(!el.getBoundingClientRect)continue;var rc=el.getBoundingClientRect();if(rc.width<10||rc.height<10)continue;var cs=getComputedStyle(el);add(C(cs.backgroundColor),1.2);var tag=el.tagName;var cls=(''+(el.className||'')).toLowerCase();if(tag==='A'||tag==='BUTTON'||cls.indexOf('btn')>=0||cls.indexOf('button')>=0||cls.indexOf('primary')>=0){add(C(cs.backgroundColor),1.5);add(C(cs.color),0.75);}}}catch(e){}" +
+        "var list=cols.length?cols:neus;if(!list.length)return '';" +
+        "for(var q=0;q<list.length;q++){var z=list[q];z.score=z.w*(0.12+z.sat)*(1-Math.abs(z.lum-0.48)*0.9);}" +
+        "list.sort(function(a,b){return b.score-a.score;});" +
+        "function hue(c){var r=c[0],g=c[1],b=c[2];var mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(d<1)return -1;var h;if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360;return h;}" +
+        "var top=list[0],h0=hue(top.c),R=0,G=0,B=0,W=0;" +
+        "for(var k=0;k<list.length&&k<8;k++){var it2=list[k];var hh=hue(it2.c);var diff=Math.abs(hh-h0);if(diff>180)diff=360-diff;if(cols.length&&k>0&&(hh<0||diff>38))continue;var wt=it2.score;R+=it2.c[0]*wt;G+=it2.c[1]*wt;B+=it2.c[2]*wt;W+=wt;}" +
+        "if(W<=0)return '';return H([R/W,G/W,B/W]);" +
+        "}catch(e){return '';}})()";
 
     // ------------------------------------------------------------------ 自定义 Drawable
 
@@ -936,13 +1230,13 @@ public final class UiGlass {
                 tintA = Math.round(tintA * (1f - 0.16f * depth));
                 fillPaint.setShader(null);
                 fillPaint.setAlpha(255);
-                fillPaint.setColor(dockDark ? Color.argb(tintA, 0x1A, 0x1B, 0x20)
-                                           : Color.argb(tintA, 0xFA, 0xFA, 0xFC));
+                int base = currentBaseColor();
+                fillPaint.setColor(Color.argb(tintA, Color.red(base), Color.green(base), Color.blue(base)));
                 canvas.drawRect(rect, fillPaint);
 
                 if (stroke) {
                     strokePaint.setShader(null);
-                    strokePaint.setColor(dockDark ? 0x2EFFFFFF : 0x77FFFFFF);
+                    strokePaint.setColor(isLightBase() ? 0x33000000 : 0x2EFFFFFF);
                     strokePaint.setStrokeWidth(Math.max(1f, density * 0.9f));
                     canvas.drawPath(path, strokePaint);
                 }
@@ -980,11 +1274,12 @@ public final class UiGlass {
                 fillPaint.setShader(null);
                 fillPaint.setAlpha(255);
                 int fillA = drew ? Math.round(cardA * 0.34f) : cardA;
-                fillPaint.setColor(Color.argb(fillA, 0x18, 0x18, 0x18));
+                int base = currentBaseColor();
+                fillPaint.setColor(Color.argb(fillA, Color.red(base), Color.green(base), Color.blue(base)));
                 canvas.drawRect(rect, fillPaint);
                 if (stroke) {
                     strokePaint.setShader(null);
-                    strokePaint.setColor(0x24FFFFFF);
+                    strokePaint.setColor(cardInnerStrokeColor());
                     strokePaint.setStrokeWidth(Math.max(1f, density * 0.85f));
                     canvas.drawPath(path, strokePaint);
                 }

@@ -96,13 +96,8 @@ public final class UiV2Helper {
     private static final int COL_BTN_STROKE = 0x2EFFFFFF;
     private static final int COL_CARD = 0x331F1F1F;
     private static final int COL_CARD_STROKE = 0x2EFFFFFF;
-    private static final int COL_ACCENT = 0xFFE0E0E0;
-    private static final int COL_ACCENT_LIGHT = 0xFFECECEC;
     private static final int COL_DANGER = 0xFFFF8A9E;
     private static final int COL_DANGER_BG = 0x662A1A1A;
-    private static final int COL_ICON = 0xFFD6D6D6;
-    private static final int COL_TEXT = 0xFFECECEC;
-    private static final int COL_MUTED = 0xFFB3B3B3;
     private static final int GLASS_EDGE = 0x2EFFFFFF;
 
     private static final WeakHashMap<Activity, View> QUICK_PANELS = new WeakHashMap<Activity, View>();
@@ -504,14 +499,14 @@ public final class UiV2Helper {
         box.setLayoutParams(lp);
         TextView ic = new TextView(a);
         ic.setText(iconText);
-        ic.setTextColor(primary ? COL_ACCENT_LIGHT : COL_ICON);
+        ic.setTextColor(primary ? UiGlass.textAccent() : UiGlass.textIcon());
         ic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         ic.setGravity(Gravity.CENTER);
         ic.setIncludeFontPadding(false);
         box.addView(ic, new LinearLayout.LayoutParams(-1, -2));
         TextView lb = new TextView(a);
         lb.setText(labelText);
-        lb.setTextColor(primary ? COL_ACCENT_LIGHT : COL_TEXT);
+        lb.setTextColor(primary ? UiGlass.textAccent() : UiGlass.textPrimary());
         lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         lb.setGravity(Gravity.CENTER);
         lb.setSingleLine(true);
@@ -542,7 +537,7 @@ public final class UiV2Helper {
         box.setLayoutParams(lp);
         TextView tv = new TextView(a);
         tv.setText(text);
-        tv.setTextColor(primary ? COL_ACCENT_LIGHT : COL_TEXT);
+        tv.setTextColor(primary ? UiGlass.textAccent() : UiGlass.textPrimary());
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
@@ -560,10 +555,10 @@ public final class UiV2Helper {
         if (box.getChildCount() > 0 && box.getChildAt(0) instanceof TextView) {
             TextView ic = (TextView) box.getChildAt(0);
             ic.setText(on ? "◉" : "◎");
-            ic.setTextColor(on ? COL_ACCENT_LIGHT : COL_ICON);
+            ic.setTextColor(on ? UiGlass.textAccent() : UiGlass.textIcon());
         }
         if (box.getChildCount() > 1 && box.getChildAt(1) instanceof TextView) {
-            ((TextView) box.getChildAt(1)).setTextColor(on ? COL_ACCENT_LIGHT : COL_TEXT);
+            ((TextView) box.getChildAt(1)).setTextColor(on ? UiGlass.textAccent() : UiGlass.textPrimary());
         }
         box.setContentDescription(on ? "嗅探下载已开启" : "嗅探下载已关闭");
     }
@@ -866,13 +861,13 @@ public final class UiV2Helper {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(a);
         title.setText("快捷操作 · 左右滑动翻页");
-        title.setTextColor(COL_MUTED);
+        title.setTextColor(UiGlass.textSecondary());
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         titleRow.addView(title);
         TextView accelBtn = new TextView(a);
         accelBtn.setText("开启VPN");
-        accelBtn.setTextColor(COL_ACCENT_LIGHT);
+        accelBtn.setTextColor(UiGlass.textAccent());
         accelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         accelBtn.setGravity(Gravity.CENTER);
         accelBtn.setPadding(dp(a, 8), dp(a, 4), dp(a, 8), dp(a, 4));
@@ -881,7 +876,7 @@ public final class UiV2Helper {
         titleRow.addView(accelBtn);
         TextView sourceBtn = new TextView(a);
         sourceBtn.setText("查看源码");
-        sourceBtn.setTextColor(COL_MUTED);
+        sourceBtn.setTextColor(UiGlass.textSecondary());
         sourceBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         sourceBtn.setGravity(Gravity.CENTER);
         sourceBtn.setPadding(dp(a, 8), dp(a, 4), dp(a, 8), dp(a, 4));
@@ -967,7 +962,7 @@ public final class UiV2Helper {
                     final int idx = i;
                     TextView dot = new TextView(a);
                     dot.setText(i == cur[0] ? "●" : "○");
-                    dot.setTextColor(i == cur[0] ? COL_ACCENT_LIGHT : 0x66FFFFFF);
+                    dot.setTextColor(i == cur[0] ? UiGlass.textAccent() : 0x66FFFFFF);
                     dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                     dot.setPadding(dp(a, 6), 0, dp(a, 6), 0);
                     dot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { host.goTo(idx, true); } });
@@ -975,7 +970,7 @@ public final class UiV2Helper {
                 }
                 TextView hint = new TextView(a);
                 hint.setText("  " + (cur[0] + 1) + "/" + pages.length);
-                hint.setTextColor(COL_MUTED);
+                hint.setTextColor(UiGlass.textSecondary());
                 hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
                 dots.addView(hint);
             }
@@ -1091,6 +1086,7 @@ public final class UiV2Helper {
             try { NavAutoHide.setQuickPanelOpen(a, true); } catch (Throwable ignore) {}
             try { UiGlass.onPanelShown(a, panel); } catch (Throwable ignore) {}
             try { UiGlass.capturePanelBackdrop(a, panel); } catch (Throwable ignore) {}
+            try { UiGlass.extractFromCurrentTab(a); } catch (Throwable ignore) {}
         } else {
             if (panel.getParent() != host) {
                 int idx = host.getChildCount();
@@ -1103,6 +1099,7 @@ public final class UiV2Helper {
             try { NavAutoHide.setQuickPanelOpen(a, true); } catch (Throwable ignore) {}
             try { UiGlass.onPanelShown(a, panel); } catch (Throwable ignore) {}
             try { UiGlass.capturePanelBackdrop(a, panel); } catch (Throwable ignore) {}
+            try { UiGlass.extractFromCurrentTab(a); } catch (Throwable ignore) {}
         }
     }
 
@@ -1178,22 +1175,22 @@ public final class UiV2Helper {
 
             TextView title = new TextView(a);
             title.setText("翻译");
-            title.setTextColor(COL_TEXT);
+            title.setTextColor(UiGlass.textPrimary());
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
             title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             box.addView(title);
 
             TextView sub = new TextView(a);
             sub.setText("输入或粘贴文字，选择目标语言后直接打开翻译");
-            sub.setTextColor(COL_MUTED);
+            sub.setTextColor(UiGlass.textSecondary());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             sub.setPadding(0, dp(a, 4), 0, dp(a, 10));
             box.addView(sub);
 
             final EditText input = new EditText(a);
             input.setHint("输入要翻译的文字…");
-            input.setHintTextColor(COL_MUTED);
-            input.setTextColor(COL_TEXT);
+            input.setHintTextColor(UiGlass.textSecondary());
+            input.setTextColor(UiGlass.textPrimary());
             input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             input.setGravity(Gravity.TOP | Gravity.START);
             input.setMinHeight(dp(a, 92));
@@ -1239,7 +1236,7 @@ public final class UiV2Helper {
             Button go = new Button(a);
             go.setText("打开翻译");
             go.setAllCaps(false);
-            go.setTextColor(COL_TEXT);
+            go.setTextColor(UiGlass.textPrimary());
             go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             go.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             GradientDrawable gbg = new GradientDrawable();
@@ -1254,7 +1251,7 @@ public final class UiV2Helper {
             Button cancel = new Button(a);
             cancel.setText("取消");
             cancel.setAllCaps(false);
-            cancel.setTextColor(COL_MUTED);
+            cancel.setTextColor(UiGlass.textSecondary());
             cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             cancel.setBackground(rippleFlat());
             LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(-1, dp(a, 40));
@@ -1294,9 +1291,9 @@ public final class UiV2Helper {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(b.getContext(), 10));
         g.setColor(on ? UiGlass.surfaceColor(0x66FFFFFF) : UiGlass.surfaceColor(0x331F1F1F));
-        g.setStroke(Math.max(1, dp(b.getContext(), 1)), on ? COL_ACCENT_LIGHT : COL_BTN_STROKE);
+        g.setStroke(Math.max(1, dp(b.getContext(), 1)), on ? UiGlass.textAccent() : COL_BTN_STROKE);
         b.setBackground(g);
-        b.setTextColor(on ? COL_TEXT : COL_MUTED);
+        b.setTextColor(on ? UiGlass.textPrimary() : UiGlass.textSecondary());
     }
 
     private static void openUrlInCurrentPage(final Activity a, final String url) {
@@ -1331,14 +1328,14 @@ public final class UiV2Helper {
 
             TextView title = new TextView(a);
             title.setText("分享网站");
-            title.setTextColor(COL_TEXT);
+            title.setTextColor(UiGlass.textPrimary());
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
             title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             box.addView(title);
 
             TextView sub = new TextView(a);
             sub.setText(url);
-            sub.setTextColor(COL_MUTED);
+            sub.setTextColor(UiGlass.textSecondary());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -1356,14 +1353,14 @@ public final class UiV2Helper {
             sbg.setCornerRadius(dp(a, 12));
             sbg.setStroke(Math.max(1, dp(a, 1)), COL_BTN_STROKE);
             share.setBackground(sbg);
-            share.setTextColor(COL_TEXT);
+            share.setTextColor(UiGlass.textPrimary());
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(a, 46));
             box.addView(share, slp);
 
             Button copy = new Button(a);
             copy.setText("仅复制链接");
             copy.setAllCaps(false);
-            copy.setTextColor(COL_TEXT);
+            copy.setTextColor(UiGlass.textPrimary());
             copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             GradientDrawable cbg = new GradientDrawable();
             cbg.setColor(COL_CARD);
@@ -1377,7 +1374,7 @@ public final class UiV2Helper {
             Button cancel = new Button(a);
             cancel.setText("取消");
             cancel.setAllCaps(false);
-            cancel.setTextColor(COL_MUTED);
+            cancel.setTextColor(UiGlass.textSecondary());
             cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             cancel.setBackground(rippleFlat());
             LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(-1, dp(a, 40));
@@ -1525,7 +1522,7 @@ public final class UiV2Helper {
             b.setAllCaps(false);
             b.setText("巳泷酒馆");
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            b.setTextColor(COL_TEXT);
+            b.setTextColor(UiGlass.textPrimary());
             b.setPadding(0, 0, 0, 0);
             b.setMinHeight(0);
             b.setMinimumHeight(0);
@@ -1723,7 +1720,7 @@ public final class UiV2Helper {
                 int col = tv.getCurrentTextColor();
                 if (isPurpleTint(col)) {
                     int lum = (Color.red(col) * 30 + Color.green(col) * 59 + Color.blue(col) * 11) / 100;
-                    int nc = lum >= 120 ? COL_TEXT : COL_MUTED;
+                    int nc = lum >= 120 ? UiGlass.textPrimary() : UiGlass.textSecondary();
                     tv.setTextColor(Color.argb(Color.alpha(col), Color.red(nc), Color.green(nc), Color.blue(nc)));
                 }
             }
@@ -1864,8 +1861,8 @@ public final class UiV2Helper {
         if (r > 210 && g > 210 && b > 210 && max - min < 26) return withAlpha(COL_BG, a);
         // 旧蓝色强调色（#6f8fff / #a9bcff 等）→ 紫罗兰
         if (b > 150 && g > r + 8 && b > g + 15) {
-            if (r >= 140) return withAlpha(COL_ICON, a);
-            return withAlpha(COL_ACCENT, a);
+            if (r >= 140) return withAlpha(UiGlass.textIcon(), a);
+            return withAlpha(UiGlass.textAccent(), a);
         }
         if (max - min <= 10) return col;
         return col;
@@ -1879,11 +1876,11 @@ public final class UiV2Helper {
         int min = Math.min(r, Math.min(g, b));
         if (max - min <= 20 && b >= g - 8) {
             int avg = (r + g + b) / 3;
-            if (avg >= 190) return withAlpha(COL_TEXT, a);
-            if (avg >= 105) return withAlpha(COL_MUTED, a);
-            return withAlpha(COL_TEXT, a);
+            if (avg >= 190) return withAlpha(UiGlass.textPrimary(), a);
+            if (avg >= 105) return withAlpha(UiGlass.textSecondary(), a);
+            return withAlpha(UiGlass.textPrimary(), a);
         }
-        if (b > 150 && g > r + 8 && b > g + 12) return withAlpha(COL_ICON, a);
+        if (b > 150 && g > r + 8 && b > g + 12) return withAlpha(UiGlass.textIcon(), a);
         return col;
     }
 
@@ -1947,12 +1944,12 @@ public final class UiV2Helper {
                 int m = mapTextColor(col);
                 if (m != col) tv.setTextColor(m);
                 if (v instanceof EditText) {
-                    tv.setTextColor(COL_TEXT);
-                    ((EditText) v).setHintTextColor(COL_MUTED);
+                    tv.setTextColor(UiGlass.textPrimary());
+                    ((EditText) v).setHintTextColor(UiGlass.textSecondary());
                     try { ((EditText) v).setHighlightColor(0x55FFFFFF); } catch (Throwable ignore) {}
                 }
                 if (v instanceof CheckedTextView) {
-                    try { ((CheckedTextView) v).setCheckMarkTintList(ColorStateList.valueOf(COL_ICON)); } catch (Throwable ignore) {}
+                    try { ((CheckedTextView) v).setCheckMarkTintList(ColorStateList.valueOf(UiGlass.textIcon())); } catch (Throwable ignore) {}
                 }
             }
             if (v instanceof ViewGroup) {
@@ -1993,8 +1990,8 @@ public final class UiV2Helper {
         try {
             if (v instanceof EditText) {
                 EditText et = (EditText) v;
-                et.setTextColor(COL_TEXT);
-                et.setHintTextColor(COL_MUTED);
+                et.setTextColor(UiGlass.textPrimary());
+                et.setHintTextColor(UiGlass.textSecondary());
                 et.setBackground(bg(0x33101010, dp(c, 10), GLASS_EDGE));
                 et.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
                 et.setElevation(dp(c, 1.5f));
@@ -2035,7 +2032,7 @@ public final class UiV2Helper {
                     } catch (Throwable ignore) {}
                     boolean primary = bgc != 0 && Color.blue(bgc) > 130 && Color.red(bgc) > 70;
                     tv.setBackground(rippleFlat());
-                    tv.setTextColor(primary ? COL_ACCENT_LIGHT : COL_TEXT);
+                    tv.setTextColor(primary ? UiGlass.textAccent() : UiGlass.textPrimary());
                     tv.setElevation(0f);
                     tv.setGravity(Gravity.CENTER);
                     tv.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 4));
@@ -2045,11 +2042,11 @@ public final class UiV2Helper {
                 if (cn.endsWith("Switch") || cn.endsWith("CheckBox") || cn.endsWith("RadioButton") || cn.endsWith("ToggleButton")) {
                     try {
                         Method mt = v.getClass().getMethod("setButtonTintList", ColorStateList.class);
-                        mt.invoke(v, ColorStateList.valueOf(COL_ACCENT));
+                        mt.invoke(v, ColorStateList.valueOf(UiGlass.textAccent()));
                     } catch (Throwable ignore) {}
                     try {
                         Method mt = v.getClass().getMethod("setThumbTintList", ColorStateList.class);
-                        mt.invoke(v, ColorStateList.valueOf(COL_ACCENT_LIGHT));
+                        mt.invoke(v, ColorStateList.valueOf(UiGlass.textAccent()));
                     } catch (Throwable ignore) {}
                     try {
                         Method mt = v.getClass().getMethod("setTrackTintList", ColorStateList.class);
@@ -2085,10 +2082,10 @@ public final class UiV2Helper {
             b.setMinimumWidth(0);
             b.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
             if (primary) {
-                b.setTextColor(COL_TEXT);
+                b.setTextColor(UiGlass.textPrimary());
                 b.setBackground(ripple(0x33FFFFFF, dp(c, 10), GLASS_EDGE));
             } else {
-                b.setTextColor(danger ? 0xFFFFA6BE : COL_TEXT);
+                b.setTextColor(danger ? 0xFFFFA6BE : UiGlass.textPrimary());
                 b.setBackground(rippleFlat());
             }
             b.setElevation(0f);
@@ -2110,7 +2107,7 @@ public final class UiV2Helper {
             g.setStroke(Math.max(1, dp(c, 1)), GLASS_EDGE);
             try { v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null)); }
             catch (Throwable ignore) { v.setBackground(g); }
-            if (v instanceof TextView) ((TextView) v).setTextColor(COL_TEXT);
+            if (v instanceof TextView) ((TextView) v).setTextColor(UiGlass.textPrimary());
         }
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
@@ -2627,7 +2624,7 @@ public final class UiV2Helper {
         if (b == null) return;
         try {
             b.setAllCaps(false);
-            b.setTextColor(COL_TEXT);
+            b.setTextColor(UiGlass.textPrimary());
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             b.setTypeface(null, android.graphics.Typeface.NORMAL);
             b.setSingleLine(true);
@@ -2754,13 +2751,13 @@ public final class UiV2Helper {
             header.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = new TextView(a);
             title.setText("菜单设置");
-            title.setTextColor(COL_TEXT);
+            title.setTextColor(UiGlass.textPrimary());
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
             TextView closeBtn = new TextView(a);
             closeBtn.setText("×");
-            closeBtn.setTextColor(COL_MUTED);
+            closeBtn.setTextColor(UiGlass.textSecondary());
             closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
             closeBtn.setGravity(Gravity.CENTER);
             closeBtn.setClickable(true);
@@ -2773,7 +2770,7 @@ public final class UiV2Helper {
 
             TextView sub = new TextView(a);
             sub.setText("控制底部导航栏的自动隐藏与全屏行为，立即生效");
-            sub.setTextColor(COL_MUTED);
+            sub.setTextColor(UiGlass.textSecondary());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             sub.setPadding(0, dp(a, 2), 0, dp(a, 12));
             root.addView(sub);
@@ -2794,7 +2791,7 @@ public final class UiV2Helper {
             row1.setGravity(Gravity.CENTER_VERTICAL);
             TextView t1 = new TextView(a);
             t1.setText("自动隐藏底部导航栏");
-            t1.setTextColor(COL_TEXT);
+            t1.setTextColor(UiGlass.textPrimary());
             t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             t1.setTypeface(null, android.graphics.Typeface.BOLD);
             row1.addView(t1, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -2804,7 +2801,7 @@ public final class UiV2Helper {
             row1.addView(swAuto, new LinearLayout.LayoutParams(-2, -2));
             card1.addView(row1);
             final TextView d1 = new TextView(a);
-            d1.setTextColor(COL_MUTED);
+            d1.setTextColor(UiGlass.textSecondary());
             d1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             d1.setPadding(0, dp(a, 5), 0, 0);
             card1.addView(d1);
@@ -2819,12 +2816,12 @@ public final class UiV2Helper {
             card2.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
             TextView t2 = new TextView(a);
             t2.setText("隐藏触发时间");
-            t2.setTextColor(COL_TEXT);
+            t2.setTextColor(UiGlass.textPrimary());
             t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             t2.setTypeface(null, android.graphics.Typeface.BOLD);
             card2.addView(t2);
             final TextView d2 = new TextView(a);
-            d2.setTextColor(COL_MUTED);
+            d2.setTextColor(UiGlass.textSecondary());
             d2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             d2.setPadding(0, dp(a, 4), 0, dp(a, 8));
             card2.addView(d2);
@@ -2836,7 +2833,7 @@ public final class UiV2Helper {
             et.setInputType(InputType.TYPE_CLASS_NUMBER);
             et.setSingleLine(true);
             et.setText(String.valueOf(NavAutoHide.getTimeoutSec(a)));
-            et.setTextColor(COL_TEXT);
+            et.setTextColor(UiGlass.textPrimary());
             et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             et.setGravity(Gravity.CENTER);
             et.setPadding(dp(a, 6), 0, dp(a, 6), 0);
@@ -2845,7 +2842,7 @@ public final class UiV2Helper {
             timeRow.addView(et, new LinearLayout.LayoutParams(0, dp(a, 42), 1f));
             TextView unit = new TextView(a);
             unit.setText("秒");
-            unit.setTextColor(COL_MUTED);
+            unit.setTextColor(UiGlass.textSecondary());
             unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             unit.setPadding(dp(a, 8), 0, dp(a, 8), 0);
             timeRow.addView(unit, new LinearLayout.LayoutParams(-2, -2));
@@ -2903,7 +2900,7 @@ public final class UiV2Helper {
             row3.setGravity(Gravity.CENTER_VERTICAL);
             TextView t3 = new TextView(a);
             t3.setText("全屏模式");
-            t3.setTextColor(COL_TEXT);
+            t3.setTextColor(UiGlass.textPrimary());
             t3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             t3.setTypeface(null, android.graphics.Typeface.BOLD);
             row3.addView(t3, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -2913,7 +2910,7 @@ public final class UiV2Helper {
             row3.addView(swFull, new LinearLayout.LayoutParams(-2, -2));
             card3.addView(row3);
             final TextView d3 = new TextView(a);
-            d3.setTextColor(COL_MUTED);
+            d3.setTextColor(UiGlass.textSecondary());
             d3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             d3.setPadding(0, dp(a, 5), 0, 0);
             card3.addView(d3);
@@ -2928,13 +2925,13 @@ public final class UiV2Helper {
             card4.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
             TextView t4 = new TextView(a);
             t4.setText("UI 设置");
-            t4.setTextColor(COL_TEXT);
+            t4.setTextColor(UiGlass.textPrimary());
             t4.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             t4.setTypeface(null, android.graphics.Typeface.BOLD);
             card4.addView(t4);
             TextView d4 = new TextView(a);
             d4.setText("统一调节底部导航栏、快捷菜单、所有弹窗、设置页、标签页的背景不透明度与毛玻璃模糊度，默认均为 5%。");
-            d4.setTextColor(COL_MUTED);
+            d4.setTextColor(UiGlass.textSecondary());
             d4.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             d4.setPadding(0, dp(a, 4), 0, dp(a, 8));
             card4.addView(d4);
@@ -3039,7 +3036,24 @@ public final class UiV2Helper {
         }
     }
 
-    /** 11.3.9 新增：UI 设置弹窗，统一调节所有原生 Java / XML 界面的不透明度与毛玻璃模糊度。 */
+    /** 11.3.16：基调色/自动取色变化后，清掉缓存的上拉快捷菜单，下次打开按新颜色重建。 */
+    public static void onBaseColorChanged() {
+        try {
+            List<Activity> keys = new ArrayList<Activity>(QUICK_PANELS.keySet());
+            for (Activity a : keys) {
+                try {
+                    View p = QUICK_PANELS.get(a);
+                    if (p != null && p.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) p.getParent()).removeView(p);
+                    }
+                    QUICK_PANELS.remove(a);
+                    if (a != null) { try { NavAutoHide.setQuickPanelOpen(a, false); } catch (Throwable ignore) {} }
+                } catch (Throwable ignore) {}
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** 11.3.16：UI 设置 —— 卡片不透明度（默认 50%，模糊度固定 5% 不调）、UI 基调色色盘、自动适配网页颜色。 */
     public static void showUiSettingsDialog(final Activity a) {
         if (a == null || a.isFinishing()) return;
         try {
@@ -3056,13 +3070,13 @@ public final class UiV2Helper {
             header.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = new TextView(a);
             title.setText("UI 设置");
-            title.setTextColor(COL_TEXT);
+            title.setTextColor(UiGlass.textPrimary());
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
             TextView closeBtn = new TextView(a);
             closeBtn.setText("×");
-            closeBtn.setTextColor(COL_MUTED);
+            closeBtn.setTextColor(UiGlass.textSecondary());
             closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
             closeBtn.setGravity(Gravity.CENTER);
             closeBtn.setClickable(true);
@@ -3074,8 +3088,8 @@ public final class UiV2Helper {
             root.addView(header);
 
             TextView sub = new TextView(a);
-            sub.setText("只做两件事：调毛玻璃卡片本身的不透明度，以及轻度模糊（默认 5%）。卡片用一次性静态模糊图，不持续渲染计算，拖动即时生效。");
-            sub.setTextColor(COL_MUTED);
+            sub.setText("卡片默认黑色、不透明度默认 50%，模糊度固定 5%（不再提供参数）。在下面调不透明度、用色盘改整体 UI 基调色，或开启自动适配网页颜色。");
+            sub.setTextColor(UiGlass.textSecondary());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             sub.setPadding(0, dp(a, 2), 0, dp(a, 10));
             root.addView(sub);
@@ -3094,12 +3108,12 @@ public final class UiV2Helper {
             rowO.setGravity(Gravity.CENTER_VERTICAL);
             TextView tO = new TextView(a);
             tO.setText("毛玻璃卡片不透明度");
-            tO.setTextColor(COL_TEXT);
+            tO.setTextColor(UiGlass.textPrimary());
             tO.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             tO.setTypeface(null, android.graphics.Typeface.BOLD);
             rowO.addView(tO, new LinearLayout.LayoutParams(0, -2, 1f));
             final TextView valO = new TextView(a);
-            valO.setTextColor(COL_ACCENT_LIGHT);
+            valO.setTextColor(UiGlass.textAccent());
             valO.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             rowO.addView(valO);
             cardO.addView(rowO);
@@ -3111,66 +3125,203 @@ public final class UiV2Helper {
             solp.topMargin = dp(a, 4);
             cardO.addView(sbO, solp);
             TextView dO = new TextView(a);
-            dO.setText("默认 50%。这个滑条调的就是模糊卡片本身的不透明度：0% 全透，100% 不透明；调高只是卡片更实，不会额外加深颜色。");
-            dO.setTextColor(COL_MUTED);
+            dO.setText("默认 50%。滑条调的是模糊卡片本身的不透明度：0% 全透，100% 不透明；卡片用一次性静态模糊图，不持续渲染计算。");
+            dO.setTextColor(UiGlass.textSecondary());
             dO.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             cardO.addView(dO);
             LinearLayout.LayoutParams colp = new LinearLayout.LayoutParams(-1, -2);
             colp.bottomMargin = dp(a, 10);
             content.addView(cardO, colp);
 
-            // 2. 毛玻璃模糊度
-            LinearLayout cardB = new LinearLayout(a);
-            cardB.setOrientation(LinearLayout.VERTICAL);
-            cardB.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
-            cardB.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
-            LinearLayout rowB = new LinearLayout(a);
-            rowB.setOrientation(LinearLayout.HORIZONTAL);
-            rowB.setGravity(Gravity.CENTER_VERTICAL);
-            TextView tB = new TextView(a);
-            tB.setText("毛玻璃模糊度");
-            tB.setTextColor(COL_TEXT);
-            tB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            tB.setTypeface(null, android.graphics.Typeface.BOLD);
-            rowB.addView(tB, new LinearLayout.LayoutParams(0, -2, 1f));
-            final TextView valB = new TextView(a);
-            valB.setTextColor(COL_ACCENT_LIGHT);
-            valB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            rowB.addView(valB);
-            cardB.addView(rowB);
-            final SeekBar sbB = new SeekBar(a);
-            sbB.setMax(100);
-            styleGlassSeekBar(sbB);
-            sbB.setProgress(UiGlass.blurPercent());
-            LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(-1, dp(a, 36));
-            sblp.topMargin = dp(a, 4);
-            cardB.addView(sbB, sblp);
-            TextView dB = new TextView(a);
-            dB.setText("默认 5% 轻度毛玻璃。0% 为纯半透明无模糊；底栏和快捷菜单只在静止时抓一次静态模糊图，弹窗在 Android 12+ 用系统背景模糊，不持续计算所以不卡不烫。");
-            dB.setTextColor(COL_MUTED);
-            dB.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            cardB.addView(dB);
-            content.addView(cardB, new LinearLayout.LayoutParams(-1, -2));
+            // 2. UI 基调色（色盘）
+            LinearLayout cardC = new LinearLayout(a);
+            cardC.setOrientation(LinearLayout.VERTICAL);
+            cardC.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 12));
+            cardC.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            LinearLayout rowC = new LinearLayout(a);
+            rowC.setOrientation(LinearLayout.HORIZONTAL);
+            rowC.setGravity(Gravity.CENTER_VERTICAL);
+            TextView tC = new TextView(a);
+            tC.setText("UI 基调色");
+            tC.setTextColor(UiGlass.textPrimary());
+            tC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            tC.setTypeface(null, android.graphics.Typeface.BOLD);
+            rowC.addView(tC, new LinearLayout.LayoutParams(0, -2, 1f));
+            final TextView valC = new TextView(a);
+            valC.setTextColor(UiGlass.textAccent());
+            valC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            rowC.addView(valC);
+            cardC.addView(rowC);
+
+            LinearLayout rowP = new LinearLayout(a);
+            rowP.setOrientation(LinearLayout.HORIZONTAL);
+            rowP.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(-1, -2);
+            rplp.topMargin = dp(a, 9);
+            final View preview = new View(a);
+            LinearLayout.LayoutParams pvlp = new LinearLayout.LayoutParams(dp(a, 34), dp(a, 34));
+            pvlp.rightMargin = dp(a, 10);
+            rowP.addView(preview, pvlp);
+
+            final int[] presets = new int[]{
+                    0xFF000000, 0xFFFFFFFF, 0xFF2B2D31, 0xFF2F6BFF,
+                    0xFF00A8A8, 0xFF2E9E5B, 0xFFF08A24, 0xFFE5484D
+            };
+            final View[] swatches = new View[presets.length];
+            android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(a);
+            presetScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout swRow = new LinearLayout(a);
+            swRow.setOrientation(LinearLayout.HORIZONTAL);
+            swRow.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < presets.length; i++) {
+                final int pc = presets[i];
+                View sw = new View(a);
+                sw.setBackground(ovalSwatch(pc, a));
+                sw.setElevation(dp(a, 1));
+                LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(dp(a, 30), dp(a, 30));
+                swlp.leftMargin = dp(a, 2);
+                swlp.rightMargin = dp(a, 6);
+                swRow.addView(sw, swlp);
+                swatches[i] = sw;
+            }
+            presetScroll.addView(swRow);
+            rowP.addView(presetScroll, new LinearLayout.LayoutParams(0, -2, 1f));
+            cardC.addView(rowP, rplp);
+
+            final UiColorWheel wheel = new UiColorWheel(a);
+            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, dp(a, 186));
+            wlp.topMargin = dp(a, 10);
+            wlp.gravity = Gravity.CENTER_HORIZONTAL;
+            cardC.addView(wheel, wlp);
+
+            TextView dC = new TextView(a);
+            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。选色会自动关掉自动适配。");
+            dC.setTextColor(UiGlass.textSecondary());
+            dC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(-1, -2);
+            dclp.topMargin = dp(a, 6);
+            cardC.addView(dC, dclp);
+            LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(-1, -2);
+            cclp.bottomMargin = dp(a, 10);
+            content.addView(cardC, cclp);
+
+            // 3. 自动适配网页颜色（默认关闭）
+            LinearLayout cardA = new LinearLayout(a);
+            cardA.setOrientation(LinearLayout.VERTICAL);
+            cardA.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
+            cardA.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 14, a));
+            LinearLayout rowA = new LinearLayout(a);
+            rowA.setOrientation(LinearLayout.HORIZONTAL);
+            rowA.setGravity(Gravity.CENTER_VERTICAL);
+            TextView tA = new TextView(a);
+            tA.setText("自动适配网页颜色");
+            tA.setTextColor(UiGlass.textPrimary());
+            tA.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            tA.setTypeface(null, android.graphics.Typeface.BOLD);
+            rowA.addView(tA, new LinearLayout.LayoutParams(0, -2, 1f));
+            final Switch swAuto = new Switch(a);
+            styleGraySwitch(swAuto);
+            swAuto.setChecked(UiGlass.autoThemeEnabled());
+            rowA.addView(swAuto);
+            cardA.addView(rowA);
+            TextView dA = new TextView(a);
+            dA.setText("默认关闭。开启后访问哪个网站就提取哪个网站的主色作为 UI 基调色（绿色网站 → 绿色基调）；关闭后回到你手动选的颜色。");
+            dA.setTextColor(UiGlass.textSecondary());
+            dA.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            dA.setPadding(0, dp(a, 5), 0, 0);
+            cardA.addView(dA);
+            content.addView(cardA, new LinearLayout.LayoutParams(-1, -2));
 
             sv.addView(content, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-            refreshUiSettingsLabels(valO, valB);
+            final boolean[] syncing = new boolean[1];
+            final Runnable refreshOpacity = new Runnable() {
+                @Override public void run() {
+                    try {
+                        int p = UiGlass.opacityPercent();
+                        valO.setText(p + "%" + (p == UiGlass.DEFAULT_OPACITY ? "（默认）" : ""));
+                        valO.setTextColor(UiGlass.textAccent());
+                    } catch (Throwable ignore) {}
+                }
+            };
+            final Runnable updateColors = new Runnable() {
+                @Override public void run() {
+                    try {
+                        int cur = UiGlass.currentBaseColor();
+                        String hex = String.format(Locale.US, "#%06X", (cur & 0xFFFFFF));
+                        boolean auto = UiGlass.autoThemeEnabled();
+                        valC.setText(hex + (auto ? " · 自动" : ""));
+                        valC.setTextColor(UiGlass.textAccent());
+                        preview.setBackground(ovalPreview(cur, a));
+                        if (swAuto.isChecked() != auto) {
+                            boolean old = syncing[0];
+                            syncing[0] = true;
+                            try { swAuto.setChecked(auto); } catch (Throwable ignore) {}
+                            syncing[0] = old;
+                        }
+                        if (wheel.getColor() != cur) {
+                            boolean old = syncing[0];
+                            syncing[0] = true;
+                            try { wheel.setColor(cur); } catch (Throwable ignore) {}
+                            syncing[0] = old;
+                        }
+                    } catch (Throwable ignore) {}
+                }
+            };
+            UiGlass.setThemeListener(updateColors);
+
+            wheel.setOnColorChangedListener(new UiColorWheel.OnColorChangedListener() {
+                @Override public void onColorChanged(int color) {
+                    if (syncing[0]) return;
+                    turnOffAutoForManual(a, swAuto, syncing);
+                    UiGlass.setBaseColor(a, color);
+                }
+            });
+            for (int i = 0; i < swatches.length; i++) {
+                final int pc = presets[i];
+                swatches[i].setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (syncing[0]) return;
+                        turnOffAutoForManual(a, swAuto, syncing);
+                        UiGlass.setBaseColor(a, pc);
+                    }
+                });
+            }
+            swAuto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (syncing[0]) return;
+                    UiGlass.setAutoThemeEnabled(a, isChecked);
+                    if (isChecked) {
+                        toast(a, "已开启自动适配：正在提取当前网站主色");
+                        try { UiGlass.extractFromCurrentTab(a); } catch (Throwable ignore) {}
+                    } else {
+                        toast(a, "已关闭自动适配：恢复你手动选的基调色");
+                    }
+                }
+            });
+
+            refreshOpacity.run();
+            updateColors.run();
 
             LinearLayout foot = new LinearLayout(a);
             foot.setOrientation(LinearLayout.HORIZONTAL);
             Button reset = new Button(a);
-            reset.setText("恢复默认 50% / 5%");
+            reset.setText("恢复默认（50% / 黑色）");
             styleSettingsBorderedButton(a, reset);
             reset.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             reset.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    boolean old = syncing[0];
+                    syncing[0] = true;
                     UiGlass.resetDefaults(a);
                     try { sbO.setProgress(UiGlass.DEFAULT_OPACITY); } catch (Throwable ignore) {}
-                    try { sbB.setProgress(UiGlass.DEFAULT_BLUR); } catch (Throwable ignore) {}
-                    refreshUiSettingsLabels(valO, valB);
-                    UiGlass.updateWindowBlur(dlg);
-                    toast(a, "已恢复默认：卡片不透明度 50%，模糊度 5%");
+                    try { swAuto.setChecked(false); } catch (Throwable ignore) {}
+                    try { wheel.setColor(UiGlass.DEFAULT_BASE_COLOR); } catch (Throwable ignore) {}
+                    syncing[0] = old;
+                    refreshOpacity.run();
+                    updateColors.run();
+                    toast(a, "已恢复默认：不透明度 50%，基调色黑色，自动适配关闭");
                 }
             });
             Button done = new Button(a);
@@ -3193,17 +3344,7 @@ public final class UiV2Helper {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (!fromUser) return;
                     UiGlass.setOpacityPercent(a, progress);
-                    refreshUiSettingsLabels(valO, valB);
-                }
-                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-            });
-            sbB.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    if (!fromUser) return;
-                    UiGlass.setBlurPercent(a, progress);
-                    refreshUiSettingsLabels(valO, valB);
-                    UiGlass.updateWindowBlur(dlg);
+                    refreshOpacity.run();
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) {}
                 @Override public void onStopTrackingTouch(SeekBar seekBar) {}
@@ -3215,41 +3356,62 @@ public final class UiV2Helper {
                 win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 WindowManager.LayoutParams lp = win.getAttributes();
                 int sw = a.getResources().getDisplayMetrics().widthPixels;
+                int sh = a.getResources().getDisplayMetrics().heightPixels;
                 lp.width = (int) Math.min(sw * 0.92f, dp(a, 420));
-                lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+                lp.height = (int) (sh * 0.86f);
                 lp.dimAmount = 0.55f;
                 lp.gravity = Gravity.CENTER;
                 win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 win.setAttributes(lp);
             }
+            dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                @Override public void onDismiss(android.content.DialogInterface dialog) {
+                    try { UiGlass.setThemeListener(null); } catch (Throwable ignore) {}
+                }
+            });
             dlg.show();
             try { UiGlass.applyWindowBlur(dlg); } catch (Throwable ignore) {}
-            // 弹窗显示后再按当前不透明度/模糊度刷新一次
             try { UiGlass.refreshAll(); } catch (Throwable ignore) {}
+            updateColors.run();
         } catch (Throwable t) {
+            try { UiGlass.setThemeListener(null); } catch (Throwable ignore) {}
             toast(a, "UI 设置打开失败：" + String.valueOf(t.getMessage()));
         }
     }
 
-    private static void refreshUiSettingsLabels(TextView valO, TextView valB) {
+    private static void turnOffAutoForManual(Activity a, Switch swAuto, boolean[] syncing) {
         try {
-            if (valO != null) {
-                int p = UiGlass.opacityPercent();
-                valO.setText(p + "%" + (p == UiGlass.DEFAULT_OPACITY ? "（默认）" : ""));
-            }
-            if (valB != null) {
-                int p = UiGlass.blurPercent();
-                valB.setText(p + "%" + (p == UiGlass.DEFAULT_BLUR ? "（默认）" : ""));
-            }
+            if (!UiGlass.autoThemeEnabled()) return;
+            boolean old = syncing[0];
+            syncing[0] = true;
+            UiGlass.setAutoThemeEnabled(a, false);
+            try { swAuto.setChecked(false); } catch (Throwable ignore) {}
+            syncing[0] = old;
         } catch (Throwable ignore) {}
+    }
+
+    private static Drawable ovalPreview(int color, Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFF000000 | color);
+        g.setStroke(Math.max(1, dp(c, 1.2f)), UiGlass.isLightBase() ? 0x44000000 : 0x66FFFFFF);
+        return g;
+    }
+
+    private static Drawable ovalSwatch(int color, Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFF000000 | color);
+        g.setStroke(Math.max(1, dp(c, 1.3f)), 0x66FFFFFF);
+        return g;
     }
 
     private static void styleGlassSeekBar(SeekBar sb) {
         if (sb == null) return;
         try {
-            sb.setProgressTintList(ColorStateList.valueOf(0xFFD9D9D9));
-            sb.setThumbTintList(ColorStateList.valueOf(0xFFECECEC));
-            sb.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF));
+            sb.setProgressTintList(ColorStateList.valueOf(UiGlass.textAccent()));
+            sb.setThumbTintList(ColorStateList.valueOf(UiGlass.textPrimary()));
+            sb.setProgressBackgroundTintList(ColorStateList.valueOf(UiGlass.isLightBase() ? 0x33000000 : 0x33FFFFFF));
             try { sb.setSplitTrack(false); } catch (Throwable ignore) {}
             sb.setPadding(0, 0, 0, 0);
         } catch (Throwable ignore) {}
@@ -3299,14 +3461,16 @@ public final class UiV2Helper {
         if (sw == null) return;
         try {
             sw.setShowText(false);
-            sw.setTextColor(COL_TEXT);
+            sw.setTextColor(UiGlass.textPrimary());
             sw.setPadding(0, 0, 0, 0);
+            int onCol = UiGlass.textAccent();
+            int offCol = UiGlass.textSecondary();
             sw.setThumbTintList(new ColorStateList(
                     new int[][]{ new int[]{android.R.attr.state_checked}, new int[0] },
-                    new int[]{0xFFE6E6E6, 0xFF8C8C8C}));
+                    new int[]{onCol, offCol}));
             sw.setTrackTintList(new ColorStateList(
                     new int[][]{ new int[]{android.R.attr.state_checked}, new int[0] },
-                    new int[]{0x66E6E6E6, 0x33FFFFFF}));
+                    new int[]{withAlpha(onCol, 0x88), withAlpha(offCol, 0x44)}));
         } catch (Throwable ignore) {}
     }
 
@@ -3512,7 +3676,7 @@ public final class UiV2Helper {
             card.setElevation(0f);
             card.setPadding(dp(a, 2), dp(a, 2), dp(a, 2), dp(a, 2));
             if (title != null) {
-                title.setTextColor(COL_ACCENT_LIGHT);
+                title.setTextColor(UiGlass.textAccent());
                 title.getPaint().setFakeBoldText(true);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
                 try {
@@ -3632,7 +3796,7 @@ public final class UiV2Helper {
         if (b == null) return;
         try {
             b.setAllCaps(false);
-            b.setTextColor(COL_TEXT);
+            b.setTextColor(UiGlass.textPrimary());
             b.setBackground(settingsBg(0x331F1F1F, GLASS_EDGE, 10, c));
             b.setElevation(0f);
             b.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
@@ -3666,14 +3830,14 @@ public final class UiV2Helper {
         left.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         TextView tv = new TextView(a);
         tv.setText(title == null ? "" : title);
-        tv.setTextColor(COL_TEXT);
+        tv.setTextColor(UiGlass.textPrimary());
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         left.addView(tv);
         if (desc != null && !desc.isEmpty()) {
             TextView sub = new TextView(a);
             sub.setText(desc);
-            sub.setTextColor(COL_MUTED);
+            sub.setTextColor(UiGlass.textSecondary());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             sub.setPadding(0, dp(a, 3), 0, 0);
             left.addView(sub);
@@ -3681,7 +3845,7 @@ public final class UiV2Helper {
         card.addView(left);
         TextView arrow = new TextView(a);
         arrow.setText("›");
-        arrow.setTextColor(COL_ACCENT_LIGHT);
+        arrow.setTextColor(UiGlass.textAccent());
         arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         arrow.setPadding(dp(a, 10), 0, dp(a, 2), 0);
         card.addView(arrow);
@@ -3741,8 +3905,8 @@ public final class UiV2Helper {
             for (View v : all) {
                 if (v instanceof EditText) {
                     v.setBackground(settingsBg(0x33101010, GLASS_EDGE, 10, a));
-                    ((EditText) v).setTextColor(COL_TEXT);
-                    ((EditText) v).setHintTextColor(COL_MUTED);
+                    ((EditText) v).setTextColor(UiGlass.textPrimary());
+                    ((EditText) v).setHintTextColor(UiGlass.textSecondary());
                     v.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));
                 }
             }
@@ -3863,14 +4027,14 @@ public final class UiV2Helper {
 
             TextView rootTitle = new TextView(a);
             rootTitle.setText("设置");
-            rootTitle.setTextColor(COL_TEXT);
+            rootTitle.setTextColor(UiGlass.textPrimary());
             rootTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
             rootTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             rootTitle.setPadding(dp(a, 2), dp(a, 2), dp(a, 2), dp(a, 4));
             content.addView(rootTitle);
             TextView rootSub = new TextView(a);
             rootSub.setText("按 大分类 → 子分类 → 详细功能 逐级打开，更精简好找");
-            rootSub.setTextColor(COL_MUTED);
+            rootSub.setTextColor(UiGlass.textSecondary());
             rootSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             rootSub.setPadding(dp(a, 2), 0, dp(a, 2), dp(a, 6));
             content.addView(rootSub);
@@ -3898,7 +4062,7 @@ public final class UiV2Helper {
                         if (level[0] == 1) {
                             TextView tip = new TextView(a);
                             tip.setText("选择大分类");
-                            tip.setTextColor(COL_ACCENT_LIGHT);
+                            tip.setTextColor(UiGlass.textAccent());
                             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                             tip.getPaint().setFakeBoldText(true);
                             tip.setPadding(dp(a, 2), dp(a, 4), dp(a, 2), dp(a, 6));
@@ -3922,14 +4086,14 @@ public final class UiV2Helper {
                             pageHost.addView(back, blp);
                             TextView ct = new TextView(a);
                             ct.setText(cat.title);
-                            ct.setTextColor(COL_TEXT);
+                            ct.setTextColor(UiGlass.textPrimary());
                             ct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
                             ct.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                             ct.setPadding(0, dp(a, 10), 0, dp(a, 2));
                             pageHost.addView(ct);
                             TextView cs = new TextView(a);
                             cs.setText(cat.desc + " · 选择子分类");
-                            cs.setTextColor(COL_MUTED);
+                            cs.setTextColor(UiGlass.textSecondary());
                             cs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                             cs.setPadding(0, 0, 0, dp(a, 8));
                             pageHost.addView(cs);
@@ -3952,14 +4116,14 @@ public final class UiV2Helper {
                             pageHost.addView(back, blp);
                             TextView st = new TextView(a);
                             st.setText(sub.title);
-                            st.setTextColor(COL_TEXT);
+                            st.setTextColor(UiGlass.textPrimary());
                             st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
                             st.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                             st.setPadding(0, dp(a, 10), 0, dp(a, 2));
                             pageHost.addView(st);
                             TextView ss = new TextView(a);
                             ss.setText(cat.title + " · " + sub.summary);
-                            ss.setTextColor(COL_MUTED);
+                            ss.setTextColor(UiGlass.textSecondary());
                             ss.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                             ss.setPadding(0, 0, 0, dp(a, 8));
                             pageHost.addView(ss);
@@ -3980,7 +4144,7 @@ public final class UiV2Helper {
                             if (!any) {
                                 TextView empty = new TextView(a);
                                 empty.setText("这个子分类下暂时没有可调整的设置项。");
-                                empty.setTextColor(COL_MUTED);
+                                empty.setTextColor(UiGlass.textSecondary());
                                 empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
                                 empty.setPadding(dp(a, 4), dp(a, 20), dp(a, 4), dp(a, 20));
                                 pageHost.addView(empty);
@@ -4025,7 +4189,7 @@ public final class UiV2Helper {
                 if (!(v instanceof TextView)) continue;
                 String s = textOf(v);
                 if (s.equals("常用入口") || s.startsWith("▸") || s.startsWith("⊘")) {
-                    ((TextView) v).setTextColor(COL_ACCENT_LIGHT);
+                    ((TextView) v).setTextColor(UiGlass.textAccent());
                     ((TextView) v).getPaint().setFakeBoldText(true);
                 }
             }
@@ -4139,12 +4303,12 @@ public final class UiV2Helper {
                                     styleTabToggleText(a, badge, ptx.contains("加速"));
                                 } else if ("静".equals(ptx) || "♪".equals(ptx)) {
                                     badge.setBackground(ripple(0x331F1F1F, dp(a, 9), GLASS_EDGE));
-                                    badge.setTextColor(COL_TEXT);
+                                    badge.setTextColor(UiGlass.textPrimary());
                                     badge.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
                                     badge.setElevation(dp(a, 1.2f));
                                 } else {
                                     badge.setBackground(ripple(0x331F1F1F, dp(a, 8), GLASS_EDGE));
-                                    badge.setTextColor(COL_TEXT);
+                                    badge.setTextColor(UiGlass.textPrimary());
                                     badge.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
                                     badge.setElevation(dp(a, 1.5f));
                                 }
@@ -4182,13 +4346,13 @@ public final class UiV2Helper {
                             String s = textOf(tv);
                             if (title == null && !s.contains("窗口") && !s.contains("主页")) {
                                 title = tv;
-                                tv.setTextColor(COL_TEXT);
+                                tv.setTextColor(UiGlass.textPrimary());
                                 tv.getPaint().setFakeBoldText(true);
                                 tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                                 tv.setSingleLine(true);
                                 tv.setEllipsize(TextUtils.TruncateAt.END);
                             } else {
-                                tv.setTextColor(COL_MUTED);
+                                tv.setTextColor(UiGlass.textSecondary());
                                 tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
                                 tv.setSingleLine(true);
                                 tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -4285,7 +4449,7 @@ public final class UiV2Helper {
         try {
             if (tv == null) return;
             tv.setText(on ? "▸ 加速" : "直连");
-            tv.setTextColor(on ? COL_TEXT : COL_MUTED);
+            tv.setTextColor(on ? UiGlass.textPrimary() : UiGlass.textSecondary());
             // 11.3.6：标签页加速/直连按钮不再使用紫色，统一半透明灰玻璃+浅灰描边与文字
             tv.setBackground(on ? bg(0x33FFFFFF, dp(a, 8), 0x66FFFFFF) : bg(0x331F1F1F, dp(a, 8), GLASS_EDGE));
             tv.setPadding(dp(a, 7), dp(a, 3), dp(a, 7), dp(a, 3));
@@ -4565,6 +4729,7 @@ public final class UiV2Helper {
         try { wv.evaluateJavascript(buildNavScrollHookJs(), null); } catch (Throwable ignore) {}
         try { JellyNavBar.applyWebPadding(wv); } catch (Throwable ignore) {}
         try { Activity nact = activityOf(wv != null ? wv.getContext() : null); if (nact != null) UiGlass.requestNavCapture(nact, 700L); } catch (Throwable ignore) {}
+        try { if (wv != null) UiGlass.onPageLoaded(wv, url); } catch (Throwable ignore) {}
         try { SilongPlus.onPageFinished(wv, url); } catch (Throwable ignore) {}
         try {
             if (wv != null && wv.getContext() instanceof Activity) {

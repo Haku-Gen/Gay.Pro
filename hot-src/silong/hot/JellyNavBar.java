@@ -198,18 +198,19 @@ public final class JellyNavBar extends LinearLayout {
     }
 
     private void resolvePalette() {
-        if (themeMode == THEME_LIGHT) night = false;
-        else if (themeMode == THEME_DARK) night = true;
-        else night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-
-        // 参考 ALH Pro 深/浅两套配色：中性灰玻璃 + 干净浅灰图标，不含任何紫色。
-        colIconIdle = night ? 0xFFC9CCD5 : 0xFF4D5059;
-        colIconSel = night ? 0xFFFFFFFF : 0xFF111216;
-        colCapsule = night ? 0xFF383A40 : 0xFFE8EAEE;
-        // 按下时胶囊叠入一点点冷灰（ALH: dark #C3CFE3 alpha .096 / light #63738C alpha .061）
-        int tint = night ? Color.argb(25, 0xC3, 0xCF, 0xE3) : Color.argb(16, 0x63, 0x73, 0x8C);
+        // 11.3.16：底栏图标/选中胶囊颜色跟随「UI 基调色」（默认黑色 -> 深灰胶囊，彩色 -> 同色系胶囊），
+        // 同时根据底色深浅自动切换图标明暗，保证任何主色下都看得清。
+        UiGlass.init(getContext());
+        boolean lightBase = UiGlass.isLightBase();
+        night = !lightBase;
+        colIconIdle = UiGlass.textIcon();
+        colCapsule = UiGlass.selectedCapsuleColor();
+        boolean capLight = UiGlass.luminance(colCapsule) > 150f;
+        colIconSel = capLight ? 0xFF0F1116 : 0xFFFFFFFF;
+        // 按下时胶囊叠入一点点同向明暗
+        int tint = capLight ? Color.argb(18, 0x00, 0x00, 0x00) : Color.argb(24, 0xFF, 0xFF, 0xFF);
         colCapsuleTinted = blendOver(tint, colCapsule);
-        colBevelTint = night ? 0xFFC3CFE3 : 0xFF63738C;
+        colBevelTint = capLight ? 0xFF000000 : 0xFFFFFFFF;
         capsulePaint.setColor(colCapsule);
     }
 
