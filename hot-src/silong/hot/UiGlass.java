@@ -58,14 +58,19 @@ public final class UiGlass {
     public static final String PREFS = "silong_ui_glass";
     public static final String KEY_OPACITY = "ui_opacity_percent";
     public static final String KEY_BLUR = "ui_blur_percent";
-    public static final int DEFAULT_PERCENT = 5;
+    public static final String KEY_OPACITY_VER = "ui_opacity_semantics";
+    /** 11.3.15：不透明度 = 毛玻璃卡片本身的不透明度（0 全透，100 不透明），默认 50%。 */
+    public static final int DEFAULT_OPACITY = 50;
+    /** 毛玻璃模糊强度，默认仍是 5%。 */
+    public static final int DEFAULT_BLUR = 5;
+    public static final int DEFAULT_PERCENT = DEFAULT_BLUR;
 
     private static final int EDGE = 0x42FFFFFF;
     private static final int COL_TEXT = 0xFFECECEC;
     private static final int COL_MUTED = 0xFFB3B3B3;
 
-    private static volatile int sOpacity = DEFAULT_PERCENT;
-    private static volatile int sBlur = DEFAULT_PERCENT;
+    private static volatile int sOpacity = DEFAULT_OPACITY;
+    private static volatile int sBlur = DEFAULT_BLUR;
     private static volatile boolean sLoaded = false;
     private static volatile Context sApp;
     private static final Object LOCK = new Object();
@@ -99,11 +104,19 @@ public final class UiGlass {
             if (ctx == null) ctx = c;
             try {
                 SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                sOpacity = clampPercent(sp.getInt(KEY_OPACITY, DEFAULT_PERCENT));
-                sBlur = clampPercent(sp.getInt(KEY_BLUR, DEFAULT_PERCENT));
+                int oldOpacity = sp.getInt(KEY_OPACITY, DEFAULT_OPACITY);
+                int ver = sp.getInt(KEY_OPACITY_VER, 1);
+                if (ver < 2) {
+                    // 旧版 5% 是深灰色叠加的覆盖度，不是卡片透明度；升级时换算成直观的卡片不透明度。
+                    if (oldOpacity <= 20) oldOpacity = DEFAULT_OPACITY;
+                    else oldOpacity = Math.max(35, Math.min(100, 35 + Math.round(oldOpacity * 0.65f)));
+                    sp.edit().putInt(KEY_OPACITY, oldOpacity).putInt(KEY_OPACITY_VER, 2).apply();
+                }
+                sOpacity = clampPercent(oldOpacity);
+                sBlur = clampPercent(sp.getInt(KEY_BLUR, DEFAULT_BLUR));
             } catch (Throwable ignore) {
-                sOpacity = DEFAULT_PERCENT;
-                sBlur = DEFAULT_PERCENT;
+                sOpacity = DEFAULT_OPACITY;
+                sBlur = DEFAULT_BLUR;
             }
             sLoaded = true;
         }
@@ -128,7 +141,7 @@ public final class UiGlass {
         int v = clampPercent(percent);
         sOpacity = v;
         Context ctx = sApp != null ? sApp : c;
-        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_OPACITY, v).apply(); } catch (Throwable ignore) {}
+        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_OPACITY, v).putInt(KEY_OPACITY_VER, 2).apply(); } catch (Throwable ignore) {}
         refreshAll();
     }
 
@@ -144,12 +157,12 @@ public final class UiGlass {
 
     public static void resetDefaults(Context c) {
         init(c);
-        sOpacity = DEFAULT_PERCENT;
-        sBlur = DEFAULT_PERCENT;
+        sOpacity = DEFAULT_OPACITY;
+        sBlur = DEFAULT_BLUR;
         Context ctx = sApp != null ? sApp : c;
         try {
             if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putInt(KEY_OPACITY, DEFAULT_PERCENT).putInt(KEY_BLUR, DEFAULT_PERCENT).apply();
+                    .putInt(KEY_OPACITY, DEFAULT_OPACITY).putInt(KEY_BLUR, DEFAULT_BLUR).putInt(KEY_OPACITY_VER, 2).apply();
         } catch (Throwable ignore) {}
         refreshAll();
         refreshDialogBlur();
@@ -179,7 +192,9 @@ public final class UiGlass {
         if (avg < 70) neutral = 0x1A1A1A;
         else if (avg < 165) neutral = 0x242424;
         else neutral = 0x323232;
-        return Color.argb(alphaFor(opacityPercent()), neutral, neutral, neutral);
+        // 11.3.15：卡片本身由 FROSTED 背景按 opacityPercent 控制；按钮/输入框/小色块等扁平元素用更轻的透明度，避免颜色发重。
+        int flatAlpha = Math.min(90, Math.max(10, Math.round(alphaFor(opacityPercent()) * 0.36f)));
+        return Color.argb(flatAlpha, neutral, neutral, neutral);
     }
 
     /** 图标/文字用的浅灰（0xFFECECEC / 0xFFB3B3B3）。 */
@@ -586,10 +601,72 @@ public final class UiGlass {
         try { panel.setAlpha(1f); } catch (Throwable ignore) {}
     }
 
+    /** 11.3.15：快捷菜单打开时抓一次面板背后的页面，做成静态模糊卡片；只抓一次，后续复用，不实时刷新。 */
+    public static void capturePanelBackdrop(final Activity a, final View panel) {
+        if (a == null || panel == null) return;
+        try {
+            init(a);
+            if (blurPercent() <= 0) return;
+            final FrostedDrawable fd = bgOf(panel);
+            if (fd == null || fd.hasBitmap()) return;
+            panel.postDelayed(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (!panel.isAttachedToWindow() || panel.getVisibility() != View.VISIBLE || fd.hasBitmap()) return;
+                        final int w = panel.getWidth(), h = panel.getHeight();
+                        if (w < 16 || h < 16) return;
+                        int[] loc = new int[2];
+                        panel.getLocationInWindow(loc);
+                        final Rect src = new Rect(loc[0], loc[1], loc[0] + w, loc[1] + h);
+                        final Bitmap raw;
+                        try { raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); } catch (Throwable t) { return; }
+                        // 先让面板透明一帧，抓到的是它背后的页面（不是面板自己）
+                        panel.setAlpha(0f);
+                        // 保险：万一 PixelCopy 回调异常，350ms 后强制恢复显示，绝不让面板卡在透明
+                        panel.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                try { if (panel.getAlpha() == 0f) panel.setAlpha(1f); } catch (Throwable ignore) {}
+                            }
+                        }, 350L);
+                        panel.postOnAnimationDelayed(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    boolean ok = requestPixelCopy(a.getWindow(), src, raw, new CopyDone() {
+                                        @Override public void onDone(int result) {
+                                            try {
+                                                if (result == 0) {
+                                                    int ow = Math.max(24, Math.round(w / 12f));
+                                                    int oh = Math.max(12, Math.round(h / 12f));
+                                                    Bitmap tiny = downsampleAndBlur(raw, ow, oh);
+                                                    if (tiny != null) fd.setBitmap(tiny);
+                                                }
+                                            } catch (Throwable ignore) {}
+                                            try { raw.recycle(); } catch (Throwable ignore) {}
+                                            try { panel.setAlpha(1f); } catch (Throwable ignore) {}
+                                        }
+                                    });
+                                    if (!ok) {
+                                        try { raw.recycle(); } catch (Throwable ignore) {}
+                                        try { panel.setAlpha(1f); } catch (Throwable ignore) {}
+                                    }
+                                } catch (Throwable t) {
+                                    try { raw.recycle(); } catch (Throwable ignore) {}
+                                    try { panel.setAlpha(1f); } catch (Throwable ignore) {}
+                                }
+                            }
+                        }, 32L);
+                    } catch (Throwable ignore) {}
+                }
+            }, 50L);
+        } catch (Throwable ignore) {}
+    }
+
     public static void onPanelHidden(Activity a, View panel) {
         if (panel == null) return;
         if (a != null && ACTIVE_PANELS.get(a) == panel) ACTIVE_PANELS.remove(a);
         try { panel.setAlpha(1f); } catch (Throwable ignore) {}
+        // 收起后清掉面板自己的旧模糊图，下次打开重新抓一张当前页面的静态模糊卡片
+        try { FrostedDrawable fd = bgOf(panel); if (fd != null) fd.clearBitmap(); } catch (Throwable ignore) {}
         if (a != null) requestNavCapture(a, 320L);
     }
 
@@ -662,17 +739,13 @@ public final class UiGlass {
         return r > 205 && g > 205 && b > 205;
     }
 
-    /** 11.3.12：所有原生 XML 圆角块统一成「上方一丝高光 + 中间 5% 深灰 + 底部一丝压暗」的透明液态玻璃渐变。 */
+    /** 11.3.15：原生 XML 圆角块统一成单纯的半透明浅灰底，不再加顶部亮边/底部压暗等纹理。 */
     private static int[] glassGradientColors() {
         int a = alphaFor(opacityPercent());
         if (a <= 0) return new int[]{0, 0, 0};
-        int top = Math.min(255, a + Math.max(3, a / 3));
-        int bottom = Math.min(255, a + Math.max(2, a / 4));
-        return new int[]{
-                Color.argb(top, 0xEC, 0xEC, 0xEC),
-                Color.argb(a, 0x1A, 0x1A, 0x1A),
-                Color.argb(bottom, 0x08, 0x08, 0x08)
-        };
+        int t = Math.min(110, Math.max(10, Math.round(a * 0.36f)));
+        int c = Color.argb(t, 0x1C, 0x1C, 0x1C);
+        return new int[]{c, c, c};
     }
 
     private static void mapGradient(GradientDrawable gd, Context c) {
@@ -697,7 +770,7 @@ public final class UiGlass {
                     gd.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
                     gd.setColors(glassGradientColors());
                 } catch (Throwable ignore) {}
-                try { gd.setStroke(Math.max(1, dp(c, 1f)), EDGE); } catch (Throwable ignore) {}
+                try { gd.setStroke(Math.max(1, Math.round(dp(c, 0.8f))), 0x24FFFFFF); } catch (Throwable ignore) {}
             }
         } catch (Throwable ignore) {}
     }
@@ -824,38 +897,15 @@ public final class UiGlass {
             }
         }
 
-        private void updateShaders(int w, int h) {
-            if (w == shaderW && h == shaderH && sheenShader != null && rimShader != null) return;
-            shaderW = w; shaderH = h;
-            try {
-                // 对角薄高光：左上透亮、右下压暗，让 5% 透明玻璃有弧面厚度，不增加整体底色浓度。
-                sheenShader = new LinearGradient(0f, 0f, Math.max(1, w), Math.max(1, h),
-                        new int[]{0x24FFFFFF, 0x0AFFFFFF, 0x00000000, 0x0C000000, 0x24000000},
-                        new float[]{0f, 0.30f, 0.55f, 0.82f, 1f}, Shader.TileMode.CLAMP);
-                // 参考青音液态玻璃 3.0 的 5 段镜面边：亮白 → 冷白 → 暗蓝灰 → 冷白 → 亮白。
-                rimShader = new LinearGradient(0f, 0f, Math.max(1, w), Math.max(1, h),
-                        new int[]{0xD9FFFFFF, 0x5CE8F6FF, 0x1A7393AC, 0x4FB2CCED, 0xC2FFFFFF},
-                        new float[]{0f, 0.27f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
-            } catch (Throwable ignore) {
-                sheenShader = null;
-                rimShader = null;
-            }
-        }
-
         private int snapshotAlpha() {
-            int p = clampPercent(opacityPercent);
-            if (p <= 0) return 0;
-            // 默认 5% → 150/255（约 59% 静态模糊底图 + 41% 真页面透出来），保持透明水感；
-            // 用户上调不透明度时再渐增，不需要靠加深底色来保证文字可读。
-            return Math.min(224, 110 + p * 8);
+            // 11.3.15：不透明度滑条直接控制「模糊卡片」的透明度（0 全透，100 不透明，默认 50）。
+            return alphaFor(opacityPercent);
         }
 
         /**
-         * 11.3.14：ALH Pro 1.2.4 Kyant Dock 底座玻璃。
-         *  底层 = 页面静态模糊快照（全量铺在圆角内，非实时抓屏）
-         *  面纱 = #121212（浅色 #FAFAFA）从顶部 46% 过渡到底部 88%，按下时顶部更透（36%）；
-         *  边缘只留 1dp 极淡内缘，不再用旧版深灰实心胶囊遮盖页面。
-         *  关闭模糊时退回 ALH 无模糊底色 #191B20 / #FCFCFD。
+         * 11.3.15 Dock 玻璃：不再参考 ALH，也不做任何纹理/高光/渐变面纱，只保留
+         * 「页面静态模糊快照 × 卡片不透明度 + 很淡的中性底 + 一条极细描边」。
+         * 静态快照只在滚动停止后抓一次，平时直接复用，零实时模糊、零每帧计算。
          */
         private void drawDock(Canvas canvas, Rect b) {
             float w = b.width(), h = b.height();
@@ -865,62 +915,36 @@ public final class UiGlass {
 
             float depth = Math.max(0f, Math.min(1f, dockDepth));
             boolean hasBlur = blurPercent() > 0;
+            int cardA = snapshotAlpha();
             int save = canvas.save();
             try {
                 canvas.clipPath(path);
-                int surfR = dockDark ? 0x12 : 0xFA;
-                int surfG = dockDark ? 0x12 : 0xFA;
-                int surfB = dockDark ? 0x12 : 0xFA;
-                if (hasBlur) {
+                boolean drew = false;
+                if (hasBlur && cardA > 0) {
                     try {
                         if (bitmap != null && !bitmap.isRecycled()) {
-                            // 静态模糊页面底图直接铺满，不再人为压到 59% 透明度
-                            texturePaint.setAlpha(255);
+                            texturePaint.setAlpha(cardA);
                             canvas.drawBitmap(bitmap, null, rect, texturePaint);
-                        } else if (frost) {
-                            Bitmap tex = frostTexture();
-                            if (tex != null && !tex.isRecycled()) {
-                                texturePaint.setAlpha(200);
-                                canvas.drawBitmap(tex, null, rect, texturePaint);
-                            }
+                            drew = true;
                         }
                     } catch (Throwable ignore) {}
-                } else {
-                    fillPaint.setShader(null);
-                    fillPaint.setAlpha(255);
-                    fillPaint.setColor(dockDark ? 0xFF191B20 : 0xFFFCFCFD);
-                    canvas.drawRect(rect, fillPaint);
                 }
+                // 模糊卡片上叠一层很淡的中性底，保证浅色图标/文字在亮网页上也看得清；不搞纹理和面纱渐变。
+                int tintA;
+                if (drew) tintA = Math.round(cardA * 0.66f);
+                else tintA = Math.min(240, Math.max(172, cardA));
+                tintA = Math.round(tintA * (1f - 0.16f * depth));
+                fillPaint.setShader(null);
+                fillPaint.setAlpha(255);
+                fillPaint.setColor(dockDark ? Color.argb(tintA, 0x1A, 0x1B, 0x20)
+                                           : Color.argb(tintA, 0xFA, 0xFA, 0xFC));
+                canvas.drawRect(rect, fillPaint);
 
-                // DockVeil：顶部 46% → 底部 88%，按压时顶部降到 36%（ALH 1.2.4）
-                float topA = hasBlur ? (0.46f - 0.10f * depth) : 1f;
-                float botA = hasBlur ? (0.88f - 0.09f * depth) : 1f;
-                int topCol = Color.argb(Math.round(topA * 255f), surfR, surfG, surfB);
-                int botCol = Color.argb(Math.round(botA * 255f), surfR, surfG, surfB);
-                try {
-                    fillPaint.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
-                            new int[]{topCol, botCol}, new float[]{0.19f, 0.59f}, Shader.TileMode.CLAMP));
-                    fillPaint.setAlpha(255);
-                    canvas.drawRect(rect, fillPaint);
-                    fillPaint.setShader(null);
-                } catch (Throwable ignore) {
-                    fillPaint.setShader(null);
-                    fillPaint.setColor(botCol);
-                    canvas.drawRect(rect, fillPaint);
-                }
-
-                // 1.2.2 起调淡的白色亮边：只留极淡内缘，不做亮白镜框
                 if (stroke) {
-                    int e0 = dockDark ? 0x30FFFFFF : 0x66FFFFFF;
-                    int e1 = dockDark ? 0x0EFFFFFF : 0x22FFFFFF;
-                    int e2 = dockDark ? 0x26000000 : 0x1A000000;
-                    try {
-                        strokePaint.setStrokeWidth(Math.max(1f, density * 0.75f));
-                        strokePaint.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
-                                new int[]{e0, e1, e2}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                        canvas.drawPath(path, strokePaint);
-                        strokePaint.setShader(null);
-                    } catch (Throwable ignore) {}
+                    strokePaint.setShader(null);
+                    strokePaint.setColor(dockDark ? 0x2EFFFFFF : 0x77FFFFFF);
+                    strokePaint.setStrokeWidth(Math.max(1f, density * 0.9f));
+                    canvas.drawPath(path, strokePaint);
                 }
             } finally {
                 canvas.restoreToCount(save);
@@ -937,40 +961,31 @@ public final class UiGlass {
             }
             path.reset();
             path.addRoundRect(rect, radiiPx, Path.Direction.CW);
-            int w = b.width(), h = b.height();
-            updateShaders(w, h);
             canvas.save();
             try {
                 canvas.clipPath(path);
-                if (blurPercent() > 0) {
+                int cardA = snapshotAlpha();
+                boolean drew = false;
+                if (blurPercent() > 0 && cardA > 0) {
                     try {
                         if (bitmap != null && !bitmap.isRecycled()) {
-                            int sa = snapshotAlpha();
-                            if (sa > 0) {
-                                texturePaint.setAlpha(sa);
-                                canvas.drawBitmap(bitmap, null, rect, texturePaint);
-                            }
-                        } else if (frost) {
-                            Bitmap tex = frostTexture();
-                            if (tex != null && !tex.isRecycled()) {
-                                texturePaint.setAlpha(255);
-                                canvas.drawBitmap(tex, null, rect, texturePaint);
-                            }
+                            texturePaint.setAlpha(cardA);
+                            canvas.drawBitmap(bitmap, null, rect, texturePaint);
+                            drew = true;
                         }
                     } catch (Throwable ignore) {}
                 }
-                // 底色严格跟随「UI 设置 → 不透明度」，默认仍是 5% 深灰（13/255）
+                // 卡片底：有静态模糊底图时只需薄薄一层中性底；没有底图时（普通弹窗卡片）直接用不透明度当半透明灰底，
+                // Android 12+ 由窗口背景模糊负责把背后内容变糊，全程没有纹理、亮边或渐变高光。
                 fillPaint.setShader(null);
-                fillPaint.setColor(Color.argb(alphaFor(opacityPercent), 0x18, 0x18, 0x18));
+                fillPaint.setAlpha(255);
+                int fillA = drew ? Math.round(cardA * 0.34f) : cardA;
+                fillPaint.setColor(Color.argb(fillA, 0x18, 0x18, 0x18));
                 canvas.drawRect(rect, fillPaint);
-                if (sheenShader != null) {
-                    sheenPaint.setShader(sheenShader);
-                    canvas.drawRect(rect, sheenPaint);
-                }
                 if (stroke) {
-                    if (rimShader != null) strokePaint.setShader(rimShader);
-                    else strokePaint.setColor(EDGE);
-                    strokePaint.setAlpha(255);
+                    strokePaint.setShader(null);
+                    strokePaint.setColor(0x24FFFFFF);
+                    strokePaint.setStrokeWidth(Math.max(1f, density * 0.85f));
                     canvas.drawPath(path, strokePaint);
                 }
             } finally {
