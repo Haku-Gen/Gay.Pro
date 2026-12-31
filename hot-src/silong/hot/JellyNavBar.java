@@ -13,6 +13,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -37,17 +38,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 11.3.13 底部悬浮「液态玻璃 Dock」。
+ * 11.3.14 底部悬浮「液态玻璃 Dock」——按 ALH Pro 1.2.4（GitHub AlLHHH/ALH-Pro-Mobile main）
+ * 的 Kyant Dock 视觉重做：
+ *  - 全圆角悬浮胶囊：高 56dp、左右 22dp、底 12dp + 手势安全区，最宽 380dp；
+ *  - 页面底图静态模糊 + #121212 渐变面纱（顶部 46% → 底部 88%，按压变透），滚动时只更新静态快照，零实时模糊；
+ *  - 选中镜片不再是实心灰块：透明玻璃胶囊叠在面纱上（10% 白/黑 tint + 克制的上缘柔光 + 下缘冷灰），
+ *    圆角随拖动速度做液态形变，按压上浮、松手回弹，近似 Kyant 的折射镜片；
+ *  - 4 项风格一致：21.5dp 线条图标 + 10.5sp 标签常显；未选 #FAFAFA/#131416，选中图标 #0091FF/#0088FF，
+ *    选中标签 #B6DFFF/#003B86，文字不参与形变；
+ *  - 按住可左右拖动、首尾不循环，松手按 190~280ms settleCurve 落位。
  *
- * 视觉与动效按 ALH Pro 的 Dock（flutter_ui/lib/dock.dart / dock_glass.dart / dock_lens.dart）重写：
- *  - 独立悬浮的全圆角胶囊 Dock（64dp 高、左右 16dp 边距、底部 10dp + 手势安全区）；
- *  - 外层为静态磨砂 + 深灰玻璃渐变（顶部 62% → 底部 71% 叠在 59% 静态模糊底图上），按下时玻璃自动变透一点；
- *  - 选中项是一颗干净的「实心」胶囊（深色 #383A40 / 浅色 #E8EAEE），静止时没有高光边、没有扫光、没有触摸光斑；
- *  - 按住胶囊可左右拖动：胶囊跟手连续移动，速度越快越流畅——后缘圆角拉长、前缘收紧，宽高随按压/速度形变；
- *  - 松手弹簧回弹，点击/切页用 settleCurve 190~280ms 落位，不再 Overshoot 跳动；
- *  - 图标只做颜色过渡（浅灰 → 白），不做放大缩小，去掉深色描边衬底，保持 ALH 干净的单色线条。
- *
- * 性能：滚动时零抓屏、零 Shader 重建、零对象分配；只有手指按住/拖动时才在 dispatchDraw 内绘制胶囊及内斜面。
+ * 性能：滚动时零抓屏循环、零 Shader 重建；静态快照由 UiGlass 在滚动停止后一次性生成。
  */
 public final class JellyNavBar extends LinearLayout {
 
@@ -57,12 +58,18 @@ public final class JellyNavBar extends LinearLayout {
 
     private static final String PREFS = "silong_jelly_nav";
     private static final String PREF_THEME = "theme_mode";
-    private static volatile int sWebPadDp = 90;
+    private static volatile int sWebPadDp = 88;
 
-    // ALH Dock 尺寸：Dock 64dp = 上下 5dp 内边距 + 54dp 胶囊
-    private static final float INSET_DP = 5f;
-    private static final float ITEM_H_DP = 54f;
-    private static final float PILL_W_INSET_DP = 2f;
+    // ALH Pro 1.2.4 DockMetrics
+    public static final float DOCK_HEIGHT_DP = 56f;
+    public static final float INSET_DP = 4f;
+    public static final float LENS_HEIGHT_DP = 48f;
+    private static final float LIFT_DP = 12f;
+    private static final float ICON_DP = 21.5f;
+    private static final float ITEM_H_DP = 48f;
+    private static final float SIDE_MARGIN_DP = 22f;
+    private static final float BOTTOM_MARGIN_DP = 12f;
+    private static final float MAX_WIDTH_DP = 380f;
 
     private static final PathInterpolator SETTLE = new PathInterpolator(0.22f, 0.74f, 0.2f, 1f);
     private static final PathInterpolator RELEASE = new PathInterpolator(0.3f, 0.03f, 0.25f, 1f);
@@ -115,6 +122,8 @@ public final class JellyNavBar extends LinearLayout {
 
     private int colIconIdle;
     private int colIconSel;
+    private int colLabelIdle;
+    private int colLabelSel;
     private int colCapsule;
     private int colCapsuleTinted;
     private int colBevelTint;
@@ -156,6 +165,7 @@ public final class JellyNavBar extends LinearLayout {
         TextView label;
         NavIcon drawable;
         float active = 0f;
+        boolean bold = false;
         ValueAnimator anim;
     }
 
@@ -202,13 +212,14 @@ public final class JellyNavBar extends LinearLayout {
         else if (themeMode == THEME_DARK) night = true;
         else night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
 
-        // 参考 ALH Pro 深/浅两套配色：中性灰玻璃 + 干净浅灰图标，不含任何紫色。
-        colIconIdle = night ? 0xFFC9CCD5 : 0xFF4D5059;
-        colIconSel = night ? 0xFFFFFFFF : 0xFF111216;
-        colCapsule = night ? 0xFF383A40 : 0xFFE8EAEE;
-        // 按下时胶囊叠入一点点冷灰（ALH: dark #C3CFE3 alpha .096 / light #63738C alpha .061）
-        int tint = night ? Color.argb(25, 0xC3, 0xCF, 0xE3) : Color.argb(16, 0x63, 0x73, 0x8C);
-        colCapsuleTinted = blendOver(tint, colCapsule);
+        // ALH Pro 1.2.4 DockSurface：secondaryInk / accent / accentLabel
+        colIconIdle = night ? 0xFFFAFAFA : 0xFF131416;
+        colIconSel = night ? 0xFF0091FF : 0xFF0088FF;
+        colLabelIdle = night ? 0xFFFAFAFA : 0xFF131416;
+        colLabelSel = night ? 0xFFB6DFFF : 0xFF003B86;
+        // 镜片是透明玻璃，不再是实心灰胶囊；这里保留字段兼容旧逻辑
+        colCapsule = night ? 0x1AFFFFFF : 0x1A000000;
+        colCapsuleTinted = night ? 0x14000000 : 0x14000000;
         colBevelTint = night ? 0xFFC3CFE3 : 0xFF63738C;
         capsulePaint.setColor(colCapsule);
     }
@@ -224,7 +235,7 @@ public final class JellyNavBar extends LinearLayout {
     private void applyShellBackground() {
         try {
             UiGlass.init(getContext());
-            UiGlass.FrostedDrawable glass = UiGlass.navDrawable(getContext(), 34f, night);
+            UiGlass.FrostedDrawable glass = UiGlass.navDrawable(getContext(), 28f, night);
             setBackground(glass);
             setDockDepth(press);
             UiGlass.attachNavBackdrop(this);
@@ -234,7 +245,7 @@ public final class JellyNavBar extends LinearLayout {
                 GradientDrawable bg = new GradientDrawable();
                 bg.setShape(GradientDrawable.RECTANGLE);
                 bg.setColor(night ? 0xE6222328 : 0xE6FDFDFE);
-                bg.setCornerRadius(dp(32));
+                bg.setCornerRadius(dp(28));
                 bg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
                 setBackground(bg);
             } catch (Throwable ignore) {}
@@ -279,7 +290,7 @@ public final class JellyNavBar extends LinearLayout {
         if (insetBottom == v) return;
         insetBottom = v;
         int insetDp = Math.round(insetBottom / density);
-        sWebPadDp = 90 + insetDp;
+        sWebPadDp = 88 + insetDp;
     }
 
     /** 兼容旧 API：新 Dock 悬浮在手势条上方，安全区由外层 margin 处理，不再增加内部 padding。 */
@@ -305,14 +316,14 @@ public final class JellyNavBar extends LinearLayout {
         TextView icon = new TextView(getContext());
         icon.setTag("jelly_icon");
         icon.setGravity(Gravity.CENTER);
-        box.addView(icon, new LayoutParams(dp(24), dp(24)));
+        box.addView(icon, new LayoutParams(dp(ICON_DP), dp(ICON_DP)));
         TextView label = new TextView(getContext());
         label.setTag("jelly_label");
         label.setGravity(Gravity.CENTER);
         label.setSingleLine(true);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(3);
+        lp.topMargin = dp(1f);
         box.addView(label, lp);
         return box;
     }
@@ -347,20 +358,27 @@ public final class JellyNavBar extends LinearLayout {
         it.label = (TextView) (labelId != 0 ? it.root.findViewById(labelId) : it.root.findViewWithTag("jelly_label"));
         if (it.icon == null) return it.root;
         it.icon.setText("");
-        int iconPx = dp(24);
-        it.drawable = new NavIcon(iconText == null ? "●" : iconText, colIconIdle, density * 1.85f);
+        int iconPx = dp(ICON_DP);
+        it.drawable = new NavIcon(iconText == null ? "●" : iconText, colIconIdle, density * 1.82f);
         it.drawable.setBounds(0, 0, iconPx, iconPx);
         it.icon.setCompoundDrawables(it.drawable, null, null, null);
         it.icon.setGravity(Gravity.CENTER);
-        try { it.icon.setIncludeFontPadding(false); it.icon.setPadding(0, 0, 0, 0); } catch (Throwable ignore) {}
+        try {
+            it.icon.setIncludeFontPadding(false);
+            it.icon.setPadding(0, 0, 0, 0);
+            ViewGroup.LayoutParams ilp = it.icon.getLayoutParams();
+            if (ilp != null) { ilp.width = iconPx; ilp.height = iconPx; it.icon.setLayoutParams(ilp); }
+        } catch (Throwable ignore) {}
         if (it.label != null) {
-            // 底部导航栏只保留图标，文字隐藏（快捷菜单/设置等其它页面文字保留）
+            // ALH 1.2.4：图标下方常显 10.5sp 标签，文字在折射层之外保持不动
             it.label.setText(labelText == null ? "" : labelText);
-            it.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            it.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
             it.label.setGravity(Gravity.CENTER);
             it.label.setSingleLine(true);
             it.label.setIncludeFontPadding(false);
-            it.label.setVisibility(View.GONE);
+            it.label.setVisibility(View.VISIBLE);
+            it.label.setLetterSpacing(0f);
+            try { it.label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); } catch (Throwable ignore) {}
         }
         it.root.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
@@ -459,9 +477,16 @@ public final class JellyNavBar extends LinearLayout {
     private void applyItemVisual(Item it) {
         if (it == null) return;
         float a = Math.max(0f, Math.min(1f, it.active));
-        int col = blendColor(colIconIdle, colIconSel, a);
-        if (it.drawable != null) it.drawable.setColor(col);
-        if (it.label != null) it.label.setTextColor(col);
+        int iconCol = blendColor(colIconIdle, colIconSel, a);
+        if (it.drawable != null) it.drawable.setColor(iconCol);
+        if (it.label != null) {
+            it.label.setTextColor(blendColor(colLabelIdle, colLabelSel, a));
+            boolean wantBold = a > 0.5f;
+            if (it.bold != wantBold) {
+                it.bold = wantBold;
+                try { it.label.setTypeface(Typeface.create("sans-serif-medium", wantBold ? Typeface.BOLD : Typeface.NORMAL)); } catch (Throwable ignore) {}
+            }
+        }
         if (it.icon != null) {
             // ALH 图标不做缩放跳动，只做颜色渐变，保持干净利落的原生质感
             it.icon.setScaleX(1f);
@@ -519,13 +544,11 @@ public final class JellyNavBar extends LinearLayout {
     }
 
     private float indicatorBaseWidth() {
-        return Math.max(dp(24), stepPx() - dp(PILL_W_INSET_DP));
+        return Math.max(dp(24), stepPx());
     }
 
     private float indicatorBaseHeight() {
-        int h = getHeight();
-        if (h <= 0) h = dp(64);
-        return Math.max(dp(24), h - getPaddingTop() - getPaddingBottom());
+        return Math.min(dp(LENS_HEIGHT_DP), Math.max(dp(24), getHeight() - dp(INSET_DP * 2)));
     }
 
     private void computeCapsuleGeometry() {
@@ -535,27 +558,30 @@ public final class JellyNavBar extends LinearLayout {
         }
         float step = stepPx();
         float cx = firstCenterX() + pos * step;
-        float cy = (getPaddingTop() + getHeight() - getPaddingBottom()) / 2f;
+        float cy = getHeight() / 2f;
         float depth = clamp01(press);
         float bend = speed * depth;
-        float travel = Math.abs(bend);
+        float travel = Math.abs(speed);
         float pulse = Math.max(0f, recoil);
         float baseW = indicatorBaseWidth();
         float baseH = indicatorBaseHeight();
 
-        float w = baseW + depth * dp(3f) + travel * dp(24f) - pulse * dp(10f);
-        float maxW = 2f * Math.max(dp(1f), Math.min(cx - dp(1.5f), getWidth() - cx - dp(1.5f)));
+        // ALH 1.2.4：宽 = step * (1 + (lift/lensHeight + .19*travel) * expansion)
+        float expansion = Math.max(0f, depth + pulse * 0.32f);
+        float stretch = (LIFT_DP / LENS_HEIGHT_DP) + 0.19f * travel;
+        float w = baseW * (1f + stretch * expansion);
+        float maxW = 2f * Math.max(dp(8f), Math.min(cx - dp(3f), getWidth() - cx - dp(3f)));
         if (w > maxW) w = maxW;
         if (w < dp(8f)) w = dp(8f);
-        float h = baseH + depth * dp(2.5f) - travel * dp(10.5f) + pulse * dp(3.2f);
-        if (h > getHeight() - dp(2f)) h = getHeight() - dp(2f);
-        if (h < dp(12f)) h = dp(12f);
+        float h = baseH + depth * dp(LIFT_DP) - travel * depth * dp(8f) + pulse * dp(2.4f);
+        float maxH = getHeight() - dp(0.5f);
+        if (h > maxH) h = maxH;
+        if (h < dp(16f)) h = dp(16f);
         capsuleRect.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
 
-        // ALH liquidContour：后缘椭圆拉长、前缘收紧，和方向一致且不越过中轴
+        // Kyant 圆角：后缘肩部拉长、前缘收紧；静止时是标准全圆角胶囊
         float r = Math.min(w, h) * 0.5f;
-        float room = w * 0.5f - r;
-        float dx = Math.max(-room, Math.min(room, bend * r * 0.24f));
+        float dx = Math.max(-r * 0.30f, Math.min(r * 0.30f, bend * r * 0.18f));
         float rxL = r + dx;
         float rxR = r - dx;
         contourRadii[0] = rxL; contourRadii[1] = r;
@@ -569,51 +595,77 @@ public final class JellyNavBar extends LinearLayout {
     private void drawCapsule(Canvas canvas) {
         if (capsuleRect.isEmpty()) return;
         float depth = clamp01(press);
-        int baseColor = depth > 0.001f ? blendColor(colCapsule, colCapsuleTinted, depth) : colCapsule;
-        capsulePaint.setShader(null);
-        capsulePaint.setStyle(Paint.Style.FILL);
-        capsulePaint.setColor(baseColor);
-        canvas.drawPath(capsulePath, capsulePaint);
-
-        // 静止时零描边、零高光；只有按住/拖动时才有 ALH 的细内斜面 + 轻微渐变
-        if (depth <= 0.001f) return;
+        float cx = capsuleRect.centerX();
+        float top = capsuleRect.top;
+        float bottom = capsuleRect.bottom;
+        float w = Math.max(1f, capsuleRect.width());
+        float h = Math.max(1f, bottom - top);
         int save = canvas.save();
         try {
+            // 1) 镜片染色：静止时叠 10% 白（浅色为 10% 黑），按下淡出并转 8% 黑，近似 Kyant 的 overlay。
             canvas.clipPath(capsulePath);
-            float cx = capsuleRect.centerX();
-            float top = capsuleRect.top;
-            float bottom = capsuleRect.bottom;
-            float h = Math.max(1f, bottom - top);
-            float w = Math.max(1f, capsuleRect.width());
-            float shift = (speed * depth) * 0.48f;
-            float gx0 = cx - w * 0.5f + shift * w;
-            float gx1 = cx + w * 0.5f * 0.8f;
+            int whiteA = Math.round(25.5f * (1f - depth));
+            int blackA = Math.round(12f * depth);
+            if (night) {
+                capsulePaint.setShader(null);
+                capsulePaint.setStyle(Paint.Style.FILL);
+                capsulePaint.setColor(Color.argb(whiteA, 255, 255, 255));
+                canvas.drawPath(capsulePath, capsulePaint);
+                capsulePaint.setColor(Color.argb(blackA, 0, 0, 0));
+                canvas.drawPath(capsulePath, capsulePaint);
+            } else {
+                capsulePaint.setShader(null);
+                capsulePaint.setStyle(Paint.Style.FILL);
+                capsulePaint.setColor(Color.argb(whiteA, 0, 0, 0));
+                canvas.drawPath(capsulePath, capsulePaint);
+                capsulePaint.setColor(Color.argb(blackA, 0, 0, 0));
+                canvas.drawPath(capsulePath, capsulePaint);
+            }
 
-            // 渐变填充：顶部透亮，中段冷灰，底部略沉
-            int cTop = night ? Color.argb(Math.round(255f * depth * 0.10f), 255, 255, 255)
-                    : Color.argb(Math.round(255f * depth * 0.15f), 255, 255, 255);
-            int cMid = night ? Color.argb(Math.round(255f * depth * 0.025f), 195, 207, 227)
-                    : Color.argb(Math.round(255f * depth * 0.018f), 99, 115, 140);
-            int cBot = night ? Color.argb(Math.round(255f * depth * 0.095f), 195, 207, 227)
-                    : Color.argb(Math.round(255f * depth * 0.087f), 99, 115, 140);
+            // 2) 镜片内弧面：顶部微亮、底部托光、两侧冷灰，中心保持通透（不做实心填充）。
+            float shift = speed * depth * 0.18f;
+            float gx0 = cx - w * (0.5f + shift);
+            float gx1 = cx + w * (0.5f - shift);
+            int topA = Math.round((night ? 26f : 40f) + 22f * depth);
+            int midA = Math.round((night ? 3f : 6f) + 14f * depth);
+            int botA = night ? Math.round(8f + 8f * depth) : Math.round(14f + 16f * depth);
             try {
                 bevelFillPaint.setShader(new LinearGradient(gx0, top, gx1, bottom,
-                        new int[]{cTop, cMid, cBot}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                        new int[]{
+                                Color.argb(topA, 255, 255, 255),
+                                Color.argb(midA, 255, 255, 255),
+                                Color.argb(botA, night ? 0 : 0, night ? 0 : 0, night ? 0 : 0)
+                        },
+                        new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
                 canvas.drawRect(capsuleRect, bevelFillPaint);
             } catch (Throwable ignore) {}
 
-            // 细内斜面：上缘一丝白 → 下缘压暗；只画内半边，不再出现第二道亮白唇边
-            int sTop = night ? Color.argb(Math.round(255f * depth * 0.27f), 255, 255, 255)
-                    : Color.argb(Math.round(255f * depth * 0.51f), 255, 255, 255);
-            int sMid = night ? Color.argb(Math.round(255f * depth * 0.18f), 0, 0, 0)
-                    : Color.argb(Math.round(255f * depth * 0.11f), 0, 0, 0);
-            int sBot = night ? Color.argb(Math.round(255f * depth * 0.19f), 0, 0, 0)
-                    : Color.argb(Math.round(255f * depth * 0.12f), 0, 0, 0);
+            // 3) 弧面最厚处（镜边）一圈很淡的折射亮带：左上冷白 → 右下深灰，ALH 1.2.2 起已调淡。
+            float rimW = Math.max(1f, dp(1.15f));
+            if (depth > 0.02f) rimW = Math.max(1f, dp(1.15f + 0.55f * depth));
+            int r0 = Math.round((night ? 64f : 96f) * (0.55f + 0.45f * depth));
+            int r1 = Math.round((night ? 14f : 22f) * (0.55f + 0.45f * depth));
+            int r2 = Math.round((night ? 34f : 44f) * (0.55f + 0.45f * depth));
             try {
-                bevelStrokePaint.setStrokeWidth(dp(1.72f));
-                bevelStrokePaint.setShader(new LinearGradient(cx, top, cx, bottom,
-                        new int[]{sTop, sMid, sBot}, new float[]{0f, 0.44f, 1f}, Shader.TileMode.CLAMP));
+                bevelStrokePaint.setStrokeWidth(rimW * 2f); // 裁剪后只露内半边
+                bevelStrokePaint.setShader(new LinearGradient(gx0, top, gx1, bottom,
+                        new int[]{
+                                Color.argb(r0, 255, 255, 255),
+                                Color.argb(r1, 225, 240, 255),
+                                Color.argb(r2, 0, 0, 0),
+                                Color.argb(Math.max(1, r1 / 2), 255, 255, 255)
+                        },
+                        new float[]{0f, 0.38f, 0.74f, 1f}, Shader.TileMode.CLAMP));
                 canvas.drawPath(capsulePath, bevelStrokePaint);
+            } catch (Throwable ignore) {}
+
+            // 4) 底部托光：一条只贴内底边的柔光，让镜片有“浮起来”的体积感
+            try {
+                int fy0 = Math.round(bottom - Math.min(dp(10f), h * 0.22f));
+                bevelFillPaint.setShader(new LinearGradient(cx, fy0, cx, bottom,
+                        new int[]{0x00FFFFFF, night ? 0x12FFFFFF : 0x1FFFFFFF, night ? 0x06FFFFFF : 0x0FFFFFFF},
+                        new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawRect(capsuleRect.left, fy0, capsuleRect.right, bottom, bevelFillPaint);
             } catch (Throwable ignore) {}
         } catch (Throwable ignore) {
         } finally {
@@ -982,7 +1034,11 @@ public final class JellyNavBar extends LinearLayout {
     }
 
     /** 默认底部外边距（不含手势条安全区）。 */
-    public static int baseBottomMarginDp() { return 10; }
+    public static int baseBottomMarginDp() { return Math.round(BOTTOM_MARGIN_DP); }
+
+    public static float sideMarginDp() { return SIDE_MARGIN_DP; }
+
+    public static float maxWidthDp() { return MAX_WIDTH_DP; }
 
     /**
      * 给 WebView 页面底部预留悬浮 Dock 高度：注入独立 style，不修改页面 DOM 结构与导航栏无关的逻辑。

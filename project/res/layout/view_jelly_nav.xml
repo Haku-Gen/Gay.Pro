@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ALH Pro 1.2.4 悬浮 Dock 布局参考：高 56dp，左右 22dp、底 12dp，最宽 380dp。
+  当前 APK 由 silong.hot.JellyNavBar 动态构造；根容器需让内容穿透到玻璃后面。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <WebView
+        android:id="@+id/jelly_nav_webview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <view
+        class="silong.hot.JellyNavBar"
+        android:id="@+id/jelly_nav_bar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginLeft="22dp"
+        android:layout_marginRight="22dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/jelly_nav_bg_dark" />
+</FrameLayout>

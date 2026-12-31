@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ALH Pro 1.2.4 Dock 单项：21.5dp 线条图标 + 10.5sp 标签，文字在折射层之外保持固定 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:clickable="true"
+    android:focusable="true"
+    android:paddingTop="0dp"
+    android:paddingBottom="0dp"
+    android:background="@android:color/transparent">
+
+    <TextView
+        android:id="@+id/jelly_nav_icon"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:text="" />
+
+    <TextView
+        android:id="@+id/jelly_nav_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:singleLine="true"
+        android:includeFontPadding="false"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0"
+        android:gravity="center"
+        android:textSize="10.5sp"
+        android:textColor="@color/jelly_nav_icon_dark" />
+</LinearLayout>

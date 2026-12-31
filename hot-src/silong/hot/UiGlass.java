@@ -851,10 +851,11 @@ public final class UiGlass {
         }
 
         /**
-         * 11.3.13：ALH Pro 悬浮胶囊 Dock 玻璃。
-         *  背景 = 59% 一次性静态模糊底图（非实时）+ 深/浅竖渐变深色玻璃（约 62% → 71%，按下时变透到 50% → 58%）
-         *  + 极细内缘描边；全圆角胶囊；没有扫光、没有 5 段亮边、没有彩色。
-         *  未抓到模糊底图时退回静态磨砂纹理；关闭模糊时自动加深玻璃保证文字清楚。
+         * 11.3.14：ALH Pro 1.2.4 Kyant Dock 底座玻璃。
+         *  底层 = 页面静态模糊快照（全量铺在圆角内，非实时抓屏）
+         *  面纱 = #121212（浅色 #FAFAFA）从顶部 46% 过渡到底部 88%，按下时顶部更透（36%）；
+         *  边缘只留 1dp 极淡内缘，不再用旧版深灰实心胶囊遮盖页面。
+         *  关闭模糊时退回 ALH 无模糊底色 #191B20 / #FCFCFD。
          */
         private void drawDock(Canvas canvas, Rect b) {
             float w = b.width(), h = b.height();
@@ -867,39 +868,38 @@ public final class UiGlass {
             int save = canvas.save();
             try {
                 canvas.clipPath(path);
+                int surfR = dockDark ? 0x12 : 0xFA;
+                int surfG = dockDark ? 0x12 : 0xFA;
+                int surfB = dockDark ? 0x12 : 0xFA;
                 if (hasBlur) {
                     try {
                         if (bitmap != null && !bitmap.isRecycled()) {
-                            // 与 ALH BackdropFilter(sigma 4.5) 等价的静态快照：59% 叠入，保留约 41% 真页面透出
-                            texturePaint.setAlpha(150);
+                            // 静态模糊页面底图直接铺满，不再人为压到 59% 透明度
+                            texturePaint.setAlpha(255);
                             canvas.drawBitmap(bitmap, null, rect, texturePaint);
                         } else if (frost) {
                             Bitmap tex = frostTexture();
                             if (tex != null && !tex.isRecycled()) {
-                                texturePaint.setAlpha(72);
+                                texturePaint.setAlpha(200);
                                 canvas.drawBitmap(tex, null, rect, texturePaint);
                             }
                         }
                     } catch (Throwable ignore) {}
+                } else {
+                    fillPaint.setShader(null);
+                    fillPaint.setAlpha(255);
+                    fillPaint.setColor(dockDark ? 0xFF191B20 : 0xFFFCFCFD);
+                    canvas.drawRect(rect, fillPaint);
                 }
 
-                int topCol, botCol;
-                if (dockDark) {
-                    // ALH Dark：surface #222328；静止顶部 62% → 底部 71%，按下时 50% → 58%
-                    int aTop = hasBlur ? Math.round(158f - 34f * depth) : 236;
-                    int aBot = hasBlur ? Math.round(180f - 34f * depth) : 244;
-                    topCol = Color.argb(aTop, 0x22, 0x23, 0x28);
-                    botCol = Color.argb(aBot, 0x1E, 0x1F, 0x24);
-                } else {
-                    // ALH Light：surface #FDFDFE；静止顶部 61% → 底部 72%，按下时 50% → 58%
-                    int aTop = hasBlur ? Math.round(156f - 28f * depth) : 236;
-                    int aBot = hasBlur ? Math.round(184f - 36f * depth) : 246;
-                    topCol = Color.argb(aTop, 0xFD, 0xFD, 0xFE);
-                    botCol = Color.argb(aBot, 0xFA, 0xFA, 0xFC);
-                }
+                // DockVeil：顶部 46% → 底部 88%，按压时顶部降到 36%（ALH 1.2.4）
+                float topA = hasBlur ? (0.46f - 0.10f * depth) : 1f;
+                float botA = hasBlur ? (0.88f - 0.09f * depth) : 1f;
+                int topCol = Color.argb(Math.round(topA * 255f), surfR, surfG, surfB);
+                int botCol = Color.argb(Math.round(botA * 255f), surfR, surfG, surfB);
                 try {
                     fillPaint.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
-                            new int[]{topCol, botCol}, new float[]{0.28f, 0.66f}, Shader.TileMode.CLAMP));
+                            new int[]{topCol, botCol}, new float[]{0.19f, 0.59f}, Shader.TileMode.CLAMP));
                     fillPaint.setAlpha(255);
                     canvas.drawRect(rect, fillPaint);
                     fillPaint.setShader(null);
@@ -909,15 +909,15 @@ public final class UiGlass {
                     canvas.drawRect(rect, fillPaint);
                 }
 
-                // 极细内缘：顶部一丝亮、底部压暗，像真实玻璃边缘而不是一圈亮白框
+                // 1.2.2 起调淡的白色亮边：只留极淡内缘，不做亮白镜框
                 if (stroke) {
-                    int e0 = dockDark ? 0x4DFFFFFF : 0x99FFFFFF;
-                    int e1 = dockDark ? 0x12FFFFFF : 0x33FFFFFF;
-                    int e2 = dockDark ? 0x33000000 : 0x1F000000;
+                    int e0 = dockDark ? 0x30FFFFFF : 0x66FFFFFF;
+                    int e1 = dockDark ? 0x0EFFFFFF : 0x22FFFFFF;
+                    int e2 = dockDark ? 0x26000000 : 0x1A000000;
                     try {
-                        strokePaint.setStrokeWidth(strokeWidth);
+                        strokePaint.setStrokeWidth(Math.max(1f, density * 0.75f));
                         strokePaint.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
-                                new int[]{e0, e1, e2}, new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                                new int[]{e0, e1, e2}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                         canvas.drawPath(path, strokePaint);
                         strokePaint.setShader(null);
                     } catch (Throwable ignore) {}
