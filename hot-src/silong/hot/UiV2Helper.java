@@ -3045,6 +3045,11 @@ public final class UiV2Helper {
             for (Activity a : keys) {
                 try {
                     View p = QUICK_PANELS.get(a);
+                    // 当前正打开的快捷菜单：原地重上色，保持打开，不要求用户重新点底栏；隐藏的缓存菜单直接销毁重建。
+                    if (p != null && p.getVisibility() == View.VISIBLE && p.getParent() != null) {
+                        try { UiGlass.applyTreeSurfaces(p); UiGlass.retintTree(p); p.invalidate(); } catch (Throwable ignore) {}
+                        continue;
+                    }
                     if (p != null && p.getParent() instanceof ViewGroup) {
                         ((ViewGroup) p.getParent()).removeView(p);
                     }
@@ -3227,7 +3232,7 @@ public final class UiV2Helper {
             rowA.addView(swAuto);
             cardA.addView(rowA);
             TextView dA = new TextView(a);
-            dA.setText("默认关闭。开启后一直保持到你自己手动关闭：会实时读取当前页面里颜色占比最多/数量最多的元素颜色作为 UI 基调色，并把这颜色的明度降低 20%（颜色偏暗则提高 20%）来融入网页；关闭后回到你手动选的颜色。");
+            dA.setText("默认开启。自动实时读取当前页面里颜色占比最多/数量最多的元素颜色作为 UI 基调色，并把这颜色的明度降低 20%（颜色偏暗则提高 20%）来融入网页；提取成功后立即生效，无需再点击底部导航栏。开启后一直保持到你自己手动关闭；关闭后回到你手动选的颜色。");
             dA.setTextColor(UiGlass.textSecondary());
             dA.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             dA.setPadding(0, dp(a, 5), 0, 0);
@@ -3326,12 +3331,12 @@ public final class UiV2Helper {
                     syncing[0] = true;
                     UiGlass.resetDefaults(a);
                     try { sbO.setProgress(UiGlass.DEFAULT_OPACITY); } catch (Throwable ignore) {}
-                    try { swAuto.setChecked(false); } catch (Throwable ignore) {}
+                    try { swAuto.setChecked(true); } catch (Throwable ignore) {}
                     try { wheel.setColor(UiGlass.DEFAULT_BASE_COLOR); } catch (Throwable ignore) {}
                     syncing[0] = old;
                     refreshOpacity.run();
                     updateColors.run();
-                    toast(a, "已恢复默认：不透明度 50%，基调色黑色，自动适配关闭");
+                    toast(a, "已恢复默认：不透明度 50%，基调色黑色，自动适配开启");
                 }
             });
             Button done = new Button(a);

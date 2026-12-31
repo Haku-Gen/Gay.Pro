@@ -63,6 +63,7 @@ public final class UiGlass {
     public static final String KEY_OPACITY_VER = "ui_opacity_semantics";
     public static final String KEY_BASE_COLOR = "ui_base_color";
     public static final String KEY_AUTO_THEME = "ui_auto_page_theme";
+    public static final String KEY_AUTO_VER = "ui_auto_page_theme_ver";
     /** 11.3.15：不透明度 = 毛玻璃卡片本身的不透明度（0 全透，100 不透明），默认 50%。 */
     public static final int DEFAULT_OPACITY = 50;
     /** 11.3.16：模糊度参数已移除，固定 5%（不可调）。 */
@@ -128,13 +129,20 @@ public final class UiGlass {
                 sOpacity = clampPercent(oldOpacity);
                 sBlur = DEFAULT_BLUR;
                 sManualColor = normalizeColor(sp.getInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR));
-                sAutoTheme = sp.getBoolean(KEY_AUTO_THEME, false);
+                // 11.3.16d：自动适配网页颜色改为默认开启；旧版本（旧默认是关闭，且曾被手动选色误关）升级后一次性迁移为开启，之后仍由用户手动开关决定。
+                int autoVer = sp.getInt(KEY_AUTO_VER, 1);
+                if (autoVer < 2) {
+                    sAutoTheme = true;
+                    sp.edit().putBoolean(KEY_AUTO_THEME, true).putInt(KEY_AUTO_VER, 2).apply();
+                } else {
+                    sAutoTheme = sp.getBoolean(KEY_AUTO_THEME, true);
+                }
                 sAutoColor = 0;
             } catch (Throwable ignore) {
                 sOpacity = DEFAULT_OPACITY;
                 sBlur = DEFAULT_BLUR;
                 sManualColor = DEFAULT_BASE_COLOR;
-                sAutoTheme = false;
+                sAutoTheme = true;
                 sAutoColor = 0;
             }
             sLoaded = true;
@@ -221,7 +229,7 @@ public final class UiGlass {
             startAutoPolling();
         }
         Context ctx = sApp != null ? sApp : c;
-        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_THEME, on).apply(); } catch (Throwable ignore) {}
+        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_THEME, on).putInt(KEY_AUTO_VER, 2).apply(); } catch (Throwable ignore) {}
         notifyBaseChanged();
         if (on) {
             Activity a = autoActivity();
@@ -263,15 +271,22 @@ public final class UiGlass {
         sOpacity = DEFAULT_OPACITY;
         sBlur = DEFAULT_BLUR;
         sManualColor = DEFAULT_BASE_COLOR;
-        sAutoTheme = false;
+        sAutoTheme = true;
         sAutoColor = 0;
         Context ctx = sApp != null ? sApp : c;
         try {
             if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putInt(KEY_OPACITY, DEFAULT_OPACITY).putInt(KEY_BLUR, DEFAULT_BLUR).putInt(KEY_OPACITY_VER, 2)
-                    .putInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR).putBoolean(KEY_AUTO_THEME, false).apply();
+                    .putInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR).putBoolean(KEY_AUTO_THEME, true).putInt(KEY_AUTO_VER, 2).apply();
         } catch (Throwable ignore) {}
         notifyBaseChanged();
+        // 恢复默认后自动适配为开启状态：立即开始实时取色并马上生效。
+        startAutoPolling();
+        Activity a = activityOf(c);
+        if (a != null) {
+            sAutoActivity = new WeakReference<Activity>(a);
+            extractFromCurrentTab(a, true);
+        }
     }
 
     public static void setThemeListener(Runnable r) { sThemeListener = r; }
