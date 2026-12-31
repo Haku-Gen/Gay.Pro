@@ -492,10 +492,13 @@ body.sl-nyx-on #slNyxLanterns{display:block}
 .nyx-lantern.l1{left:3.2vw}.nyx-lantern.l2{left:9vw;width:27px;height:35px;animation-delay:-1.3s;opacity:.9}.nyx-lantern.r1{right:3.2vw;animation-delay:-2.1s}.nyx-lantern.r2{right:9vw;width:27px;height:35px;animation-delay:-.7s;opacity:.9}
 @keyframes nyxsway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
 @media(max-width:760px){.nyx-lantern.l2,.nyx-lantern.r2{display:none}.nyx-lantern{top:calc(66px + env(safe-area-inset-top,0px));width:28px;height:36px}}
-#slNyxBanner{position:fixed;left:50%;top:16%;z-index:340;transform:translate(-50%,-12px) scale(.96);pointer-events:none;opacity:0;transition:opacity .45s ease,transform .45s ease;text-align:center;padding:18px 28px;border-radius:18px;border:1px solid rgba(255,215,110,.55);background:linear-gradient(160deg,rgba(120,12,20,.72),rgba(48,5,8,.78));box-shadow:0 18px 50px rgba(30,2,4,.45),0 0 40px rgba(255,150,50,.18);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#slNyxBanner{position:fixed;left:50%;top:15%;z-index:340;transform:translate(-50%,-12px) scale(.96);pointer-events:none;opacity:0;transition:opacity .45s ease,transform .45s ease;box-sizing:border-box;width:min(92vw,580px);padding:12px 18px;border-radius:14px;border:1px solid rgba(255,215,110,.6);background:linear-gradient(90deg,rgba(112,10,18,.8),rgba(58,6,10,.74) 50%,rgba(112,10,18,.8));box-shadow:0 16px 42px rgba(30,2,4,.45),0 0 36px rgba(255,150,50,.16),inset 0 1px 0 rgba(255,235,170,.22);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;overflow:hidden}
+#slNyxBanner::before,#slNyxBanner::after{content:"";position:absolute;top:50%;width:34px;height:1px;background:linear-gradient(90deg,transparent,rgba(255,215,120,.75));transform:translateY(-50%)}
+#slNyxBanner::before{left:10px}
+#slNyxBanner::after{right:10px;transform:translateY(-50%) rotate(180deg)}
 #slNyxBanner.show{opacity:1;transform:translate(-50%,0) scale(1)}
-#slNyxBanner b{display:block;font-size:clamp(22px,4vw,40px);font-weight:900;letter-spacing:.16em;color:#ffe09a;text-shadow:0 0 22px rgba(255,160,50,.65),0 2px 0 #5b070c;line-height:1.25}
-#slNyxBanner span{display:block;margin-top:8px;font-size:clamp(12px,1.5vw,16px);font-weight:700;letter-spacing:.08em;color:#ffcf8a}
+#slNyxBanner b{display:block;width:100%;white-space:nowrap;font-size:clamp(16px,3.4vw,27px);font-weight:900;letter-spacing:.08em;line-height:1.2;color:#ffe09a;text-shadow:0 0 18px rgba(255,160,50,.55),0 1px 0 #5b070c}
+#slNyxBanner span{display:block;width:100%;white-space:nowrap;margin-top:0;font-size:clamp(10px,2.2vw,14.5px);font-weight:700;letter-spacing:.03em;line-height:1.35;color:#ffcf8a}
 #slNyxPanel{position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(30,4,8,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 #slNyxPanel.show{display:flex}
 .nyx-card{width:min(430px,92vw);border-radius:20px;padding:18px 18px 16px;border:1.5px solid rgba(255,210,100,.72);background:linear-gradient(165deg,#a8121e 0%,#6f0b13 58%,#3a0508 100%);box-shadow:0 26px 70px rgba(20,2,4,.58),inset 0 1px 0 rgba(255,235,170,.3);color:#fff1cf;box-sizing:border-box}
@@ -14828,39 +14831,47 @@ ${i.url}`
     CH = (bass, ...notes) => ({ bass, notes }),
     PENTA = [62, 64, 66, 69, 71, 74, 76, 78, 81],
     MIYAKO = [62, 63, 67, 69, 70, 74, 75, 79],
+    // 《樱花》（さくら さくら）主旋律：D 小调五声，四句循环
+    SAKURA = [74,74,76,0,74,74,76,0,74,76,77,76,74,76,74,70,69,65,0,69,70,69,69,65,76,0,74,76,74,76,77,76,74,76,74,76,70,69,65,69,70,69,69,65,76,0],
+    // 《中国年》（欢乐中国年）主题旋律：1' 1' 6 5 | 1' 1' 1' 1' 6 5 | 0 6 6 5 6 5 3 | 2 ...
+    CNY = [84,84,81,79,84,84,84,84,81,79,0,81,81,79,81,79,76,74,0,0,0,0,77,77,77,74,72,77,72,77,79,81,0,0,74,74,74,74,76,71,69,67,0,0,0],
+    // 冬至原创雪铃小调
+    WINTER = [76,79,84,0,79,76,74,0,72,74,76,79,76,0,0,0,74,76,79,74,72,69,72,0],
     P = (id, name, desc, o) => ({
       id,
       name,
       desc,
       chordTime: 9,
-      padGain: 0.12,
+      padGain: 0,
       filter: 1100,
       filterSweep: 400,
-      wind: 0.03,
-      reverb: 0.5,
-      delay: 0.4,
+      wind: 0,
+      reverb: 0.35,
+      delay: 0.22,
       voices: [],
-      chords: [CH(45, 57, 61, 64, 68, 71), CH(42, 54, 57, 61, 64, 68), CH(38, 50, 54, 57, 61, 64), CH(40, 52, 56, 59, 62, 66)],
+      chords: [],
       ...o,
     }),
     PRESETS = [
-      P("cosmos", "浩瀚宇宙", "空灵铺底与远处星光", { padGain: 0.17, wind: 0.05, reverb: 0.6, voices: [{ inst: "bell", gap: [6, 14], notes: [69, 72, 74, 76, 81, 84], gain: 0.07 }] }),
-      P("water", "水下", "低沉水流与上浮的气泡", { chordTime: 12, padGain: 0.14, filter: 520, filterSweep: 220, wind: 0.14, reverb: 0.75, delay: 0.55, voices: [{ inst: "drop", gap: [0.7, 3.2], notes: [72, 76, 79, 83, 86, 91], gain: 0.05, burst: 2 }] }),
-      P("cyber", "赛博朋克", "脉冲低音与霓虹琶音", { chordTime: 7.5, padGain: 0.11, filter: 2100, filterSweep: 1100, voices: [{ inst: "kick", gap: [0.625, 0.625], notes: [36], gain: 0.2 }, { inst: "lead", gap: [0.3125, 0.3125], notes: [57, 64, 69, 72, 76, 72, 69, 64], gain: 0.035, seq: true }] , chords: [CH(33, 57, 60, 64), CH(29, 53, 57, 60), CH(36, 55, 60, 64), CH(31, 55, 59, 62)] }),
-      P("guzheng", "仙气古风", "古筝与清风，像凉亭里喝茶", { chordTime: 11, padGain: 0.045, filter: 900, wind: 0.045, reverb: 0.7, voices: [{ inst: "zheng", gap: [2.2, 4.5], notes: PENTA, gain: 0.16, burst: 5, walk: true }] }),
-      P("shamisen", "日式小调", "三味线与小调", { padGain: 0.035, reverb: 0.4, delay: 0.3, voices: [{ inst: "shami", gap: [1.6, 3.4], notes: MIYAKO, gain: 0.13, burst: 4, walk: true }, { inst: "bell", gap: [9, 17], notes: [86, 91], gain: 0.025 }] }),
-      P("bamboo", "竹林庭院", "竹风、鸟鸣与木琴", { chordTime: 12, padGain: 0.07, filter: 800, wind: 0.09, voices: [{ inst: "wood", gap: [2.5, 6], notes: PENTA, gain: 0.1, burst: 3, walk: true }, { inst: "bird", gap: [4, 11], notes: [96, 98, 101], gain: 0.03, burst: 3 }] }),
-      P("lively", "晴空活泼", "轻快的节拍与弹拨", { chordTime: 4.8, padGain: 0.06, filter: 2400, chords: [CH(48, 60, 64, 67), CH(43, 55, 59, 62), CH(45, 57, 60, 64), CH(41, 53, 57, 60)], voices: [{ inst: "wood", gap: [0.3, 0.3], notes: [72, 76, 79, 76, 74, 79, 81, 79], gain: 0.07, seq: true }, { inst: "kick", gap: [0.6, 0.6], notes: [40], gain: 0.1 }] }),
-      P("xmas", "雪橇铃声", "铃音与雪橇铃", { chordTime: 9.6, padGain: 0.05, filter: 1800, wind: 0.02, chords: [CH(48, 60, 64, 67), CH(53, 60, 65, 69), CH(43, 59, 62, 67), CH(48, 60, 64, 67)], voices: [{ inst: "bell", gap: [0.3, 0.3], notes: [76,76,76,0,76,76,76,0,76,79,72,74,76,0,0,0,77,77,77,77,77,76,76,76,76,74,74,76,74,0,79,0], gain: 0.07, seq: true }, { inst: "sleigh", gap: [0.3, 0.3], notes: [60], gain: 0.05 }] }),
-      P("shoal", "浅滩海风", "浪花与尤克里里", { chordTime: 6, padGain: 0.03, wind: 0.05, filter: 1600, chords: [CH(48, 60, 64, 67), CH(45, 57, 60, 64), CH(41, 57, 60, 65), CH(43, 55, 59, 62)], voices: [{ inst: "uke", gap: [0.375, 0.375], notes: [72,0,76,79,0,76,81,79,77,0,76,74,0,72,74,0], gain: 0.1, seq: true }, { inst: "wave", gap: [4.5, 7], notes: [60], gain: 0.16 }] }),
-      P("porcelain", "青花笛韵", "笛声与古筝", { chordTime: 10, padGain: 0.04, filter: 1000, reverb: 0.7, voices: [{ inst: "flute", gap: [1.2, 1.9], notes: [74,76,79,81,79,76,74,71,74,76], gain: 0.08, seq: true }, { inst: "zheng", gap: [3, 6], notes: PENTA, gain: 0.09, burst: 4, walk: true }] }),
-      P("guilin", "漓江渔歌", "流水、古筝与竹笛", { chordTime: 11, padGain: 0.045, wind: 0.05, reverb: 0.7, voices: [{ inst: "zheng", gap: [0.9, 1.8], notes: PENTA, gain: 0.13, walk: true }, { inst: "flute", gap: [3.5, 6], notes: [81,78,76,74,76], gain: 0.06, seq: true }, { inst: "drop", gap: [1, 3.5], notes: [79,83,86], gain: 0.035, burst: 2 }] }),
-      P("aurora", "极光", "空灵长音与冰晶", { chordTime: 13, padGain: 0.16, filter: 900, wind: 0.09, reverb: 0.8, delay: 0.6, chords: [CH(40, 59, 64, 67, 71), CH(36, 55, 60, 64, 71), CH(43, 59, 62, 67, 74), CH(38, 57, 62, 66, 69)], voices: [{ inst: "bell", gap: [2.5, 6], notes: [83,86,88,91,95], gain: 0.045 }] }),
-      P("blossom", "花间晨曲", "木琴与鸟鸣", { chordTime: 6, padGain: 0.05, filter: 2000, chords: [CH(48, 60, 64, 67), CH(53, 60, 65, 69), CH(50, 62, 65, 69), CH(43, 59, 62, 67)], voices: [{ inst: "wood", gap: [0.4, 0.4], notes: [72,76,79,84,81,79,77,81,79,76,74,79,76,0,72,0], gain: 0.08, seq: true }, { inst: "bird", gap: [2.5, 7], notes: [96,98,101,103], gain: 0.035, burst: 4 }] }),
-      P("forest", "林夜篝火", "虫鸣、篝火与低吟", { chordTime: 12, padGain: 0.07, filter: 600, wind: 0.07, voices: [{ inst: "cricket", gap: [0.9, 1.6], notes: [105], gain: 0.016 }, { inst: "crackle", gap: [0.06, 0.4], notes: [60], gain: 0.09 }, { inst: "flute", gap: [7, 13], notes: [62,65,69,67], gain: 0.045, walk: true }] }),
+      P("cosmos", "浩瀚宇宙", "空灵铺底与远处星光", { padGain: 0.17, wind: 0.05, reverb: 0.6, delay: 0.35, chords: [CH(45,57,64,69,72,76), CH(42,54,61,66,69,73), CH(38,50,57,62,65,69), CH(40,52,59,64,67,71)], voices: [{ inst: "bell", gap: [6, 14], notes: [69, 72, 74, 76, 81, 84], gain: 0.07 }] }),
+      P("water", "水下", "低沉水流与上浮的气泡", { chordTime: 12, filter: 520, filterSweep: 220, wind: 0.14, reverb: 0.75, delay: 0.55, voices: [{ inst: "drop", gap: [0.7, 3.2], notes: [72, 76, 79, 83, 86, 91], gain: 0.05, burst: 2 }] }),
+      P("cyber", "赛博朋克", "脉冲低音与霓虹琶音", { chordTime: 7.5, filter: 2100, filterSweep: 1100, reverb: 0.22, delay: 0.38, voices: [{ inst: "kick", gap: [0.625, 0.625], notes: [36], gain: 0.2 }, { inst: "lead", gap: [0.625, 0.625], notes: [33, 33, 45, 33, 36, 36, 43, 36], gain: 0.05, seq: true }, { inst: "lead", gap: [0.3125, 0.3125], notes: [57, 64, 69, 72, 76, 72, 69, 64], gain: 0.035, seq: true }] }),
+      P("guzheng", "仙气古风", "古筝与清风，像凉亭里喝茶", { chordTime: 11, filter: 900, wind: 0.045, reverb: 0.55, delay: 0.28, voices: [{ inst: "zheng", gap: [2.2, 4.5], notes: PENTA, gain: 0.16, burst: 5, walk: true }, { inst: "flute", gap: [5.5, 9], notes: [69, 72, 74, 76], gain: 0.035, walk: true }] }),
+      P("shamisen", "日式小调", "《樱花》旋律与三味线", { chordTime: 10, filter: 1800, reverb: 0.32, delay: 0.2, voices: [{ inst: "koto", gap: [0.36, 0.36], notes: SAKURA, gain: 0.13, seq: true }, { inst: "shami", gap: [3.6, 6.5], notes: [57, 62, 64, 69], gain: 0.03 }] }),
+      P("bamboo", "竹林庭院", "竹风、鸟鸣与木琴", { chordTime: 12, filter: 800, wind: 0.09, reverb: 0.4, delay: 0.22, voices: [{ inst: "wood", gap: [2.5, 6], notes: PENTA, gain: 0.1, burst: 3, walk: true }, { inst: "bird", gap: [4, 11], notes: [96, 98, 101], gain: 0.03, burst: 3 }] }),
+      P("lively", "晴空活泼", "轻快的节拍与弹拨", { chordTime: 4.8, filter: 2400, reverb: 0.24, delay: 0.16, voices: [{ inst: "wood", gap: [0.3, 0.3], notes: [72, 76, 79, 76, 74, 79, 81, 79], gain: 0.07, seq: true }, { inst: "kick", gap: [0.6, 0.6], notes: [40], gain: 0.1 }] }),
+      P("xmas", "雪橇铃声", "铃音《铃儿响叮当》与雪橇铃", { chordTime: 9.6, filter: 1800, wind: 0.02, reverb: 0.35, delay: 0.2, voices: [{ inst: "bell", gap: [0.3, 0.3], notes: [76,76,76,0,76,76,76,0,76,79,72,74,76,0,0,0,77,77,77,77,77,76,76,76,76,74,74,76,74,0,79,0], gain: 0.075, seq: true }, { inst: "sleigh", gap: [0.3, 0.3], notes: [60], gain: 0.05 }] }),
+      P("dongzhi", "冬至雪铃", "雪夜风铃与冬日小调", { chordTime: 10, filter: 1800, wind: 0.06, reverb: 0.42, delay: 0.3, voices: [{ inst: "bell", gap: [0.46, 0.46], notes: WINTER, gain: 0.07, seq: true }, { inst: "drop", gap: [2.6, 5.5], notes: [86, 88, 91], gain: 0.028, burst: 2 }] }),
+      P("shoal", "浅滩海风", "浪花与尤克里里", { chordTime: 6, wind: 0.05, filter: 1600, reverb: 0.3, delay: 0.2, voices: [{ inst: "uke", gap: [0.375, 0.375], notes: [72,0,76,79,0,76,81,79,77,0,76,74,0,72,74,0], gain: 0.1, seq: true }, { inst: "wave", gap: [4.5, 7], notes: [60], gain: 0.16 }] }),
+      P("porcelain", "青花笛韵", "笛声与古筝", { chordTime: 10, filter: 1000, reverb: 0.6, delay: 0.34, voices: [{ inst: "flute", gap: [1.2, 1.9], notes: [74,76,79,81,79,76,74,71,74,76], gain: 0.08, seq: true }, { inst: "zheng", gap: [3, 6], notes: PENTA, gain: 0.09, burst: 4, walk: true }] }),
+      P("guilin", "漓江渔歌", "流水、古筝与竹笛", { chordTime: 11, wind: 0.05, reverb: 0.6, delay: 0.28, voices: [{ inst: "zheng", gap: [0.9, 1.8], notes: PENTA, gain: 0.13, walk: true }, { inst: "flute", gap: [3.5, 6], notes: [81,78,76,74,76], gain: 0.06, seq: true }, { inst: "drop", gap: [1, 3.5], notes: [79,83,86], gain: 0.035, burst: 2 }] }),
+      P("aurora", "极光", "空灵长音与冰晶", { chordTime: 13, filter: 900, wind: 0.09, reverb: 0.8, delay: 0.6, voices: [{ inst: "bell", gap: [2.5, 6], notes: [83,86,88,91,95], gain: 0.045 }, { inst: "drop", gap: [4, 8], notes: [88,91,95,98], gain: 0.03, burst: 2 }] }),
+      P("blossom", "花间晨曲", "木琴与鸟鸣", { chordTime: 6, filter: 2000, reverb: 0.3, delay: 0.2, voices: [{ inst: "wood", gap: [0.4, 0.4], notes: [72,76,79,84,81,79,77,81,79,76,74,79,76,0,72,0], gain: 0.08, seq: true }, { inst: "bird", gap: [2.5, 7], notes: [96,98,101,103], gain: 0.035, burst: 4 }] }),
+      P("forest", "林夜篝火", "虫鸣、篝火与低吟", { chordTime: 12, filter: 600, wind: 0.07, reverb: 0.45, delay: 0.25, voices: [{ inst: "cricket", gap: [0.9, 1.6], notes: [105], gain: 0.016 }, { inst: "crackle", gap: [0.06, 0.4], notes: [60], gain: 0.09 }, { inst: "flute", gap: [7, 13], notes: [62,65,69,67], gain: 0.045, walk: true }] }),
+      P("xinchun", "中国年", "《中国年》旋律与喜庆锣鼓", { chordTime: 10, filter: 2400, reverb: 0.3, delay: 0.2, voices: [{ inst: "dizi", gap: [0.32, 0.32], notes: CNY, gain: 0.15, seq: true }, { inst: "kick", gap: [0.64, 0.64], notes: [38], gain: 0.08 }, { inst: "cymbal", gap: [2.56, 2.56], notes: [60], gain: 0.032 }, { inst: "bell", gap: [2.56, 2.56], notes: [72, 0, 0, 0, 67, 0, 0, 0], gain: 0.022, seq: true }] }),
       P("custom", "我的合成器", "自己搭配乐器和参数", {}),
     ],
-    THEME_MAP = { porcelain: "porcelain", guilin: "guilin", aurora: "aurora", blossom: "blossom", forest: "forest", dream: "cosmos", abyss: "shoal", neon: "cyber", ink: "guzheng", sakura: "shamisen", pine: "bamboo", sunny: "lively", dongzhi: "guzheng", christmas: "xmas", springfestival: "guzheng", custom: "custom" },
+    THEME_MAP = { porcelain: "porcelain", guilin: "guilin", aurora: "aurora", blossom: "blossom", forest: "forest", dream: "cosmos", abyss: "shoal", neon: "cyber", ink: "guzheng", sakura: "shamisen", pine: "bamboo", sunny: "lively", dongzhi: "dongzhi", christmas: "xmas", springfestival: "xinchun", custom: "custom" },
     THEME_TRACKS = {
       dream: { file: "bgm/01-xinghe.mp3", label: "星河" },
       abyss: { file: "bgm/02-shenhai.mp3", label: "浅滩" },
@@ -14880,7 +14891,7 @@ ${i.url}`
       custom: { file: "bgm/11-zidingyi.mp3", label: "自定义" },
     },
     INSTRUMENTS = [["zheng", "古筝"], ["shami", "三味线"], ["wood", "木琴"], ["bell", "铃音"], ["drop", "水滴"], ["bird", "鸟鸣"], ["lead", "电子琶音"], ["kick", "鼓点"]],
-    MIX = { inst: ["bell", "zheng"], tempo: 1, filter: 1200, pad: 12, reverb: 55, wind: 3 },
+    MIX = { inst: ["bell", "zheng"], tempo: 1, filter: 1200, pad: 0, reverb: 55, wind: 3 },
     mixPreset = () => {
       const m = { ...MIX, ...(SL.store.get("bgm:mix", {}) || {}) };
       return P("custom", "我的合成器", "自己搭配乐器和参数", {
@@ -14896,6 +14907,7 @@ ${i.url}`
           burst: inst === "kick" || inst === "lead" ? 1 : 3,
           walk: true,
         })),
+        chords: [CH(48, 60, 64, 67), CH(45, 57, 60, 64), CH(41, 53, 57, 60), CH(43, 55, 59, 62)],
       });
     },
     preset = (id) => (id === "custom" ? mixPreset() : PRESETS.find((p) => p.id === id) || PRESETS[0]),
@@ -15131,6 +15143,9 @@ ${i.url}`
     bird: (at, n, g) => tone(at, n, "sine", g, 0.16, { from: 0.86, to: 1.12, slide: 0.1 }),
     lead: (at, n, g) => tone(at, n, "square", g, 0.28, { lp: 2800 }),
     kick: (at, n, g) => tone(at, n, "sine", g, 0.22, { from: 3, to: 1, slide: 0.09, dry: true }),
+    koto: (at, n, g) => (tone(at, n, "triangle", g, 2.1, { lp: 4200 }), tone(at, n + 12, "sine", g * 0.22, 0.8)),
+    dizi: (at, n, g) => (tone(at, n, "triangle", g, 0.55, { attack: 0.02, lp: 4600 }), tone(at, n + 12, "sine", g * 0.18, 0.3), tone(at, n, "sawtooth", g * 0.06, 0.35, { lp: 3200 })),
+    cymbal: (at, n, g) => hiss(at, g, 0.14, 5200, "highpass", 0.004),
   };
   function playVoice(v, i, at) {
     const st = voiceAt[i];
@@ -15148,9 +15163,11 @@ ${i.url}`
     if (!playing || !ctx) return;
     const p = preset(cfg.preset),
       now = ctx.currentTime;
-    for (; chordAt < now + LOOKAHEAD; ) {
-      const chord = p.chords[chordIndex % p.chords.length];
-      (playChord(chord, Math.max(chordAt, now + 0.05), p), chordIndex++, (chordAt += p.chordTime));
+    if (p.padGain > 0 && p.chords.length) {
+      for (; chordAt < now + LOOKAHEAD; ) {
+        const chord = p.chords[chordIndex % p.chords.length];
+        (playChord(chord, Math.max(chordAt, now + 0.05), p), chordIndex++, (chordAt += p.chordTime));
+      }
     }
     p.voices.forEach((v, i) => {
       const st = voiceAt[i] || (voiceAt[i] = { at: now + 0.6, pos: 0 });
