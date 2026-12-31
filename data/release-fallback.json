@@ -1,9 +1,9 @@
 {
- "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/504855232",
- "assets_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/504855232/assets",
- "upload_url": "https://uploads.github.com/repos/Haku-Gen/Gay.Pro/releases/504855232/assets{?name,label}",
- "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v11.3.14",
- "id": 504855232,
+ "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/504973217",
+ "assets_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/504973217/assets",
+ "upload_url": "https://uploads.github.com/repos/Haku-Gen/Gay.Pro/releases/504973217/assets{?name,label}",
+ "html_url": "https://github.com/Haku-Gen/Gay.Pro/releases/tag/v11.3.15",
+ "id": 504973217,
  "author": {
   "login": "Haku-Gen",
   "id": 191753040,
@@ -25,22 +25,22 @@
   "user_view_type": "public",
   "site_admin": false
  },
- "node_id": "RE_kwDOWcQxac4eF3rA",
- "tag_name": "v11.3.14",
+ "node_id": "RE_kwDOWcQxac4eGUeh",
+ "tag_name": "v11.3.15",
  "target_commitish": "main",
- "name": "v11.3.14 · ALH Pro 1.2.4 Kyant 液态玻璃 Dock + 全量 ALH 中性 UI",
+ "name": "v11.3.15 · 回退纯黑 UI：半透明毛玻璃 + 静态模糊卡片 + 可调卡片不透明度",
  "draft": false,
  "immutable": false,
  "prerelease": false,
- "created_at": "2026-12-31T03:22:55Z",
- "updated_at": "2026-12-31T03:23:26Z",
- "published_at": "2026-12-31T03:23:26Z",
+ "created_at": "2026-12-31T05:56:16Z",
+ "updated_at": "2026-12-31T05:56:37Z",
+ "published_at": "2026-12-31T05:56:37Z",
  "assets": [
   {
-   "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/975670440",
-   "id": 975670440,
-   "node_id": "RA_kwDOWcQxac46J4yo",
-   "name": "SilongResource-11.3.14.apk",
+   "url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/releases/assets/976265460",
+   "id": 976265460,
+   "node_id": "RA_kwDOWcQxac46MKD0",
+   "name": "SilongResource-11.3.15.apk",
    "label": "",
    "uploader": {
     "login": "Haku-Gen",
@@ -66,14 +66,14 @@
    "content_type": "application/vnd.android.package-archive",
    "state": "uploaded",
    "size": 89161760,
-   "digest": "sha256:c3ffef31e5d3eee8dbe71b3c4e94dedbbe0bc7e789b6d296ec4c693a495632b7",
+   "digest": "sha256:0825147c2aa38181352ae607c3feb0e50eba27aafb381ecfe8d52d8b0c4bc361",
    "download_count": 0,
-   "created_at": "2026-12-31T03:23:03Z",
-   "updated_at": "2026-12-31T03:23:25Z",
-   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v11.3.14/SilongResource-11.3.14.apk"
+   "created_at": "2026-12-31T05:56:25Z",
+   "updated_at": "2026-12-31T05:56:36Z",
+   "browser_download_url": "https://github.com/Haku-Gen/Gay.Pro/releases/download/v11.3.15/SilongResource-11.3.15.apk"
   }
  ],
- "tarball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/tarball/v11.3.14",
- "zipball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/zipball/v11.3.14",
- "body": "1. 按 GitHub AlLHHH/ALH-Pro-Mobile 最新 main（1.2.4，12-30）重做原生底部栏：56dp 悬浮胶囊、22dp 边距、图标+10.5sp 标签常显、透明玻璃镜片（10% tint + 柔光内缘）、选中蓝 #0091FF/#B6DFFF、按住横拖形变回弹；滚动静止后一次性静态模糊快照，零实时模糊不烧屏。\\n2. 快捷菜单/菜单设置/设置弹窗/通用弹窗统一改为 ALH 中性卡片设计（#101113 底、#1C1D20 20dp 圆角卡、白轨开关、白药丸主按钮、蓝色只用于少量强调）。\\n3. 同步更新 res XML：colors.xml、jelly_nav_colors.xml、item/view_jelly_nav.xml、jelly_nav_bg/indicator 深色浅色 drawable。\\n4. 热更 1022；本轮全部界面变化都在热更 Java 层，装不装 APK 都能生效；XML 资源同步打入 11.3.14 安装包。"
+ "tarball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/tarball/v11.3.15",
+ "zipball_url": "https://api.github.com/repos/Haku-Gen/Gay.Pro/zipball/v11.3.15",
+ "body": "1. 回退 11.3.14 的 ALH 纯黑中性界面，恢复半透明毛玻璃 UI（去紫、浅灰文字）。\\n2. 不再搞纹理/高光/亮边/渐变面纱：卡片只保留「一次性静态模糊底图 + 很淡的中性半透明底 + 极细描边」。\\n3. UI 设置：不透明度滑条（默认 50%）现在直接控制毛玻璃卡片本身的不透明度，0 全透 / 100 不透明；模糊度默认 5%，调模糊度只重算静态快照，不做实时模糊、不持续渲染。\\n4. 快捷菜单改为静态模糊卡片：首次打开抓一次背后页面做模糊图，之后复用；收起时清空，下次重新抓一张；底栏同样只在滚动停止后更新一次静态模糊图。\\n5. 弹窗在 Android 12+ 用系统窗口背景模糊 + 半透明卡片底（透明度跟随滑条）；旧系统为纯半透明卡片。\\n6. 热更 1023；界面改动全在热更 Java 层，不重装也会生效（网页刷新即同步，DEX 下次冷启动生效）；APK 同步更新到 11.3.15 供覆盖安装。"
 }
