@@ -962,7 +962,7 @@ public final class UiV2Helper {
                     final int idx = i;
                     TextView dot = new TextView(a);
                     dot.setText(i == cur[0] ? "●" : "○");
-                    dot.setTextColor(i == cur[0] ? UiGlass.textAccent() : 0x66FFFFFF);
+                    dot.setTextColor(i == cur[0] ? UiGlass.textAccent() : UiGlass.textSecondary());
                     dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                     dot.setPadding(dp(a, 6), 0, dp(a, 6), 0);
                     dot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { host.goTo(idx, true); } });
@@ -1345,7 +1345,7 @@ public final class UiV2Helper {
             Button share = new Button(a);
             share.setText("仅分享");
             share.setAllCaps(false);
-            share.setTextColor(Color.WHITE);
+            share.setTextColor(UiGlass.textPrimary());
             share.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             share.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             GradientDrawable sbg = new GradientDrawable();
@@ -2085,7 +2085,7 @@ public final class UiV2Helper {
                 b.setTextColor(UiGlass.textPrimary());
                 b.setBackground(ripple(0x33FFFFFF, dp(c, 10), GLASS_EDGE));
             } else {
-                b.setTextColor(danger ? 0xFFFFA6BE : UiGlass.textPrimary());
+                b.setTextColor(UiGlass.textPrimary());
                 b.setBackground(rippleFlat());
             }
             b.setElevation(0f);
@@ -3202,7 +3202,7 @@ public final class UiV2Helper {
             cardC.addView(wheel, wlp);
 
             TextView dC = new TextView(a);
-            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。浅色基调自动换成黑色文字和图标，深色基调自动换成白色文字和图标。自动适配开启时色盘锁定为备用色，关闭自动适配后恢复手动调色。");
+            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。文字和图标只用纯黑或纯白：检测网页里占比最多的文字颜色（白色文字→白色，其他颜色→黑色），如果它和提取出的基调色太接近、看不清，会自动反转成对比更清楚的黑/白。自动适配开启时色盘锁定为备用色，关闭自动适配后恢复手动调色。");
             dC.setTextColor(UiGlass.textSecondary());
             dC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(-1, -2);
@@ -3232,7 +3232,7 @@ public final class UiV2Helper {
             rowA.addView(swAuto);
             cardA.addView(rowA);
             TextView dA = new TextView(a);
-            dA.setText("默认开启。自动实时读取当前页面里颜色占比最多/数量最多的元素颜色作为 UI 基调色，并把这颜色的明度降低 20%（颜色偏暗则提高 20%）来融入网页；提取成功后立即生效，无需再点击底部导航栏。开启后一直保持到你自己手动关闭；关闭后回到你手动选的颜色。");
+            dA.setText("默认开启。自动实时读取当前页面里颜色占比最多/数量最多的元素颜色作为 UI 基调色，并把这颜色的明度降低 20%（颜色偏暗则提高 20%）来融入网页；同时检测画面中占比最多的文字颜色来决定 UI 文字和图标用黑还是白，两者太接近时自动黑白反转。提取成功后立即生效，无需再点击底部导航栏。开启后一直保持到你自己手动关闭；关闭后回到你手动选的颜色。");
             dA.setTextColor(UiGlass.textSecondary());
             dA.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             dA.setPadding(0, dp(a, 5), 0, 0);

@@ -78,6 +78,8 @@ public final class UiGlass {
     private static volatile int sBlur = DEFAULT_BLUR;
     private static volatile int sManualColor = DEFAULT_BASE_COLOR;
     private static volatile int sAutoColor = 0;
+    /** 网页里占比最多的文字颜色（0 表示未知）；只用来决定 UI 文字/图标取黑还是白。 */
+    private static volatile int sPageTextColor = 0;
     private static volatile boolean sAutoTheme = false;
     private static volatile boolean sLoaded = false;
     private static volatile Context sApp;
@@ -138,12 +140,14 @@ public final class UiGlass {
                     sAutoTheme = sp.getBoolean(KEY_AUTO_THEME, true);
                 }
                 sAutoColor = 0;
+                sPageTextColor = 0;
             } catch (Throwable ignore) {
                 sOpacity = DEFAULT_OPACITY;
                 sBlur = DEFAULT_BLUR;
                 sManualColor = DEFAULT_BASE_COLOR;
                 sAutoTheme = true;
                 sAutoColor = 0;
+                sPageTextColor = 0;
             }
             sLoaded = true;
         }
@@ -224,6 +228,7 @@ public final class UiGlass {
         sAutoTheme = on;
         if (!on) {
             sAutoColor = 0;
+            sPageTextColor = 0;
             stopAutoPolling();
         } else {
             startAutoPolling();
@@ -238,13 +243,14 @@ public final class UiGlass {
     }
 
     /**
-     * 收到网页提取出的主色后调用；只在自动适配开启时生效。
-     * 11.3.16b：正常颜色把 HSV 明度降低 20%（0.20），偏暗（V&lt;0.5）的则提高 20%（0.20），让基调更容易融入网页。
+     * 收到网页提取出的主色/主文字色后调用；只在自动适配开启时生效。
+     * 正常颜色把 HSV 明度降低 20%（0.20），偏暗（V&lt;0.5）的则提高 20%（0.20），让基调更容易融入网页。
+     * textColor 为 0 表示页面没有可检测文字，此时按基调色明度的相反黑白自动判定。
      */
-    public static boolean applyAutoColor(int color) {
+    public static boolean applyAutoPageColors(int bgColor, int textColor) {
         ensureInit();
         if (!sAutoTheme) return false;
-        int c = normalizeColor(color);
+        int c = normalizeColor(bgColor);
         float[] hsv = new float[3];
         Color.RGBToHSV(Color.red(c), Color.green(c), Color.blue(c), hsv);
         float v = hsv[2];
@@ -254,10 +260,17 @@ public final class UiGlass {
             hsv[2] = Math.max(0.10f, v - 0.20f);
         }
         c = Color.HSVToColor(hsv);
-        if (c == sAutoColor) return false;
-        sAutoColor = c;
+        int t = textColor == 0 ? 0 : normalizeColor(textColor);
+        boolean changed = false;
+        if (c != sAutoColor) { sAutoColor = c; changed = true; }
+        if (t != sPageTextColor) { sPageTextColor = t; changed = true; }
+        if (!changed) return false;
         notifyBaseChanged();
         return true;
+    }
+
+    public static boolean applyAutoColor(int color) {
+        return applyAutoPageColors(color, sPageTextColor);
     }
 
     private static void notifyBaseChanged() {
@@ -273,6 +286,7 @@ public final class UiGlass {
         sManualColor = DEFAULT_BASE_COLOR;
         sAutoTheme = true;
         sAutoColor = 0;
+        sPageTextColor = 0;
         Context ctx = sApp != null ? sApp : c;
         try {
             if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -343,6 +357,49 @@ public final class UiGlass {
         return isLightColor(currentBaseColor());
     }
 
+    /** WCAG 对比度（1~21）。 */
+    public static float contrastRatio(int a, int b) {
+        float la = relativeLuminance(a), lb = relativeLuminance(b);
+        float hi = Math.max(la, lb), lo = Math.min(la, lb);
+        return (hi + 0.05f) / (lo + 0.05f);
+    }
+
+    /** 任意底色上对比度更高的黑白文字色（只有纯黑或纯白）。 */
+    public static int contrastTextColor(int bg) {
+        float cw = contrastRatio(0xFFFFFFFF, bg);
+        float cb = contrastRatio(0xFF000000, bg);
+        return cw > cb ? 0xFFFFFFFF : 0xFF000000;
+    }
+
+    /** 网页主文字是否属于白色/近白（只有这种情况把 UI 文字图标定成白色，其余一律先按黑色）。 */
+    public static boolean isWhitishText(int c) {
+        int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        return mn >= 170 && (mx - mn) <= 70;
+    }
+
+    /**
+     * 11.3.16f 文字/图标只取纯黑或纯白：
+     *  - 自动适配开启且已检测到网页占比最多的文字颜色时：网页主文字偏白 -> 候选白色，否则候选黑色（网页主文字是蓝/红/黄等非白颜色也归黑色）；
+     *  - 候选色和当前提取出来的 UI 基调色对比度不足（< 4.5，说明两者明度相近/看不清）时，自动翻转到黑白对立色；
+     *  - 手动调色或还没检测到网页文字时，直接取与当前基调色对比度更高的黑/白（即相反明度）。
+     */
+    public static boolean shouldUseWhiteText() {
+        ensureInit();
+        int bg = currentBaseColor();
+        float cb = contrastRatio(0xFF000000, bg);
+        float cw = contrastRatio(0xFFFFFFFF, bg);
+        int pageText = sPageTextColor;
+        if (sAutoTheme && pageText != 0) {
+            boolean wantWhite = isWhitishText(pageText);
+            float cho = wantWhite ? cw : cb;
+            float opp = wantWhite ? cb : cw;
+            if (cho >= 4.5f) return wantWhite;
+            return opp > cho;
+        }
+        return cw > cb;
+    }
+
     public static int mixColor(int a, int b, float t) {
         if (t <= 0f) return a;
         if (t >= 1f) return b;
@@ -354,19 +411,19 @@ public final class UiGlass {
                 Math.round(ab + (bb - ab) * t));
     }
 
-    /** 主文字色：浅色基调（白/浅绿/浅黄/亮绿等）自动变黑，深色基调自动变白。 */
+    /** 主文字色：只有纯黑或纯白，按网页主文字与提取色的对比度自动决定。 */
     public static int textPrimary() {
-        return isLightBase() ? 0xFF000000 : 0xFFFFFFFF;
+        return shouldUseWhiteText() ? 0xFFFFFFFF : 0xFF000000;
     }
 
-    /** 次要文字：浅色基调用深灰黑，深色基调用浅灰白。 */
+    /** 次要文字：同样只用纯黑或纯白，保证任何基调下都清晰。 */
     public static int textSecondary() {
-        return isLightBase() ? 0xCC000000 : 0xCCFFFFFF;
+        return shouldUseWhiteText() ? 0xFFFFFFFF : 0xFF000000;
     }
 
-    /** 图标色：浅色基调纯黑，深色基调纯白。 */
+    /** 图标色：与文字一致，只有纯黑或纯白。 */
     public static int textIcon() {
-        return isLightBase() ? 0xFF000000 : 0xFFFFFFFF;
+        return shouldUseWhiteText() ? 0xFFFFFFFF : 0xFF000000;
     }
 
     /** 强调/数值文字：与主文字同色，浅基调黑、深基调白，不再额外染色。 */
@@ -504,26 +561,24 @@ public final class UiGlass {
         }
     }
 
+    /** 把单个文字控件统一成纯黑/纯白（用户要求文字和图标只有黑白对立色）。 */
+    private static void tintTextView(TextView tv) {
+        if (tv == null) return;
+        if (tv instanceof EditText) {
+            tv.setTextColor(textPrimary());
+            try { ((EditText) tv).setHintTextColor(textSecondary()); } catch (Throwable ignore) {}
+            return;
+        }
+        int col = textPrimary(); // 11.3.16f：主/次/强调文字统一纯黑或纯白，不再有灰阶或彩色文字
+        tv.setTextColor(col);
+    }
+
     /** 主题色变化后，把已打开弹窗里的文字、输入框、图标、开关/滑条按新的明暗重新上色。 */
     public static void retintTree(View v) {
         if (v == null) return;
         try {
-            if (v instanceof EditText) {
-                EditText et = (EditText) v;
-                et.setTextColor(textPrimary());
-                try { et.setHintTextColor(textSecondary()); } catch (Throwable ignore) {}
-            } else if (v instanceof TextView) {
-                TextView tv = (TextView) v;
-                CharSequence cs = tv.getText();
-                String t = cs == null ? "" : cs.toString().trim();
-                float density = 3f;
-                try { density = tv.getResources().getDisplayMetrics().scaledDensity; } catch (Throwable ignore) {}
-                boolean small = density > 0 && tv.getTextSize() / density <= 12.4f;
-                int col;
-                if (t.endsWith("%") || (t.startsWith("#") && t.length() <= 24)) col = textAccent();
-                else if (small) col = textSecondary();
-                else col = textPrimary();
-                tv.setTextColor(col);
+            if (v instanceof TextView) {
+                tintTextView((TextView) v);
             }
             if (v instanceof ImageView) {
                 ImageView iv = (ImageView) v;
@@ -971,27 +1026,8 @@ public final class UiGlass {
                     if (m != col) v.setBackgroundColor(m);
                 }
             }
-            if (v instanceof TextView && !(v instanceof EditText)) {
-                TextView tv = (TextView) v;
-                int col = tv.getCurrentTextColor();
-                if (isPurple(col)) {
-                    int lum = (Color.red(col) * 30 + Color.green(col) * 59 + Color.blue(col) * 11) / 100;
-                    int repl = lum >= 120 ? textPrimary() : textSecondary();
-                    tv.setTextColor(Color.argb(Color.alpha(col), Color.red(repl), Color.green(repl), Color.blue(repl)));
-                } else if (isLightBase()) {
-                    // 浅色基调（白/浅绿/浅黄等）时，把原本为深色背景准备的近白/浅灰文字自动换成深色字，保证看得清。
-                    int a = Color.alpha(col);
-                    float lum = luminance(col);
-                    if (a > 0 && lum >= 198f) {
-                        int repl = textPrimary();
-                        tv.setTextColor(Color.argb(a, Color.red(repl), Color.green(repl), Color.blue(repl)));
-                    } else if (a > 0 && lum >= 120f && lum < 198f) {
-                        int repl = textSecondary();
-                        tv.setTextColor(Color.argb(a, Color.red(repl), Color.green(repl), Color.blue(repl)));
-                    }
-                } else if (col == 0xFFFFFFFF) {
-                    tv.setTextColor(textPrimary());
-                }
+            if (v instanceof TextView) {
+                tintTextView((TextView) v);
             }
             if (v instanceof CompoundButton) {
                 try {
@@ -1179,30 +1215,39 @@ public final class UiGlass {
                 @Override public void onReceiveValue(String value) {
                     try {
                         if (!autoThemeEnabled()) return;
-                        String hex = parseHexFromJs(value);
-                        if (hex != null) applyAutoColor(Color.parseColor(hex));
+                        int[] cols = parsePageColorsFromJs(value);
+                        if (cols != null) applyAutoPageColors(cols[0], cols[1]);
                     } catch (Throwable ignore) {}
                 }
             });
         } catch (Throwable ignore) {}
     }
 
-    private static String parseHexFromJs(String value) {
+    /** 解析取色脚本返回的 "#底色,#主文字色"（主文字色可为空）。 */
+    private static int[] parsePageColorsFromJs(String value) {
         if (value == null || value.isEmpty() || "null".equals(value)) return null;
         String s = value;
         if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1);
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}").matcher(s);
-        return m.find() ? m.group() : null;
+        int bg = -1, tx = 0;
+        if (m.find()) {
+            try { bg = Color.parseColor(m.group()); } catch (Throwable ignore) {}
+        }
+        if (bg < 0) return null;
+        if (m.find()) {
+            try { tx = Color.parseColor(m.group()); } catch (Throwable ignore) {}
+        }
+        return new int[]{bg, tx};
     }
 
-    /** 11.3.16b：实时读取页面里占比最多/数量最多的元素颜色（面积×不透明度为主、元素数量加权；有彩色元素时优先占比最大的彩色，避免整页白底盖过网站主题色）。 */
+    /** 11.3.16f：实时读取页面里占比最多/数量最多的元素颜色作基调，同时统计画面中占比最多的文字颜色（按可见字符数×不透明度），一起返回 "#底色,#主文字色"。 */
     private static final String PAGE_COLOR_JS =
         "(function(){try{\nif(document.visibilityState&&document.visibilityState!=='visible')return '';\nvar de=document.documentElement,bd=document.body;if(!bd)return '';\nvar vw=window.innerWidth||de.clientWidth||0,vh=window.innerHeight||de.clientHeight||0;\nif(vw<=0||vh<=0)return '';\nfunction P(s){if(!s)return null;var m=s.match(/rgba?\\((\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,\\s\\/]+([\\d.]+))?\\)/i);if(!m)return null;var a=m[4]===undefined?1:parseFloat(m[4]);if(a<0.55)return null;return [parseInt(m[1],10),parseInt(m[2],10),parseInt(m[3],10),a];}\nvar buckets={},total=0;\nfunction add(rgb,w,isText){if(!rgb||w<=0)return;var r=rgb[0],g=rgb[1],b=rgb[2];var key=(Math.round(r/20)*20)+','+(Math.round(g/20)*20)+','+(Math" +
-        ".round(b/20)*20);var bk=buckets[key];if(!bk){bk={w:0,r:0,g:0,b:0,c:0};buckets[key]=bk;}bk.w+=w;bk.r+=r*w;bk.g+=g*w;bk.b+=b*w;bk.c+=isText?0.35:1;total+=w;}\ntry{var bcs=getComputedStyle(bd);var bbg=P(bcs.backgroundColor);if(bbg)add(bbg,vw*vh*bbg[3],false);else{var dcs=getComputedStyle(de);var dbg=P(dcs.backgroundColor);if(dbg)add(dbg,vw*vh*dbg[3],false);}}catch(e){}\nvar els=bd.getElementsByTagName('*');var n=Math.min(els.length,700);\nfor(var i=0;i<n;i++){\n var el=els[i],tag=el.tagName;\n if(tag==='SCRIPT'||tag==='STYLE'||tag==='LINK'||tag==='META'||tag==='NOSCRIPT'||tag==='BR'||tag==='TEMPLATE')continue;\n var rc;try{rc=el.getBoundingClientRect();}catch(e){continue;}\n if(!rc||rc.width<4||rc.hei" +
-        "ght<4)continue;\n var x0=Math.max(0,rc.left),y0=Math.max(0,rc.top),x1=Math.min(vw,rc.right),y1=Math.min(vh,rc.bottom);\n if(x1<=x0||y1<=y0)continue;\n var area=(x1-x0)*(y1-y0);if(area<64)continue;\n var cs;try{cs=getComputedStyle(el);}catch(e){continue;}\n if(cs.display==='none'||cs.visibility==='hidden')continue;\n var op=parseFloat(cs.opacity||'1');if(!(op>0.15))continue;\n var bg=P(cs.backgroundColor);if(bg)add(bg,area*op*bg[3],false);\n var cls=(''+(el.className||'')).toLowerCase();\n var txt=el.children.length===0&&el.textContent&&el.textContent.replace(/\\s+/g,'').length>0;\n var accent=(tag==='A'||tag==='BUTTON'||tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||tag==='H1'||tag==='H2'||tag==='H3'" +
-        "||cls.indexOf('btn')>=0||cls.indexOf('button')>=0||cls.indexOf('title')>=0);\n if(txt||accent){var fg=P(cs.color);if(fg)add(fg,area*op*fg[3]*0.28,true);}\n}\nvar best=null,bestScore=-1,bestChroma=null,bestChromaScore=-1,totalW=total;\nfor(var k in buckets){if(!buckets.hasOwnProperty(k))continue;var bk=buckets[k];if(bk.w<=0)continue;var score=bk.w*(1+Math.min(0.4,bk.c*0.008));\n var cr=bk.r/bk.w,cg=bk.g/bk.w,cb=bk.b/bk.w;var cmax=Math.max(cr,Math.max(cg,cb)),cmin=Math.min(cr,Math.min(cg,cb));\n var chroma=(cmax-cmin)/255;var sat=cmax>0?(cmax-cmin)/cmax:0;\n if(chroma>=0.10&&cmax>=32&&bk.w>=totalW*0.015){var cs=score*(0.6+sat*0.5);if(cs>bestChromaScore){bestChromaScore=cs;bestChroma=bk;}}\n if(score>b" +
-        "estScore){bestScore=score;best=bk;}}\nif(bestChroma)best=bestChroma;\nif(!best){\n try{var ms=document.querySelectorAll('meta[name=\"theme-color\"]');if(ms&&ms.length){var mc=(ms[0].content||'').replace(/^\\s+|\\s+$/g,'');if(/^#[0-9a-fA-F]{6}$/.test(mc))return mc.toLowerCase();if(/^#[0-9a-fA-F]{3}$/.test(mc))return ('#'+mc.charAt(1)+mc.charAt(1)+mc.charAt(2)+mc.charAt(2)+mc.charAt(3)+mc.charAt(3)).toLowerCase();}}catch(e){}\n return '';\n}\nvar R=Math.max(0,Math.min(255,Math.round(best.r/best.w))),G=Math.max(0,Math.min(255,Math.round(best.g/best.w))),B=Math.max(0,Math.min(255,Math.round(best.b/best.w)));\nfunction H(v){var s=v.toString(16);return s.length<2?'0'+s:s;}\nreturn '#'+H(R)+H(G)+H(B);\n}catch(e" +
-        "){return '';}})()\n";
+        ".round(b/20)*20);var bk=buckets[key];if(!bk){bk={w:0,r:0,g:0,b:0,c:0};buckets[key]=bk;}bk.w+=w;bk.r+=r*w;bk.g+=g*w;bk.b+=b*w;bk.c+=isText?0.35:1;total+=w;}\nvar tb={};\nfunction addT(rgb,w){if(!rgb||w<=0)return;var r=rgb[0],g=rgb[1],b=rgb[2];var key=(Math.round(r/24)*24)+','+(Math.round(g/24)*24)+','+(Math.round(b/24)*24);var bk=tb[key];if(!bk){bk={w:0,r:0,g:0,b:0};tb[key]=bk;}bk.w+=w;bk.r+=r*w;bk.g+=g*w;bk.b+=b*w;}\ntry{var bcs=getComputedStyle(bd);var bbg=P(bcs.backgroundColor);if(bbg)add(bbg,vw*vh*bbg[3],false);else{var dcs=getComputedStyle(de);var dbg=P(dcs.backgroundColor);if(dbg)add(dbg,vw*vh*dbg[3],false);}}catch(e){}\nvar els=bd.getElementsByTagName('*');var n=Math.min(els.length,1000);\n" +
+        "for(var i=0;i<n;i++){\n var el=els[i],tag=el.tagName;\n if(tag==='SCRIPT'||tag==='STYLE'||tag==='LINK'||tag==='META'||tag==='NOSCRIPT'||tag==='BR'||tag==='TEMPLATE')continue;\n var rc;try{rc=el.getBoundingClientRect();}catch(e){continue;}\n if(!rc||rc.width<4||rc.height<4)continue;\n var x0=Math.max(0,rc.left),y0=Math.max(0,rc.top),x1=Math.min(vw,rc.right),y1=Math.min(vh,rc.bottom);\n if(x1<=x0||y1<=y0)continue;\n var area=(x1-x0)*(y1-y0);if(area<64)continue;\n var cs;try{cs=getComputedStyle(el);}catch(e){continue;}\n if(cs.display==='none'||cs.visibility==='hidden')continue;\n var op=parseFloat(cs.opacity||'1');if(!(op>0.15))continue;\n var bg=P(cs.backgroundColor);if(bg)add(bg,area*op*bg[3],false);\n " +
+        "var tl=0;\n try{for(var ci=0;ci<el.childNodes.length;ci++){var nd=el.childNodes[ci];if(nd.nodeType===3){var tx=nd.nodeValue;if(tx){tx=tx.replace(/\\s+/g,'');tl+=tx.length;}}}}catch(e){}\n if(tl>0){var fg=P(cs.color);if(fg){add(fg,area*op*fg[3]*0.28,true);addT(fg,tl*op*fg[3]);}}\n}\nvar best=null,bestScore=-1,bestChroma=null,bestChromaScore=-1,totalW=total;\nfor(var k in buckets){if(!buckets.hasOwnProperty(k))continue;var bk=buckets[k];if(bk.w<=0)continue;var score=bk.w*(1+Math.min(0.4,bk.c*0.008));\n var cr=bk.r/bk.w,cg=bk.g/bk.w,cb=bk.b/bk.w;var cmax=Math.max(cr,Math.max(cg,cb)),cmin=Math.min(cr,Math.min(cg,cb));\n var chroma=(cmax-cmin)/255;var sat=cmax>0?(cmax-cmin)/cmax:0;\n if(chroma>=0.10&&cmax" +
+        ">=32&&bk.w>=totalW*0.015){var cs=score*(0.6+sat*0.5);if(cs>bestChromaScore){bestChromaScore=cs;bestChroma=bk;}}\n if(score>bestScore){bestScore=score;best=bk;}}\nif(bestChroma)best=bestChroma;\nfunction H(v){var s=v.toString(16);return s.length<2?'0'+s:s;}\nvar bgHex='';\nif(best){var R=Math.max(0,Math.min(255,Math.round(best.r/best.w))),G=Math.max(0,Math.min(255,Math.round(best.g/best.w))),B=Math.max(0,Math.min(255,Math.round(best.b/best.w)));bgHex='#'+H(R)+H(G)+H(B);}\nif(!bgHex){\n try{var ms=document.querySelectorAll('meta[name=\"theme-color\"]');if(ms&&ms.length){var mc=(ms[0].content||'').replace(/^\\s+|\\s+$/g,'');if(/^#[0-9a-fA-F]{6}$/.test(mc))bgHex=mc.toLowerCase();else if(/^#[0-9a-fA-F]{3}$/" +
+        ".test(mc))bgHex=('#'+mc.charAt(1)+mc.charAt(1)+mc.charAt(2)+mc.charAt(2)+mc.charAt(3)+mc.charAt(3)).toLowerCase();}}catch(e){}\n}\nif(!bgHex)return '';\nvar tbest=null,tbestW=-1;\nfor(var tk in tb){if(!tb.hasOwnProperty(tk))continue;var tbk=tb[tk];if(tbk.w>tbestW){tbestW=tbk.w;tbest=tbk;}}\nvar txHex='';\nif(tbest&&tbest.w>0){var TR=Math.max(0,Math.min(255,Math.round(tbest.r/tbest.w))),TG=Math.max(0,Math.min(255,Math.round(tbest.g/tbest.w))),TB=Math.max(0,Math.min(255,Math.round(tbest.b/tbest.w)));txHex='#'+H(TR)+H(TG)+H(TB);}\nreturn bgHex+','+txHex;\n}catch(e){return '';}})()\n";
 
     // ------------------------------------------------------------------ 自定义 Drawable
 
