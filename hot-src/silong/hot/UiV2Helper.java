@@ -914,7 +914,7 @@ public final class UiV2Helper {
                 quickItem(a, "▣", "标签管理", new Runnable() { @Override public void run() { call0(a, "showTabManager"); } }),
                 quickItem(a, "⟳", "刷新页面", new Runnable() { @Override public void run() { call0(a, "onNavRefreshClick"); } }),
                 quickItem(a, "⌂", "回主页", new Runnable() { @Override public void run() { call0(a, "onNavHomeClick"); } }),
-                quickItem(a, "调", "菜单设置", new Runnable() { @Override public void run() { showMenuSettingsDialog(a); } }),
+                quickItem(a, "调", "主题设置", new Runnable() { @Override public void run() { showMenuSettingsDialog(a); } }),
                 quickItem(a, "▤", "精简模式", new Runnable() { @Override public void run() { SilongPlus.openCompactDialog(a); } }),
                 quickItem(a, "译", "翻译", new Runnable() { @Override public void run() { showTranslateDialog(a); } }),
                 quickItem(a, "具", "工具大全", new Runnable() { @Override public void run() { openInternalPage(a, "apps/tools/index.html"); } }),
@@ -2736,7 +2736,7 @@ public final class UiV2Helper {
     }
 
     /** 把「常用入口」里的全部按钮收集后按使用频率重排为三等分 / 二等分 / 满行栅格，杜绝多余空位。 */
-    /** 11.3.7：独立半透明弹窗页「菜单设置」：自动隐藏开关 / 隐藏触发时间 / 全屏模式。 */
+    /** 11.3.7：独立半透明弹窗页「主题设置」：自动隐藏开关 / 隐藏触发时间 / 全屏模式。 */
     public static void showMenuSettingsDialog(final Activity a) {
         if (a == null || a.isFinishing()) return;
         try {
@@ -2752,7 +2752,7 @@ public final class UiV2Helper {
             header.setOrientation(LinearLayout.HORIZONTAL);
             header.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = new TextView(a);
-            title.setText("菜单设置");
+            title.setText("主题设置");
             title.setTextColor(UiGlass.textPrimary());
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -2892,7 +2892,7 @@ public final class UiV2Helper {
             c2lp.bottomMargin = dp(a, 10);
             content.addView(card2, c2lp);
 
-            // 3. 全屏模式（与菜单设置融合）
+            // 3. 全屏模式（与主题设置融合）
             LinearLayout card3 = new LinearLayout(a);
             card3.setOrientation(LinearLayout.VERTICAL);
             card3.setPadding(dp(a, 13), dp(a, 11), dp(a, 13), dp(a, 10));
@@ -3033,7 +3033,7 @@ public final class UiV2Helper {
             dlg.show();
             try { UiGlass.applyWindowBlur(dlg); } catch (Throwable ignore) {}
         } catch (Throwable t) {
-            toast(a, "菜单设置打开失败：" + String.valueOf(t.getMessage()));
+            toast(a, "主题设置打开失败：" + String.valueOf(t.getMessage()));
             try { NavAutoHide.endHold(a); } catch (Throwable ignore) {}
         }
     }
@@ -3522,11 +3522,12 @@ public final class UiV2Helper {
             buttons.add(accelEntry);
             boolean hasMenuSettingsEntry = false;
             for (Button eb : buttons) {
-                if (textOf(eb).contains("菜单设置")) { hasMenuSettingsEntry = true; break; }
+                String ebt = textOf(eb);
+                if (ebt.contains("主题设置") || ebt.contains("菜单设置")) { hasMenuSettingsEntry = true; break; }
             }
             if (!hasMenuSettingsEntry) {
                 Button menuEntry = new Button(a);
-                menuEntry.setText("菜单设置");
+                menuEntry.setText("主题设置");
                 menuEntry.setTag("sl_menu_settings_entry");
                 menuEntry.setAllCaps(false);
                 menuEntry.setOnClickListener(new View.OnClickListener() {

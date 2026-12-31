@@ -47,12 +47,12 @@ import java.util.WeakHashMap;
 
 /**
  * 11.3.12 原生 Java / XML 界面统一「液态灰玻璃」系统：
- *  - 可在「菜单设置 → UI 设置」里统一调节不透明度（默认 5%）与毛玻璃模糊度（默认 5%）；
+ *  - 可在「主题设置 → UI 设置」里统一调节不透明度（默认 5%）与毛玻璃模糊度（默认 5%）；
  *  - 底部导航栏不做任何实时/定时抓屏：滑动时零抓屏零模糊计算、零 Handler 重排/零反射，保持 5% 透明玻璃；
  *    仅当用户停止滑动后做一次极小的条形 PixelCopy（反射调用，兼容 API 24），生成静态模糊底图后持久复用；
  *  - 参考青音液态玻璃 3.0 的分层高光/镜面边缘做法：透明底图只按约 59% 叠入，加对角高光、内镜面渐变描边与底部压暗，
  *    让底栏真正透出背后的页面，同时浅灰图标仍然清晰、不靠提高底色不透明度；
- *  - 弹窗（设置 / 菜单设置 / UI 设置 / 标签页 / 各类 AlertDialog）在 Android 12+ 使用窗口背景模糊；
+ *  - 弹窗（设置 / 主题设置 / UI 设置 / 标签页 / 各类 AlertDialog）在 Android 12+ 使用窗口背景模糊；
  *  - 所有原生填充色统一改成浅灰描边 + 当前不透明度的深灰玻璃，彻底去掉紫色残留。
  */
 public final class UiGlass {
@@ -69,7 +69,7 @@ public final class UiGlass {
     /** 11.3.16：模糊度参数已移除，固定 5%（不可调）。 */
     public static final int DEFAULT_BLUR = 5;
     public static final int DEFAULT_PERCENT = DEFAULT_OPACITY;
-    /** 卡片默认色：黑色（0xFF000000）；用户可在 菜单设置 → UI 用色盘自定义整体基调色。 */
+    /** 卡片默认色：黑色（0xFF000000）；用户可在 主题设置 → UI 用色盘自定义整体基调色。 */
     public static final int DEFAULT_BASE_COLOR = 0xFF000000;
 
     private static final int EDGE = 0x42FFFFFF;

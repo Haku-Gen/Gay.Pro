@@ -261,7 +261,7 @@ public final class NavAutoHide {
         if (ctl != null) ctl.onResume();
     }
 
-    /** 打开菜单设置弹窗期间保持底栏显示、暂停计时；关闭后按设置立即生效。 */
+    /** 打开主题设置弹窗期间保持底栏显示、暂停计时；关闭后按设置立即生效。 */
     public static void beginHold(Activity a) {
         if (a == null) return;
         Controller ctl = CONTROLLERS.get(a);
