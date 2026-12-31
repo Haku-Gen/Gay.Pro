@@ -605,8 +605,8 @@ public final class AppScanner {
                             if (detailMode == 0) {
                                 renderDetailOverview();
                                 if (detailStatus != null) {
-                                    String msg = "建议先操作「下载文件」里的条目：点文件可分享或导出。";
-                                    if (dl.isEmpty()) msg = "未发现可访问的下载文件；可点下方目录逐级浏览，或检查存储权限" + (rootAvailable() ? "（已检测到 Root，可尝试读取私有目录）" : "") + "。";
+                                    String msg = "点「下载文件」里的条目可打开查看、分享到 QQ/微信或保存到公共下载。";
+                                    if (dl.isEmpty()) msg = "未发现可访问的下载文件；可点下方「应用下载目录/公共下载目录」逐级浏览，或检查存储权限" + (rootAvailable() ? "（已检测到 Root，可尝试读取私有目录）" : "") + "。";
                                     detailStatus.setText(msg);
                                 }
                             }
@@ -629,19 +629,12 @@ public final class AppScanner {
             if (detailScanning && (downloads == null || downloads.isEmpty())) {
                 rows.add(note("正在扫描应用的目录与下载文件…"));
             } else if (downloads == null || downloads.isEmpty()) {
-                rows.add(note("未在这个应用可访问的目录里发现下载文件。系统限制其他应用私有目录时，请开启「所有文件访问权限」或使用 Root 后再试。"));
+                rows.add(note("未在这个应用的目录或公共 Download 里发现下载文件。若这是浏览器，请确认已开启「所有文件访问权限」；Android 11+ 其他应用私有目录仍需 Root 才能读取。"));
             } else {
                 int n = Math.min(downloads.size(), MAX_DOWNLOADS);
                 for (int i = 0; i < n; i++) rows.add(fileRow(downloads.get(i), true));
                 if (downloads.size() > n) rows.add(note("还有 " + (downloads.size() - n) + " 个文件未显示，可在下方目录中浏览。"));
             }
-
-            rows.add(header("APK 工坊（查看包内文件 / 反编译 / 重打包）"));
-            Row apkRow = new Row();
-            apkRow.type = 7;
-            apkRow.title = "APK 工坊：反编译 · 改版本号 · 加权限 · 重新打包签名";
-            apkRow.subtitle = "无需私有目录权限即可浏览安装包内所有文件；支持解包 smali 与编辑后重新打包并签名";
-            rows.add(apkRow);
 
             rows.add(header("应用目录（点击进入浏览）"));
             if (roots == null || roots.isEmpty()) {
@@ -659,8 +652,15 @@ public final class AppScanner {
                 }
             }
 
+            rows.add(header("APK 工坊（查看包内文件 / 反编译 / 重打包）"));
+            Row apkRow = new Row();
+            apkRow.type = 7;
+            apkRow.title = "APK 工坊：反编译 · 改版本号 · 加权限 · 重新打包签名";
+            apkRow.subtitle = "无需私有目录权限即可浏览安装包内所有文件；支持解包 smali 与编辑后重新打包并签名";
+            rows.add(apkRow);
+
             rows.add(header("说明"));
-            rows.add(note("点文件可「打开查看」「分享」或「导出到公共下载（Download/应用扫描导出）」，导出后会自动通知文件管理器刷新。Android 11+ 其他应用的私有目录（data）未 Root/Shizuku 时系统禁止读取；查看安装包里的全部内容请用上方 APK 工坊。"));
+            rows.add(note("上方「下载文件」会列出该应用专属下载文件夹（如 Download/BaiduBrowser 等）、MediaStore 里属于该应用的文件，以及浏览器直接下到公共 Download 的图片/视频等。点文件可「打开查看」「分享（系统面板可选 QQ、微信）」「保存到公共下载」。Android 11+ 其他应用私有目录（data）未 Root 时系统禁止读取；查看安装包里的全部内容请用上方 APK 工坊。"));
             if (detailAdapter != null) detailAdapter.setRows(rows);
         }
 
@@ -1126,7 +1126,7 @@ public final class AppScanner {
             box.addView(title);
 
             TextView info = new TextView(a);
-            info.setText(formatSize(e.size) + (e.mtime > 0 ? " · " + formatTime(e.mtime) : "") + "\n" + e.path);
+            info.setText(formatSize(e.size) + (e.mtime > 0 ? " · " + formatTime(e.mtime) : "") + "\n" + e.path + "\n分享会打开系统分享面板，可选 QQ、微信等；保存会写入公共 Download/应用扫描导出。");
             info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             info.setTextColor(UiGlass.textSecondary());
             info.setPadding(0, dp(6), 0, dp(10));
@@ -1155,7 +1155,7 @@ public final class AppScanner {
                 @Override public void run() { d.dismiss(); shareEntry(e); }
             });
             row1.addView(share, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView exp = buildButton(a, "导出到公共下载", false, new Runnable() {
+            TextView exp = buildButton(a, "保存到公共下载", false, new Runnable() {
                 @Override public void run() { d.dismiss(); exportEntry(e); }
             });
             LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1468,6 +1468,12 @@ public final class AppScanner {
             addRoot(rs, seen, "Native 库目录（lib）", app.info.nativeLibraryDir, false);
         }
         try {
+            List<File> appDlDirs = findAppDownloadDirs(ext, app);
+            for (File d : appDlDirs) {
+                if (d != null && d.isDirectory()) addRoot(rs, seen, "应用下载目录（" + d.getName() + "）", d.getAbsolutePath(), false);
+            }
+        } catch (Throwable ignore) {}
+        try {
             File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             addRoot(rs, seen, "公共下载目录 Download（所有应用）", dl.getAbsolutePath(), true);
         } catch (Throwable ignore) {}
@@ -1591,6 +1597,10 @@ public final class AppScanner {
         final long deadline = System.currentTimeMillis() + SCAN_DEADLINE_MS;
         final int[] budget = new int[]{0};
         final LinkedHashMap<String, FsEntry> map = new LinkedHashMap<String, FsEntry>();
+        // 先扫公共 Download 与该应用专属下载文件夹（图片/视频/文档等），避免先扫应用私有目录把时间用光
+        collectAppPublicDownloads(a, app, map, budget, deadline, token);
+        // MediaStore：按 owner_package_name 找出该应用在公共存储里的文件
+        queryMediaStore(a, app != null ? app.pkg : "", map);
         for (RootInfo r : roots) {
             if (r.publicDir) continue;
             if (System.currentTimeMillis() > deadline || budget[0] > MAX_SCAN_FILES) break;
@@ -1602,8 +1612,6 @@ public final class AppScanner {
             }
             scanRecursive(r.path, 0, map, budget, deadline, token, app);
         }
-        // MediaStore：按 owner_package_name 找出该应用在公共存储里的文件
-        queryMediaStore(a, app != null ? app.pkg : "", map);
         List<FsEntry> out = new ArrayList<FsEntry>(map.values());
         Collections.sort(out, new Comparator<FsEntry>() {
             @Override public int compare(FsEntry x, FsEntry y) {
@@ -1642,7 +1650,167 @@ public final class AppScanner {
     private static void putDownload(LinkedHashMap<String, FsEntry> map, FsEntry e, String appLabel, String pkg) {
         if (e == null || e.path == null) return;
         if (map.containsKey(e.path)) return;
+        if (e.owner == null || e.owner.length() == 0) e.owner = appLabel == null ? "" : appLabel;
         map.put(e.path, e);
+    }
+
+    // ------------------------------------------------------------------ 应用专属下载目录识别
+    private static List<String> appMatchTokens(AppItem app) {
+        List<String> out = new ArrayList<String>();
+        if (app == null) return out;
+        String label = app.label == null ? "" : app.label.toLowerCase(Locale.ROOT).trim();
+        String pkg = app.pkg == null ? "" : app.pkg.toLowerCase(Locale.ROOT).trim();
+        addToken(out, label);
+        String simplified = label.replace("浏览器", "").replace("下载器", "").replace("下载", "")
+                .replace("客户端", "").replace("手机版", "").replace("极速版", "").replace("国际版", "")
+                .replace("hd", "").replace("pro", "").replace("app", "").trim();
+        addToken(out, simplified);
+        if (label.endsWith("浏览器") && label.length() > 3) addToken(out, label.substring(0, label.length() - 3).trim());
+        String[] segs = pkg.split("[.]");
+        for (String seg : segs) {
+            if (seg.length() >= 3 && !seg.equals("com") && !seg.equals("org") && !seg.equals("net") && !seg.equals("cn")
+                    && !seg.equals("android") && !seg.equals("mobile") && !seg.equals("app") && !seg.equals("apps")
+                    && !seg.equals("client") && !seg.equals("phone") && !seg.equals("system") && !seg.equals("inc")
+                    && !seg.equals("tencent") && !seg.equals("baidu")) {
+                addToken(out, seg);
+            }
+        }
+        // 常见浏览器/下载器品牌别名
+        if (pkg.contains("baidu") || label.contains("百度")) { addToken(out, "baidu"); addToken(out, "百度"); }
+        if (pkg.contains("tencent") || pkg.contains("mtt") || label.contains("qq")) { addToken(out, "qq"); addToken(out, "tencent"); addToken(out, "腾讯"); }
+        if (pkg.contains("ucmobile") || pkg.contains("uc.") || pkg.contains("ucbrowser") || label.startsWith("uc")) { addToken(out, "uc"); addToken(out, "ucmobile"); }
+        if (pkg.contains("quark") || label.contains("夸克")) { addToken(out, "quark"); addToken(out, "夸克"); }
+        if (pkg.contains("chrome") || label.contains("chrome")) { addToken(out, "chrome"); }
+        if (pkg.contains("firefox") || label.contains("firefox")) { addToken(out, "firefox"); }
+        if (pkg.contains("opera") || label.contains("opera")) { addToken(out, "opera"); }
+        if (pkg.contains("alook")) addToken(out, "alook");
+        if (pkg.contains("via")) addToken(out, "via");
+        if (pkg.contains("sogou") || label.contains("搜狗")) { addToken(out, "sogou"); addToken(out, "搜狗"); }
+        if (pkg.contains("360") || label.contains("360")) { addToken(out, "360"); }
+        if (pkg.contains("miui.browser") || pkg.contains("xiaomi")) { addToken(out, "miui"); addToken(out, "xiaomi"); }
+        if (pkg.contains("huawei") || label.contains("华为")) { addToken(out, "huawei"); addToken(out, "华为"); }
+        if (pkg.contains("edge") || label.contains("edge")) { addToken(out, "edge"); }
+        if (pkg.contains("thunder") || pkg.contains("xunlei") || label.contains("迅雷")) { addToken(out, "thunder"); addToken(out, "xunlei"); addToken(out, "迅雷"); }
+        if (pkg.contains("download") || label.contains("下载")) addToken(out, "download");
+        return out;
+    }
+
+    private static void addToken(List<String> out, String t) {
+        if (t == null) return;
+        t = t.trim().toLowerCase(Locale.ROOT);
+        if (t.length() < 2) return;
+        if (t.equals("浏览器") || t.equals("下载") || t.equals("客户端") || t.equals("手机")) return;
+        if (!out.contains(t)) out.add(t);
+    }
+
+    private static boolean isBrowserLikeApp(AppItem app) {
+        if (app == null) return false;
+        String label = app.label == null ? "" : app.label.toLowerCase(Locale.ROOT);
+        String pkg = app.pkg == null ? "" : app.pkg.toLowerCase(Locale.ROOT);
+        String all = label + " " + pkg;
+        return all.contains("浏览器") || all.contains("browser") || all.contains("quark") || all.contains("夸克")
+                || all.contains("download") || all.contains("下载") || all.contains("thunder") || all.contains("迅雷")
+                || all.contains("ucmobile") || all.contains("ucbrowser") || all.contains("mtt")
+                || all.contains("chrome") || all.contains("firefox") || all.contains("opera") || all.contains("alook")
+                || all.contains("baidu.searchbox") || all.contains("via");
+    }
+
+    private static boolean folderMatchesApp(String folderName, List<String> tokens) {
+        if (folderName == null) return false;
+        String f = folderName.toLowerCase(Locale.ROOT);
+        if (f.length() == 0) return false;
+        for (String t : tokens) {
+            if (t == null || t.length() < 2) continue;
+            if (f.equals(t)) return true;
+            if (t.length() >= 3 && f.contains(t)) return true;
+            if (t.length() <= 3 && (f.startsWith(t) || f.endsWith(t) || f.contains("_" + t) || f.contains("-" + t))) return true;
+        }
+        return false;
+    }
+
+    private static List<File> findAppDownloadDirs(File extStorage, AppItem app) {
+        List<File> out = new ArrayList<File>();
+        if (app == null) return out;
+        List<String> tokens = appMatchTokens(app);
+        if (tokens.isEmpty()) return out;
+        File pub = new File(extStorage, Environment.DIRECTORY_DOWNLOADS);
+        File[] pubKids = null;
+        try { pubKids = pub.listFiles(); } catch (Throwable ignore) {}
+        if (pubKids != null) {
+            for (File f : pubKids) {
+                if (f != null && f.isDirectory() && folderMatchesApp(f.getName(), tokens)) {
+                    if (!out.contains(f)) out.add(f);
+                }
+            }
+        }
+        File[] extKids = null;
+        try { extKids = extStorage.listFiles(); } catch (Throwable ignore) {}
+        if (extKids != null) {
+            for (File f : extKids) {
+                if (f == null || !f.isDirectory()) continue;
+                String n = f.getName();
+                if (n.equalsIgnoreCase(Environment.DIRECTORY_DOWNLOADS) || n.equalsIgnoreCase("Android")) continue;
+                if (folderMatchesApp(n, tokens)) {
+                    // 外部根目录只接受像下载/浏览器目录的，避免把整个应用数据根加进来
+                    String ln = n.toLowerCase(Locale.ROOT);
+                    if (ln.contains("download") || ln.contains("browser") || ln.contains("浏览器") || ln.contains("baidu")
+                            || ln.contains("quark") || ln.contains("qq") || ln.contains("uc") || ln.contains("thunder")
+                            || ln.contains("xunlei") || ln.contains("夸克") || ln.contains("迅雷")) {
+                        if (!out.contains(f)) out.add(f);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void collectAppPublicDownloads(Activity a, AppItem app, LinkedHashMap<String, FsEntry> map, int[] budget, long deadline, int token) {
+        if (app == null) return;
+        File ext = Environment.getExternalStorageDirectory();
+        File pub = new File(ext, Environment.DIRECTORY_DOWNLOADS);
+        try {
+            List<File> appDirs = findAppDownloadDirs(ext, app);
+            for (File d : appDirs) {
+                if (System.currentTimeMillis() > deadline || budget[0] > MAX_SCAN_FILES) break;
+                scanPublicDir(d, 0, 4, map, budget, deadline, token, app.label + " 下载");
+            }
+        } catch (Throwable ignore) {}
+        if (isBrowserLikeApp(app) && pub.isDirectory()) {
+            scanPublicDir(pub, 0, 3, map, budget, deadline, token, "公共 Download");
+        }
+    }
+
+    private static void scanPublicDir(File dir, int depth, int maxDepth, LinkedHashMap<String, FsEntry> map, int[] budget, long deadline, int token, String owner) {
+        if (dir == null || !dir.isDirectory()) return;
+        if (depth > maxDepth || budget[0] > MAX_SCAN_FILES || System.currentTimeMillis() > deadline || token != currentTokenSafe()) return;
+        File[] fs = null;
+        try { fs = dir.listFiles(); } catch (Throwable ignore) {}
+        if (fs == null) return;
+        List<File> kids = new ArrayList<File>();
+        for (File f : fs) if (f != null) kids.add(f);
+        Collections.sort(kids, new Comparator<File>() {
+            @Override public int compare(File x, File y) {
+                long a = x.isDirectory() ? x.lastModified() : x.lastModified();
+                long b = y.isDirectory() ? y.lastModified() : y.lastModified();
+                if (a != b) return a > b ? -1 : 1;
+                return x.getName().compareToIgnoreCase(y.getName());
+            }
+        });
+        for (File f : kids) {
+            if (budget[0] > MAX_SCAN_FILES || System.currentTimeMillis() > deadline) return;
+            String name = f.getName();
+            if (name == null || name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                scanPublicDir(f, depth + 1, maxDepth, map, budget, deadline, token, owner);
+            } else {
+                budget[0]++;
+                String path = f.getAbsolutePath();
+                if (map.containsKey(path)) continue;
+                FsEntry e = new FsEntry(name, path, false, f.length(), f.lastModified(), false);
+                e.owner = owner == null ? "" : owner;
+                map.put(path, e);
+            }
+        }
     }
 
     private static boolean isDownloadCandidate(FsEntry e) {
@@ -1657,11 +1825,11 @@ public final class AppScanner {
             case "apk": case "zip": case "rar": case "7z": case "tar": case "gz": case "xz":
             case "pdf": case "epub": case "mobi": case "doc": case "docx": case "xls": case "xlsx":
             case "ppt": case "pptx": case "txt": case "mp4": case "mkv": case "avi": case "mov":
-            case "webm": case "flv": case "ts": case "mp3": case "flac": case "wav": case "m4a":
-            case "aac": case "ogg": case "opus": case "amr": case "ttf": case "otf": case "iso":
+            case "webm": case "flv": case "ts": case "m4v": case "3gp": case "wmv": case "rmvb":
+            case "mp3": case "flac": case "wav": case "m4a": case "aac": case "ogg": case "opus": case "amr":
+            case "ttf": case "otf": case "iso":
+            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": case "heif": case "avif":
                 return true;
-            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp":
-                return path.contains("/files/");
             default:
                 return false;
         }
