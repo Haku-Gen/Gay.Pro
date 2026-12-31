@@ -2198,6 +2198,7 @@ public final class UiV2Helper {
     /** MainActivity.onPause 末尾调用：记录停留页面与时间，供返回前台时恢复。 */
     public static void onMainPause(Activity a) {
         MAIN_PAUSED_AT = System.currentTimeMillis();
+        try { UiGlass.onMainPause(a); } catch (Throwable ignore) {}
         if (a == null) return;
         try {
             SharedPreferences sp = a.getSharedPreferences("app_prefs", 0);
@@ -2222,6 +2223,7 @@ public final class UiV2Helper {
      */
     public static void onMainResume(final Activity a) {
         if (a == null) return;
+        try { UiGlass.onMainResume(a); } catch (Throwable ignore) {}
         try { NavAutoHide.onResume(a); } catch (Throwable ignore) {}
         try { HotRuntime.onForeground(a); } catch (Throwable ignore) {}
         final long now = System.currentTimeMillis();
@@ -3088,7 +3090,7 @@ public final class UiV2Helper {
             root.addView(header);
 
             TextView sub = new TextView(a);
-            sub.setText("卡片默认黑色、不透明度默认 50%，模糊度固定 5%（不再提供参数）。在下面调不透明度、用色盘改整体 UI 基调色，或开启自动适配网页颜色。");
+            sub.setText("卡片默认黑色、不透明度默认 50%，模糊度固定 5%。在下面调不透明度、用色盘改整体 UI 基调色；开启自动适配后会实时读取网页主色（占比最多的元素颜色，明度 -20%/偏暗 +20%），并一直保持开启。");
             sub.setTextColor(UiGlass.textSecondary());
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             sub.setPadding(0, dp(a, 2), 0, dp(a, 10));
@@ -3168,7 +3170,7 @@ public final class UiV2Helper {
                     0xFF00A8A8, 0xFF2E9E5B, 0xFFF08A24, 0xFFE5484D
             };
             final View[] swatches = new View[presets.length];
-            android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(a);
+            final android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(a);
             presetScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout swRow = new LinearLayout(a);
             swRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -3195,7 +3197,7 @@ public final class UiV2Helper {
             cardC.addView(wheel, wlp);
 
             TextView dC = new TextView(a);
-            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。选色会自动关掉自动适配。");
+            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。自动适配开启时色盘锁定为备用色，关闭自动适配后恢复手动调色。");
             dC.setTextColor(UiGlass.textSecondary());
             dC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(-1, -2);
@@ -3225,7 +3227,7 @@ public final class UiV2Helper {
             rowA.addView(swAuto);
             cardA.addView(rowA);
             TextView dA = new TextView(a);
-            dA.setText("默认关闭。开启后访问哪个网站就提取哪个网站的主色作为 UI 基调色（绿色网站 → 绿色基调）；关闭后回到你手动选的颜色。");
+            dA.setText("默认关闭。开启后一直保持到你自己手动关闭：会实时读取当前页面里颜色占比最多/数量最多的元素颜色作为 UI 基调色，并把这颜色的明度降低 20%（颜色偏暗则提高 20%）来融入网页；关闭后回到你手动选的颜色。");
             dA.setTextColor(UiGlass.textSecondary());
             dA.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             dA.setPadding(0, dp(a, 5), 0, 0);
@@ -3266,6 +3268,14 @@ public final class UiV2Helper {
                             try { wheel.setColor(cur); } catch (Throwable ignore) {}
                             syncing[0] = old;
                         }
+                        // 自动适配开启时锁住手动色盘/色块，避免误触关掉自动适配；关闭后恢复手动。
+                        boolean manualEnabled = !auto;
+                        float ma = manualEnabled ? 1f : 0.38f;
+                        try { wheel.setEnabled(manualEnabled); wheel.setAlpha(ma); } catch (Throwable ignore) {}
+                        try { presetScroll.setAlpha(manualEnabled ? 1f : 0.55f); } catch (Throwable ignore) {}
+                        for (View sw : swatches) {
+                            try { sw.setEnabled(manualEnabled); sw.setAlpha(ma); } catch (Throwable ignore) {}
+                        }
                     } catch (Throwable ignore) {}
                 }
             };
@@ -3274,7 +3284,7 @@ public final class UiV2Helper {
             wheel.setOnColorChangedListener(new UiColorWheel.OnColorChangedListener() {
                 @Override public void onColorChanged(int color) {
                     if (syncing[0]) return;
-                    turnOffAutoForManual(a, swAuto, syncing);
+                    if (UiGlass.autoThemeEnabled()) return; // 开启自动适配后不会被选色关掉
                     UiGlass.setBaseColor(a, color);
                 }
             });
@@ -3283,7 +3293,7 @@ public final class UiV2Helper {
                 swatches[i].setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         if (syncing[0]) return;
-                        turnOffAutoForManual(a, swAuto, syncing);
+                        if (UiGlass.autoThemeEnabled()) return; // 开启自动适配后不会被选色关掉
                         UiGlass.setBaseColor(a, pc);
                     }
                 });
@@ -3293,7 +3303,7 @@ public final class UiV2Helper {
                     if (syncing[0]) return;
                     UiGlass.setAutoThemeEnabled(a, isChecked);
                     if (isChecked) {
-                        toast(a, "已开启自动适配：正在提取当前网站主色");
+                        toast(a, "已开启自动适配：实时读取当前网页主色（明度 -20%，偏暗 +20%）");
                         try { UiGlass.extractFromCurrentTab(a); } catch (Throwable ignore) {}
                     } else {
                         toast(a, "已关闭自动适配：恢复你手动选的基调色");
@@ -3377,17 +3387,6 @@ public final class UiV2Helper {
             try { UiGlass.setThemeListener(null); } catch (Throwable ignore) {}
             toast(a, "UI 设置打开失败：" + String.valueOf(t.getMessage()));
         }
-    }
-
-    private static void turnOffAutoForManual(Activity a, Switch swAuto, boolean[] syncing) {
-        try {
-            if (!UiGlass.autoThemeEnabled()) return;
-            boolean old = syncing[0];
-            syncing[0] = true;
-            UiGlass.setAutoThemeEnabled(a, false);
-            try { swAuto.setChecked(false); } catch (Throwable ignore) {}
-            syncing[0] = old;
-        } catch (Throwable ignore) {}
     }
 
     private static Drawable ovalPreview(int color, Context c) {

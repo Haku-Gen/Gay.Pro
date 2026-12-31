@@ -119,6 +119,7 @@ public final class UiColorWheel extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
+        if (!isEnabled()) return false;
         float x = ev.getX(), y = ev.getY();
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {

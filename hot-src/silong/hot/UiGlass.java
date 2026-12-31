@@ -83,6 +83,9 @@ public final class UiGlass {
     private static volatile Runnable sThemeListener;
     private static volatile String sLastExtractUrl = "";
     private static volatile long sLastAutoExtractAt = 0L;
+    private static volatile long sLastEvalAt = 0L;
+    private static volatile WeakReference<Activity> sAutoActivity;
+    private static final long AUTO_POLL_MS = 2400L;
     private static final Object LOCK = new Object();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -201,30 +204,48 @@ public final class UiGlass {
         notifyBaseChanged();
     }
 
-    /** 自动适配网页颜色开关（默认关闭）。关闭后回到用户手动选的基调色。 */
+    /** 自动适配网页颜色开关（默认关闭）。开启后一直保持到用户手动关闭，期间自动实时跟随网页主色。 */
     public static void setAutoThemeEnabled(Context c, boolean on) {
         init(c);
-        if (sAutoTheme == on) { notifyBaseChanged(); return; }
+        if (sAutoTheme == on) {
+            if (on) { startAutoPolling(); Activity a = autoActivity(); if (a != null) extractFromCurrentTab(a, true); }
+            else stopAutoPolling();
+            notifyBaseChanged();
+            return;
+        }
         sAutoTheme = on;
-        if (!on) sAutoColor = 0;
+        if (!on) {
+            sAutoColor = 0;
+            stopAutoPolling();
+        } else {
+            startAutoPolling();
+        }
         Context ctx = sApp != null ? sApp : c;
         try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_THEME, on).apply(); } catch (Throwable ignore) {}
         notifyBaseChanged();
+        if (on) {
+            Activity a = autoActivity();
+            if (a != null) extractFromCurrentTab(a, true);
+        }
     }
 
-    /** 收到网页提取出的主色后调用；只在自动适配开启时生效。 */
+    /**
+     * 收到网页提取出的主色后调用；只在自动适配开启时生效。
+     * 11.3.16b：正常颜色把 HSV 明度降低 20%（0.20），偏暗（V&lt;0.5）的则提高 20%（0.20），让基调更容易融入网页。
+     */
     public static boolean applyAutoColor(int color) {
         ensureInit();
         if (!sAutoTheme) return false;
         int c = normalizeColor(color);
-        int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
-        int sat = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
-        float lum = luminance(c) / 255f;
-        if (sat >= 24) {
-            // 太暗的网站主色（接近黑）稍微提亮，太浅的粉彩稍微压深，保证基调色看得出来。
-            if (lum < 0.20f) c = mixColor(c, 0xFFFFFFFF, 0.30f);
-            else if (lum > 0.84f) c = mixColor(c, 0xFF000000, 0.20f);
+        float[] hsv = new float[3];
+        Color.RGBToHSV(Color.red(c), Color.green(c), Color.blue(c), hsv);
+        float v = hsv[2];
+        if (v < 0.50f) {
+            hsv[2] = Math.min(1f, v + 0.20f);
+        } else {
+            hsv[2] = Math.max(0.10f, v - 0.20f);
         }
+        c = Color.HSVToColor(hsv);
         if (c == sAutoColor) return false;
         sAutoColor = c;
         notifyBaseChanged();
@@ -469,7 +490,7 @@ public final class UiGlass {
                 try { density = tv.getResources().getDisplayMetrics().scaledDensity; } catch (Throwable ignore) {}
                 boolean small = density > 0 && tv.getTextSize() / density <= 12.4f;
                 int col;
-                if (t.endsWith("%") || (t.startsWith("#") && t.length() <= 12)) col = textAccent();
+                if (t.endsWith("%") || (t.startsWith("#") && t.length() <= 24)) col = textAccent();
                 else if (small) col = textSecondary();
                 else col = textPrimary();
                 tv.setTextColor(col);
@@ -989,11 +1010,65 @@ public final class UiGlass {
         return null;
     }
 
-    /** 页面加载完成钩子（UiV2Helper.injectEnhancements 调用）：自动适配开启时提取当前网站主色。 */
+    private static final Runnable AUTO_POLL = new Runnable() {
+        @Override public void run() {
+            try {
+                if (!sAutoTheme) return;
+                Activity a = autoActivity();
+                if (a == null || a.isFinishing()) return;
+                extractFromCurrentTab(a, true);
+                MAIN.postDelayed(this, AUTO_POLL_MS);
+            } catch (Throwable ignore) {
+                try { if (sAutoTheme) MAIN.postDelayed(this, AUTO_POLL_MS); } catch (Throwable ignore2) {}
+            }
+        }
+    };
+
+    private static Activity autoActivity() {
+        try {
+            WeakReference<Activity> ref = sAutoActivity;
+            Activity a = ref != null ? ref.get() : null;
+            if (a != null && !a.isFinishing()) return a;
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    private static void startAutoPolling() {
+        try { MAIN.removeCallbacks(AUTO_POLL); } catch (Throwable ignore) {}
+        if (!sAutoTheme) return;
+        MAIN.postDelayed(AUTO_POLL, 400L);
+    }
+
+    private static void stopAutoPolling() {
+        try { MAIN.removeCallbacks(AUTO_POLL); } catch (Throwable ignore) {}
+    }
+
+    /** MainActivity.onResume 时调用：自动适配开着就恢复实时读取网页主色。 */
+    public static void onMainResume(Activity a) {
+        if (a == null) return;
+        init(a);
+        sAutoActivity = new WeakReference<Activity>(a);
+        if (sAutoTheme) {
+            startAutoPolling();
+            extractFromCurrentTab(a, true);
+        }
+    }
+
+    /** MainActivity.onPause 时调用：停掉网页取色轮询，后台不耗电。 */
+    public static void onMainPause(Activity a) {
+        stopAutoPolling();
+    }
+
+    /** 页面加载完成钩子（UiV2Helper.injectEnhancements 调用）：自动适配开启时立即提取当前网站主色并保持实时轮询。 */
     public static void onPageLoaded(final WebView wv, final String url) {
         if (wv == null) return;
         init(wv.getContext());
+        try {
+            Activity act = activityOf(wv.getContext());
+            if (act != null && !act.isFinishing()) sAutoActivity = new WeakReference<Activity>(act);
+        } catch (Throwable ignore) {}
         if (!autoThemeEnabled()) return;
+        startAutoPolling();
         wv.postDelayed(new Runnable() {
             @Override public void run() {
                 try { if (autoThemeEnabled()) extractFromWebView(wv, true); } catch (Throwable ignore) {}
@@ -1001,13 +1076,17 @@ public final class UiGlass {
         }, 550L);
     }
 
-    /** 从主界面当前标签页提取网站主色（切换标签/滚动停止/打开菜单/开关打开时调用，带节流）。 */
+    /** 从主界面当前标签页提取网站主色（滚动停止/打开菜单/开关打开时调用）。 */
     public static void extractFromCurrentTab(Activity a) {
+        extractFromCurrentTab(a, false);
+    }
+
+    private static void extractFromCurrentTab(Activity a, boolean force) {
         if (a == null) return;
         init(a);
         if (!autoThemeEnabled()) return;
         WebView wv = currentWebView(a);
-        if (wv != null) extractFromWebView(wv, false);
+        if (wv != null) extractFromWebView(wv, force);
     }
 
     private static void maybeAutoExtract(Activity a) {
@@ -1016,7 +1095,7 @@ public final class UiGlass {
             long now = SystemClock.uptimeMillis();
             if (now - sLastAutoExtractAt < 1800L) return;
             sLastAutoExtractAt = now;
-            extractFromCurrentTab(a);
+            extractFromCurrentTab(a, true);
         } catch (Throwable ignore) {}
     }
 
@@ -1024,10 +1103,12 @@ public final class UiGlass {
         if (wv == null) return;
         try {
             long now = SystemClock.uptimeMillis();
+            if (!force && now - sLastEvalAt < 600L) return;
             String url = "";
             try { url = String.valueOf(wv.getUrl()); } catch (Throwable ignore) {}
-            if (!force && url.equals(sLastExtractUrl) && now - sLastAutoExtractAt < 800L) return;
+            if (!force && url.equals(sLastExtractUrl) && now - sLastEvalAt < 1000L) return;
             sLastExtractUrl = url;
+            sLastEvalAt = now;
             wv.evaluateJavascript(PAGE_COLOR_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String value) {
                     try {
@@ -1048,26 +1129,14 @@ public final class UiGlass {
         return m.find() ? m.group() : null;
     }
 
-    /** 轻量取色脚本：meta theme-color 优先，其次页面主要色块（header/nav/按钮/链接）按饱和度与面积权重投票，同色相聚合。 */
+    /** 11.3.16b：实时读取页面里占比最多/数量最多的元素颜色（面积×不透明度为主、元素数量加权；有彩色元素时优先占比最大的彩色，避免整页白底盖过网站主题色）。 */
     private static final String PAGE_COLOR_JS =
-        "(function(){try{" +
-        "function P(s){if(!s)return null;var m=s.match(/rgba?\\((\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,\\s\\/]+([\\d.]+))?\\)/i);if(!m)return null;var a=m[4]===undefined?1:parseFloat(m[4]);if(a<0.25)return null;return [parseInt(m[1],10),parseInt(m[2],10),parseInt(m[3],10)];}" +
-        "function H(c){var s='#';for(var i=0;i<3;i++){var h=Math.max(0,Math.min(255,Math.round(c[i]))).toString(16);s+=(h.length<2?'0':'')+h;}return s;}" +
-        "function C(v){if(!v)return null;v=(''+v).replace(/^\\s+|\\s+$/g,'');if(v.charAt(0)!=='#')return P(v);var h=v.substring(1);if(h.length===3)h=h.charAt(0)+h.charAt(0)+h.charAt(1)+h.charAt(1)+h.charAt(2)+h.charAt(2);if(h.length<6)return null;return [parseInt(h.substring(0,2),16),parseInt(h.substring(2,4),16),parseInt(h.substring(4,6),16)];}" +
-        "function S(c){var r=c[0],g=c[1],b=c[2];var mx=Math.max(r,g,b),mn=Math.min(r,g,b);return {sat:(mx-mn)/255,lum:(0.299*r+0.587*g+0.114*b)/255};}" +
-        "var cols=[],neus=[];" +
-        "function add(c,w){if(!c)return;var st=S(c);var it={c:c,w:w,sat:st.sat,lum:st.lum};if(st.sat>=0.12)cols.push(it);else neus.push(it);}" +
-        "try{var ms=document.querySelectorAll('meta[name=\"theme-color\"],meta[name=\"msapplication-TileColor\"]');for(var i=0;i<ms.length;i++){var mc=ms[i].content||ms[i].getAttribute('content');var pc=C(mc);if(pc){var st=S(pc);var it={c:pc,w:14,sat:st.sat,lum:st.lum};if(st.sat>=0.12)cols.push(it);else neus.push({c:pc,w:8,sat:st.sat,lum:st.lum});}}}catch(e){}" +
-        "try{var bd=document.body,de=document.documentElement;if(bd){add(C(getComputedStyle(bd).backgroundColor),2.0);}if(de){add(C(getComputedStyle(de).backgroundColor),1.2);}}catch(e){}" +
-        "try{var els=document.querySelectorAll('header,nav,footer,[role=\"banner\"],button,a,[class*=\"btn\"],[class*=\"button\"],[class*=\"primary\"],[class*=\"header\"],[class*=\"navbar\"],[class*=\"nav\"],[class*=\"tab\"]');var n=Math.min(els.length,160);for(var j=0;j<n;j++){var el=els[j];if(!el.getBoundingClientRect)continue;var rc=el.getBoundingClientRect();if(rc.width<10||rc.height<10)continue;var cs=getComputedStyle(el);add(C(cs.backgroundColor),1.2);var tag=el.tagName;var cls=(''+(el.className||'')).toLowerCase();if(tag==='A'||tag==='BUTTON'||cls.indexOf('btn')>=0||cls.indexOf('button')>=0||cls.indexOf('primary')>=0){add(C(cs.backgroundColor),1.5);add(C(cs.color),0.75);}}}catch(e){}" +
-        "var list=cols.length?cols:neus;if(!list.length)return '';" +
-        "for(var q=0;q<list.length;q++){var z=list[q];z.score=z.w*(0.12+z.sat)*(1-Math.abs(z.lum-0.48)*0.9);}" +
-        "list.sort(function(a,b){return b.score-a.score;});" +
-        "function hue(c){var r=c[0],g=c[1],b=c[2];var mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(d<1)return -1;var h;if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360;return h;}" +
-        "var top=list[0],h0=hue(top.c),R=0,G=0,B=0,W=0;" +
-        "for(var k=0;k<list.length&&k<8;k++){var it2=list[k];var hh=hue(it2.c);var diff=Math.abs(hh-h0);if(diff>180)diff=360-diff;if(cols.length&&k>0&&(hh<0||diff>38))continue;var wt=it2.score;R+=it2.c[0]*wt;G+=it2.c[1]*wt;B+=it2.c[2]*wt;W+=wt;}" +
-        "if(W<=0)return '';return H([R/W,G/W,B/W]);" +
-        "}catch(e){return '';}})()";
+        "(function(){try{\nif(document.visibilityState&&document.visibilityState!=='visible')return '';\nvar de=document.documentElement,bd=document.body;if(!bd)return '';\nvar vw=window.innerWidth||de.clientWidth||0,vh=window.innerHeight||de.clientHeight||0;\nif(vw<=0||vh<=0)return '';\nfunction P(s){if(!s)return null;var m=s.match(/rgba?\\((\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,\\s\\/]+([\\d.]+))?\\)/i);if(!m)return null;var a=m[4]===undefined?1:parseFloat(m[4]);if(a<0.55)return null;return [parseInt(m[1],10),parseInt(m[2],10),parseInt(m[3],10),a];}\nvar buckets={},total=0;\nfunction add(rgb,w,isText){if(!rgb||w<=0)return;var r=rgb[0],g=rgb[1],b=rgb[2];var key=(Math.round(r/20)*20)+','+(Math.round(g/20)*20)+','+(Math" +
+        ".round(b/20)*20);var bk=buckets[key];if(!bk){bk={w:0,r:0,g:0,b:0,c:0};buckets[key]=bk;}bk.w+=w;bk.r+=r*w;bk.g+=g*w;bk.b+=b*w;bk.c+=isText?0.35:1;total+=w;}\ntry{var bcs=getComputedStyle(bd);var bbg=P(bcs.backgroundColor);if(bbg)add(bbg,vw*vh*bbg[3],false);else{var dcs=getComputedStyle(de);var dbg=P(dcs.backgroundColor);if(dbg)add(dbg,vw*vh*dbg[3],false);}}catch(e){}\nvar els=bd.getElementsByTagName('*');var n=Math.min(els.length,700);\nfor(var i=0;i<n;i++){\n var el=els[i],tag=el.tagName;\n if(tag==='SCRIPT'||tag==='STYLE'||tag==='LINK'||tag==='META'||tag==='NOSCRIPT'||tag==='BR'||tag==='TEMPLATE')continue;\n var rc;try{rc=el.getBoundingClientRect();}catch(e){continue;}\n if(!rc||rc.width<4||rc.hei" +
+        "ght<4)continue;\n var x0=Math.max(0,rc.left),y0=Math.max(0,rc.top),x1=Math.min(vw,rc.right),y1=Math.min(vh,rc.bottom);\n if(x1<=x0||y1<=y0)continue;\n var area=(x1-x0)*(y1-y0);if(area<64)continue;\n var cs;try{cs=getComputedStyle(el);}catch(e){continue;}\n if(cs.display==='none'||cs.visibility==='hidden')continue;\n var op=parseFloat(cs.opacity||'1');if(!(op>0.15))continue;\n var bg=P(cs.backgroundColor);if(bg)add(bg,area*op*bg[3],false);\n var cls=(''+(el.className||'')).toLowerCase();\n var txt=el.children.length===0&&el.textContent&&el.textContent.replace(/\\s+/g,'').length>0;\n var accent=(tag==='A'||tag==='BUTTON'||tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||tag==='H1'||tag==='H2'||tag==='H3'" +
+        "||cls.indexOf('btn')>=0||cls.indexOf('button')>=0||cls.indexOf('title')>=0);\n if(txt||accent){var fg=P(cs.color);if(fg)add(fg,area*op*fg[3]*0.28,true);}\n}\nvar best=null,bestScore=-1,bestChroma=null,bestChromaScore=-1,totalW=total;\nfor(var k in buckets){if(!buckets.hasOwnProperty(k))continue;var bk=buckets[k];if(bk.w<=0)continue;var score=bk.w*(1+Math.min(0.4,bk.c*0.008));\n var cr=bk.r/bk.w,cg=bk.g/bk.w,cb=bk.b/bk.w;var cmax=Math.max(cr,Math.max(cg,cb)),cmin=Math.min(cr,Math.min(cg,cb));\n var chroma=(cmax-cmin)/255;var sat=cmax>0?(cmax-cmin)/cmax:0;\n if(chroma>=0.10&&cmax>=32&&bk.w>=totalW*0.015){var cs=score*(0.6+sat*0.5);if(cs>bestChromaScore){bestChromaScore=cs;bestChroma=bk;}}\n if(score>b" +
+        "estScore){bestScore=score;best=bk;}}\nif(bestChroma)best=bestChroma;\nif(!best){\n try{var ms=document.querySelectorAll('meta[name=\"theme-color\"]');if(ms&&ms.length){var mc=(ms[0].content||'').replace(/^\\s+|\\s+$/g,'');if(/^#[0-9a-fA-F]{6}$/.test(mc))return mc.toLowerCase();if(/^#[0-9a-fA-F]{3}$/.test(mc))return ('#'+mc.charAt(1)+mc.charAt(1)+mc.charAt(2)+mc.charAt(2)+mc.charAt(3)+mc.charAt(3)).toLowerCase();}}catch(e){}\n return '';\n}\nvar R=Math.max(0,Math.min(255,Math.round(best.r/best.w))),G=Math.max(0,Math.min(255,Math.round(best.g/best.w))),B=Math.max(0,Math.min(255,Math.round(best.b/best.w)));\nfunction H(v){var s=v.toString(16);return s.length<2?'0'+s:s;}\nreturn '#'+H(R)+H(G)+H(B);\n}catch(e" +
+        "){return '';}})()\n";
 
     // ------------------------------------------------------------------ 自定义 Drawable
 
