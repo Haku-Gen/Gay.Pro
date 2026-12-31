@@ -9,10 +9,13 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -27,6 +30,10 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
+import android.widget.CheckBox;
+import android.widget.ImageView;
+import android.widget.MediaController;
+import android.widget.VideoView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -43,6 +50,8 @@ import com.android.tools.smali.smali.Smali;
 import com.android.tools.smali.smali.SmaliOptions;
 import com.android.tools.smali.dexlib2.DexFileFactory;
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock;
+import com.reandroid.arsc.chunk.xml.ResXmlElement;
+import org.apache.commons.collections4.Predicate;
 import silong.gay.HotRuntime;
 
 import org.json.JSONArray;
@@ -107,6 +116,7 @@ public final class ApkWorkbench {
         String packageName = "";
         int minSdk = -1;
         int targetSdk = -1;
+        boolean permissionsEdited = false;
         List<String> permissions = new ArrayList<String>();
     }
 
@@ -243,7 +253,7 @@ public final class ApkWorkbench {
             root.addView(head);
 
             TextView sub = new TextView(a);
-            sub.setText(pkg + "\n查看安装包内所有文件，反编译/编辑 smali，改版本号、加权限，重新打包并签名。无需私有目录权限。");
+            sub.setText(pkg + "\n查看安装包内所有文件（图片/视频/音频直接预览），反编译并编辑 smali/资源，勾选增删权限，AI 逆向助手改游戏参数，重新打包并签名。");
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             sub.setTextColor(UiGlass.textSecondary());
             sub.setPadding(dp(2), dp(6), dp(2), dp(8));
@@ -284,6 +294,17 @@ public final class ApkWorkbench {
                 @Override public void run() {
                     if (!prepared) { toast(a, "安装包还未准备好，请稍候"); ensureBaseApkAsync(); return; }
                     openManifestEditDialog();
+                }
+            });
+            addAction("AI 逆向助手（REA 内置技能）", new Runnable() {
+                @Override public void run() {
+                    if (!prepared) { toast(a, "安装包还未准备好，请稍候"); ensureBaseApkAsync(); return; }
+                    ApkAiAssistant.open(a, label, pkg, baseApk, workDir, projectDir,
+                        new Runnable() { @Override public void run() {
+                            if (isAlive() && screen == 0) { apkInfoText = buildApkInfo(); updateMainInfo(); }
+                        } },
+                        new Runnable() { @Override public void run() { doDecompile(); } },
+                        new Runnable() { @Override public void run() { if (isAlive()) showMainScreen(); doRepack(); } });
                 }
             });
             addAction("打包并签名 APK", new Runnable() {
@@ -492,7 +513,8 @@ public final class ApkWorkbench {
                         previewZipEntry(it.relPath, it.name);
                     } else {
                         File f = new File(projectDir, it.relPath);
-                        if (isTextFile(f)) openEditorDialog(f, it.relPath);
+                        if (it.name.equals("AndroidManifest.xml")) { previewLocalFile(f, it.name); }
+                        else if (isTextFile(f)) openEditorDialog(f, it.relPath);
                         else previewLocalFile(f, it.name);
                     }
                 }
@@ -528,7 +550,7 @@ public final class ApkWorkbench {
                 items = new ArrayList<Item>(map.values());
                 sortItems(items);
                 zf.close();
-                if (screenStatus != null) screenStatus.setText("共 " + items.size() + " 项 · 点文本文件可直接预览，Manifest 可查看解码信息");
+                if (screenStatus != null) screenStatus.setText("共 " + items.size() + " 项 · 图片/视频/音频直接预览，文本可预览或编辑，Manifest 可查看解码信息");
             } catch (Throwable t) {
                 if (screenStatus != null) screenStatus.setText("读取 APK 失败：" + t);
             }
@@ -551,7 +573,7 @@ public final class ApkWorkbench {
                 }
             }
             sortItems(items);
-            if (screenStatus != null) screenStatus.setText("共 " + items.size() + " 项 · 文本/smali 可点击编辑，保存后重新打包生效");
+            if (screenStatus != null) screenStatus.setText("共 " + items.size() + " 项 · 文本/smali 点击直接编辑；图片/视频/音频点击直接预览；保存后重新打包生效");
             if (adapter != null) adapter.notifyDataSetChanged();
         }
 
@@ -566,39 +588,301 @@ public final class ApkWorkbench {
 
         // ---------------------------------------------------------- 文件预览/编辑
         void previewZipEntry(String rel, String name) {
+            ZipFile zf = null;
             try {
-                ZipFile zf = new ZipFile(baseApk);
+                zf = new ZipFile(baseApk);
                 ZipEntry e = zf.getEntry(rel);
                 if (e == null) { zf.close(); return; }
-                byte[] data = readZipEntryLimited(zf, e, 700 * 1024);
-                zf.close();
                 String lower = name.toLowerCase(Locale.ROOT);
                 if (rel.equals("AndroidManifest.xml")) {
-                    String txt = manifestSummary(data);
-                    showTextDialog("AndroidManifest.xml（解码信息）", rel, txt);
-                } else if (isTextName(lower) || (rel.startsWith("assets/") && looksText(data))) {
+                    byte[] data = readZipEntryLimited(zf, e, 700 * 1024);
+                    zf.close(); zf = null;
+                    showManifestPreview(data);
+                    return;
+                }
+                if (isImageName(lower) || isVideoName(lower) || isAudioName(lower)) {
+                    File cache = new File(workDir, "preview/" + safeName(rel.replace('/', '_')));
+                    extractZipEntry(zf, e, cache);
+                    zf.close(); zf = null;
+                    previewLocalFile(cache, name);
+                    return;
+                }
+                byte[] data = readZipEntryLimited(zf, e, 700 * 1024);
+                zf.close(); zf = null;
+                if (isTextName(lower) || (rel.startsWith("assets/") && looksText(data))) {
                     String txt = decodeText(data);
                     if (e.getSize() > data.length) txt += "\n\n…（仅显示前 " + formatSize(data.length) + "）";
-                    showTextDialog(name, rel, txt);
+                    final String frel = rel;
+                    showTextDialogAction(name, rel, txt, "编辑此文件", new Runnable() { @Override public void run() { editZipEntry(frel); } });
+                } else if (looksText(data) && data.length <= 200 * 1024) {
+                    showTextDialogAction(name, rel, decodeText(data), "编辑此文件", new Runnable() { @Override public void run() { editZipEntry(rel); } });
                 } else {
-                    showTextDialog(name + "（二进制预览）", rel, "大小：" + formatSize(e.getSize() < 0 ? data.length : e.getSize()) + "\n\n" + hexPreview(data, 512));
+                    showTextDialog(name + "（二进制预览）", rel, "大小：" + formatSize(e.getSize() < 0 ? data.length : e.getSize()) + "\n\n" + hexPreview(data, 512) + "\n\n（只读：这是二进制文件；图片/视频/音频会自动预览。）");
                 }
             } catch (Throwable t) {
+                try { if (zf != null) zf.close(); } catch (Throwable ignore) {}
                 toast(a, "预览失败：" + t);
             }
+        }
+
+        void editZipEntry(String rel) {
+            ZipFile zf = null;
+            try {
+                if (!projectDir.exists()) projectDir.mkdirs();
+                if (!markerFile.isFile()) {
+                    FileOutputStream mf = new FileOutputStream(markerFile, false);
+                    mf.write(String.valueOf(System.currentTimeMillis() - 60000L).getBytes("UTF-8"));
+                    mf.close();
+                    markerFile.setLastModified(System.currentTimeMillis() - 60000L);
+                }
+                zf = new ZipFile(baseApk);
+                ZipEntry e = zf.getEntry(rel);
+                if (e == null) { zf.close(); return; }
+                File dst = new File(projectDir, rel);
+                extractZipEntry(zf, e, dst);
+                zf.close(); zf = null;
+                dst.setLastModified(System.currentTimeMillis());
+                openEditorDialog(dst, rel);
+            } catch (Throwable t) {
+                try { if (zf != null) zf.close(); } catch (Throwable ignore) {}
+                toast(a, "提取编辑失败：" + t);
+            }
+        }
+
+        void showManifestPreview(byte[] data) {
+            String txt = manifestSummary(data);
+            showTextDialogAction("AndroidManifest.xml（解码信息）", "AndroidManifest.xml", txt, "编辑版本号 / 包名 / 权限", new Runnable() {
+                @Override public void run() { openManifestEditDialog(); }
+            });
         }
 
         void previewLocalFile(File f, String name) {
             try {
                 if (f == null || !f.isFile()) return;
+                String lower = f.getName().toLowerCase(Locale.ROOT);
+                if (isImageName(lower)) { showImageDialog(f, name); return; }
+                if (isVideoName(lower)) { showVideoDialog(f, name); return; }
+                if (isAudioName(lower)) { showAudioDialog(f, name); return; }
+                if (f.getName().equals("AndroidManifest.xml")) {
+                    byte[] data = readFileLimited(f, 700 * 1024);
+                    showManifestPreview(data == null ? new byte[0] : data);
+                    return;
+                }
+                byte[] headCheck = readFileLimited(f, 2048);
+                boolean textLike = isTextFile(f) || (f.length() <= 2 * 1024 * 1024 && headCheck != null && looksText(headCheck));
+                if (textLike) {
+                    byte[] data = readFileLimited(f, 700 * 1024);
+                    if (data != null) {
+                        showTextDialogAction(name, relPath(f), decodeText(data), "编辑", new Runnable() { @Override public void run() { openEditorDialog(f, relPath(f)); } });
+                        return;
+                    }
+                }
                 byte[] data = readFileLimited(f, 700 * 1024);
                 if (data == null) { toast(a, "读取失败"); return; }
-                String txt = (f.getName().equals("AndroidManifest.xml")) ? manifestSummary(data) : hexPreview(data, 512);
-                showTextDialog(name + "（二进制）", f.getName(), "大小：" + formatSize(f.length()) + "\n\n" + txt);
+                showTextDialog(name + "（二进制预览）", f.getName(), "大小：" + formatSize(f.length()) + "\n\n" + hexPreview(data, 512));
             } catch (Throwable t) { toast(a, "预览失败：" + t); }
         }
 
+        String relPath(File f) {
+            try {
+                String root = projectDir.getAbsolutePath();
+                String p = f.getAbsolutePath();
+                if (p.startsWith(root)) {
+                    String r = p.substring(root.length());
+                    while (r.startsWith("/") || r.startsWith("\\")) r = r.substring(1);
+                    if (r.length() > 0) return r;
+                }
+            } catch (Throwable ignore) {}
+            return f.getName();
+        }
+
+        void showImageDialog(File f, String label) {
+            try {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+                int w = bounds.outWidth, h = bounds.outHeight;
+                if (w <= 0 || h <= 0) {
+                    byte[] data = readFileLimited(f, 128 * 1024);
+                    showTextDialog(label + "（无法解码为图片）", f.getName(), "大小：" + formatSize(f.length()) + "\n\n" + hexPreview(data == null ? new byte[0] : data, 256));
+                    return;
+                }
+                int sample = 1;
+                while ((w / sample > 1800 || h / sample > 1800) && sample < 16) sample *= 2;
+                BitmapFactory.Options opt = new BitmapFactory.Options();
+                opt.inSampleSize = sample;
+                Bitmap bm = BitmapFactory.decodeFile(f.getAbsolutePath(), opt);
+                if (bm == null) { toast(a, "图片解码失败"); return; }
+                final Dialog d = new Dialog(a);
+                d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                LinearLayout box = new LinearLayout(a);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(14), dp(12), dp(14), dp(10));
+                box.setBackground(UiGlass.roundedDrawable(a, 20f, true));
+                TextView title = new TextView(a);
+                title.setText(label);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+                title.setTextColor(UiGlass.textPrimary());
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                box.addView(title);
+                TextView sub = new TextView(a);
+                sub.setText(w + " × " + h + " · " + formatSize(f.length()) + " · " + f.getName());
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                sub.setTextColor(UiGlass.textSecondary());
+                sub.setPadding(0, dp(3), 0, dp(6));
+                box.addView(sub);
+                ScrollView sv = new ScrollView(a);
+                ImageView iv = new ImageView(a);
+                iv.setAdjustViewBounds(true);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setBackgroundColor(0x33000000);
+                iv.setImageBitmap(bm);
+                sv.addView(iv, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                LinearLayout btns = new LinearLayout(a);
+                btns.setOrientation(LinearLayout.HORIZONTAL);
+                TextView openExt = buildButton(a, "用其他应用打开", false, new Runnable() { @Override public void run() { openFileExternal(f); } });
+                btns.addView(openExt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView close = buildButton(a, "关闭", true, new Runnable() { @Override public void run() { d.dismiss(); } });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.leftMargin = dp(8);
+                btns.addView(close, clp);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                blp.topMargin = dp(8);
+                box.addView(btns, blp);
+                d.setContentView(box);
+                sizeDialog(d, 0.94f, 0.86f);
+                d.show();
+                try { UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
+            } catch (Throwable t) { toast(a, "图片预览失败：" + t); }
+        }
+
+        void showVideoDialog(final File f, String label) {
+            try {
+                final Dialog d = new Dialog(a);
+                d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                LinearLayout box = new LinearLayout(a);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(14), dp(12), dp(14), dp(10));
+                box.setBackground(UiGlass.roundedDrawable(a, 20f, true));
+                TextView title = new TextView(a);
+                title.setText(label);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+                title.setTextColor(UiGlass.textPrimary());
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                box.addView(title);
+                TextView sub = new TextView(a);
+                sub.setText("视频 · " + formatSize(f.length()) + " · " + f.getName());
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                sub.setTextColor(UiGlass.textSecondary());
+                sub.setPadding(0, dp(3), 0, dp(6));
+                box.addView(sub);
+                final VideoView vv = new VideoView(a);
+                vv.setBackgroundColor(Color.BLACK);
+                MediaController mc = new MediaController(a);
+                mc.setAnchorView(vv);
+                vv.setMediaController(mc);
+                vv.setVideoPath(f.getAbsolutePath());
+                vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {
+                    @Override public void onPrepared(MediaPlayer mp) { try { vv.start(); } catch (Throwable ignore) {} }
+                });
+                vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
+                    @Override public boolean onError(MediaPlayer mp, int what, int extra) { toast(a, "视频无法播放（格式 " + what + "/" + extra + "）"); return true; }
+                });
+                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+                vlp.topMargin = dp(4);
+                box.addView(vv, vlp);
+                LinearLayout btns = new LinearLayout(a);
+                btns.setOrientation(LinearLayout.HORIZONTAL);
+                TextView openExt = buildButton(a, "用其他应用打开", false, new Runnable() { @Override public void run() { openFileExternal(f); } });
+                btns.addView(openExt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView close = buildButton(a, "关闭", true, new Runnable() { @Override public void run() { d.dismiss(); } });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.leftMargin = dp(8);
+                btns.addView(close, clp);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                blp.topMargin = dp(8);
+                box.addView(btns, blp);
+                d.setContentView(box);
+                d.setOnDismissListener(new DialogInterface.OnDismissListener() { @Override public void onDismiss(DialogInterface di) { try { vv.stopPlayback(); } catch (Throwable ignore) {} } });
+                sizeDialog(d, 0.94f, 0.84f);
+                d.show();
+                try { UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
+            } catch (Throwable t) { toast(a, "视频打开失败：" + t); }
+        }
+
+        void showAudioDialog(final File f, String label) {
+            try {
+                final Dialog d = new Dialog(a);
+                d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                LinearLayout box = new LinearLayout(a);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(16), dp(14), dp(16), dp(12));
+                box.setBackground(UiGlass.roundedDrawable(a, 20f, true));
+                TextView title = new TextView(a);
+                title.setText(label);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+                title.setTextColor(UiGlass.textPrimary());
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                box.addView(title);
+                final TextView sub = new TextView(a);
+                sub.setText("音频 · " + formatSize(f.length()) + " · " + f.getName());
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                sub.setTextColor(UiGlass.textSecondary());
+                sub.setPadding(0, dp(5), 0, dp(8));
+                box.addView(sub);
+                final MediaPlayer mp = new MediaPlayer();
+                final boolean[] prepared = new boolean[]{false};
+                final boolean[] playing = new boolean[]{false};
+                try { mp.setDataSource(f.getAbsolutePath()); mp.prepare(); prepared[0] = true; } catch (Throwable te) { sub.setText("音频无法解码：" + te); }
+                final TextView play = buildButton(a, "播放", true, new Runnable() { @Override public void run() {
+                    try {
+                        if (!prepared[0]) { toast(a, "音频无法播放"); return; }
+                        if (playing[0]) { mp.pause(); playing[0] = false; } else { mp.start(); playing[0] = true; }
+                    } catch (Throwable te) { toast(a, "播放失败：" + te); }
+                } });
+                box.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                LinearLayout btns = new LinearLayout(a);
+                btns.setOrientation(LinearLayout.HORIZONTAL);
+                TextView openExt = buildButton(a, "用其他应用打开", false, new Runnable() { @Override public void run() { openFileExternal(f); } });
+                btns.addView(openExt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView close = buildButton(a, "关闭", true, new Runnable() { @Override public void run() { d.dismiss(); } });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.leftMargin = dp(8);
+                btns.addView(close, clp);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                blp.topMargin = dp(8);
+                box.addView(btns, blp);
+                d.setContentView(box);
+                d.setOnDismissListener(new DialogInterface.OnDismissListener() { @Override public void onDismiss(DialogInterface di) { try { mp.release(); } catch (Throwable ignore) {} } });
+                sizeDialog(d, 0.92f, 0.46f);
+                d.show();
+                try { UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
+            } catch (Throwable t) { toast(a, "音频打开失败：" + t); }
+        }
+
+        void openFileExternal(File f) {
+            try {
+                Uri u = fileProviderUri(a, f);
+                if (u == null) { toast(a, "无法生成文件 URI，不能调用外部应用"); return; }
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(u, guessMime(f.getName()));
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                a.startActivity(i);
+            } catch (Throwable t) { toast(a, "没有可用的其他应用：" + t); }
+        }
+
         void showTextDialog(String titleText, String subText, String content) {
+            showTextDialogAction(titleText, subText, content, null, null);
+        }
+
+        void showTextDialogAction(String titleText, String subText, String content, String actionLabel, final Runnable action) {
             final Dialog d = new Dialog(a);
             d.requestWindowFeature(Window.FEATURE_NO_TITLE);
             LinearLayout box = new LinearLayout(a);
@@ -630,10 +914,19 @@ public final class ApkWorkbench {
             body.setBackground(boxBg());
             sv.addView(body);
             box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            LinearLayout btns = new LinearLayout(a);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            if (actionLabel != null && action != null) {
+                TextView act = buildButton(a, actionLabel, true, new Runnable() { @Override public void run() { d.dismiss(); action.run(); } });
+                btns.addView(act, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+            }
             TextView close = buildButton(a, "关闭", true, new Runnable() { @Override public void run() { d.dismiss(); } });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (btns.getChildCount() > 0) clp.leftMargin = dp(8);
+            btns.addView(close, clp);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             blp.topMargin = dp(8);
-            box.addView(close, blp);
+            box.addView(btns, blp);
             d.setContentView(box);
             sizeDialog(d, 0.94f, 0.84f);
             d.show();
@@ -684,6 +977,7 @@ public final class ApkWorkbench {
                             logText = logText + "\n已保存：" + rel;
                             toast(a, "已保存：" + rel + "（重新打包时生效）");
                             d.dismiss();
+                            if (screen == 2 && isAlive()) loadProjectItems();
                         } catch (Throwable t) { toast(a, "保存失败：" + t); }
                     }
                 });
@@ -831,45 +1125,104 @@ public final class ApkWorkbench {
             final EditText edTarget = labeledInput(form, "目标 SDK（targetSdk，留空不改）", cfg.targetSdk > 0 ? String.valueOf(cfg.targetSdk) : "", false);
             edTarget.setInputType(InputType.TYPE_CLASS_NUMBER);
 
-            TextView permLabel = new TextView(a);
-            permLabel.setText("权限（每行一个，保存后在原权限基础上追加；删除已有权限暂不支持）");
-            permLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            permLabel.setTextColor(UiGlass.textSecondary());
-            permLabel.setPadding(0, dp(8), 0, dp(4));
-            form.addView(permLabel);
-            final EditText edPerms = new EditText(a);
-            StringBuilder psb = new StringBuilder();
-            for (String p : cfg.permissions) { if (psb.length() > 0) psb.append("\n"); psb.append(p); }
-            edPerms.setText(psb.toString());
-            edPerms.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            edPerms.setTypeface(Typeface.MONOSPACE);
-            edPerms.setTextColor(UiGlass.textPrimary());
-            edPerms.setBackground(boxBg());
-            edPerms.setPadding(dp(8), dp(8), dp(8), dp(8));
-            edPerms.setGravity(Gravity.TOP | Gravity.START);
-            edPerms.setMinLines(4);
-            edPerms.setMaxLines(8);
-            edPerms.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            form.addView(edPerms, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110)));
+            final TextView permCount = new TextView(a);
+            permCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            permCount.setTextColor(UiGlass.textPrimary());
+            permCount.setPadding(0, dp(10), 0, dp(4));
+            form.addView(permCount);
 
-            LinearLayout quick = new LinearLayout(a);
-            quick.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            qlp.topMargin = dp(6);
-            addPermQuick(quick, edPerms, "＋网络", new String[]{"android.permission.INTERNET"});
-            addPermQuick(quick, edPerms, "＋存储", new String[]{"android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"});
-            addPermQuick(quick, edPerms, "＋相机", new String[]{"android.permission.CAMERA"});
-            addPermQuick(quick, edPerms, "＋麦", new String[]{"android.permission.RECORD_AUDIO"});
-            form.addView(quick, qlp);
-            LinearLayout quick2 = new LinearLayout(a);
-            quick2.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams q2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            q2lp.topMargin = dp(6);
-            addPermQuick(quick2, edPerms, "＋定位", new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"});
-            addPermQuick(quick2, edPerms, "＋所有文件", new String[]{"android.permission.MANAGE_EXTERNAL_STORAGE"});
-            addPermQuick(quick2, edPerms, "＋悬浮窗", new String[]{"android.permission.SYSTEM_ALERT_WINDOW"});
-            addPermQuick(quick2, edPerms, "＋通知", new String[]{"android.permission.POST_NOTIFICATIONS"});
-            form.addView(quick2, q2lp);
+            final java.util.LinkedHashMap<String, Boolean> permState = new java.util.LinkedHashMap<String, Boolean>();
+            for (String p : cfg.permissions) if (p != null && p.trim().length() > 0) permState.put(p.trim(), Boolean.TRUE);
+            final LinearLayout permList = new LinearLayout(a);
+            permList.setOrientation(LinearLayout.VERTICAL);
+            final Runnable updateCount = new Runnable() {
+                @Override public void run() {
+                    int n = 0;
+                    for (Boolean b : permState.values()) if (Boolean.TRUE.equals(b)) n++;
+                    permCount.setText("应用权限（勾选=添加/保留，取消=删除）· 当前选中 " + n + " 项");
+                }
+            };
+
+            TextView exLabel = new TextView(a);
+            exLabel.setText("① 当前 APK 已申请的权限（点一下即可取消/恢复）");
+            exLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            exLabel.setTextColor(UiGlass.textSecondary());
+            exLabel.setPadding(0, dp(6), 0, dp(4));
+            form.addView(exLabel);
+            final List<String> existingPerms = new ArrayList<String>(permState.keySet());
+            if (existingPerms.isEmpty()) {
+                TextView none = new TextView(a);
+                none.setText("当前 APK 没有声明任何权限，可在下面勾选添加。");
+                none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                none.setTextColor(UiGlass.textSecondary());
+                none.setPadding(dp(4), dp(4), dp(4), dp(4));
+                form.addView(none);
+            } else {
+                for (String perm : existingPerms) addPermCheck(permList, perm, true, permState, updateCount);
+            }
+
+            TextView addLabel = new TextView(a);
+            addLabel.setText("② 常用权限（未申请的勾选即添加）");
+            addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            addLabel.setTextColor(UiGlass.textSecondary());
+            addLabel.setPadding(0, dp(10), 0, dp(4));
+            form.addView(addLabel);
+            String[] commonPerms = new String[]{
+                    "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
+                    "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE",
+                    "android.permission.MANAGE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_MEDIA_VIDEO", "android.permission.CAMERA",
+                    "android.permission.RECORD_AUDIO", "android.permission.ACCESS_FINE_LOCATION",
+                    "android.permission.ACCESS_COARSE_LOCATION", "android.permission.POST_NOTIFICATIONS",
+                    "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.REQUEST_INSTALL_PACKAGES",
+                    "android.permission.VIBRATE", "android.permission.WAKE_LOCK",
+                    "android.permission.FOREGROUND_SERVICE", "android.permission.QUERY_ALL_PACKAGES",
+                    "android.permission.READ_CONTACTS", "android.permission.READ_PHONE_STATE",
+                    "android.permission.BLUETOOTH_CONNECT", "android.permission.WRITE_SETTINGS"
+            };
+            for (String perm : commonPerms) {
+                if (!permState.containsKey(perm)) { permState.put(perm, Boolean.FALSE); addPermCheck(permList, perm, false, permState, updateCount); }
+            }
+            form.addView(permList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView customLabel = new TextView(a);
+            customLabel.setText("③ 添加自定义权限（如 android.permission.Xxx）");
+            customLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            customLabel.setTextColor(UiGlass.textSecondary());
+            customLabel.setPadding(0, dp(10), 0, dp(4));
+            form.addView(customLabel);
+            LinearLayout customRow = new LinearLayout(a);
+            customRow.setOrientation(LinearLayout.HORIZONTAL);
+            final EditText edCustomPerm = new EditText(a);
+            edCustomPerm.setHint("android.permission.XXX");
+            edCustomPerm.setSingleLine(true);
+            edCustomPerm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            edCustomPerm.setTextColor(UiGlass.textPrimary());
+            edCustomPerm.setBackground(boxBg());
+            edCustomPerm.setPadding(dp(8), dp(8), dp(8), dp(8));
+            customRow.addView(edCustomPerm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView addCustom = buildButton(a, "＋ 勾选添加", false, new Runnable() {
+                @Override public void run() {
+                    String p = edCustomPerm.getText().toString().trim();
+                    if (p.length() == 0) return;
+                    if (!p.contains(".")) { toast(a, "权限格式不正确：" + p); return; }
+                    if (permState.containsKey(p)) {
+                        if (!Boolean.TRUE.equals(permState.get(p))) { permState.put(p, Boolean.TRUE); permList.addView(newPermCheck(p, true, permState, updateCount)); }
+                        edCustomPerm.setText("");
+                        updateCount.run();
+                        return;
+                    }
+                    permState.put(p, Boolean.TRUE);
+                    permList.addView(newPermCheck(p, true, permState, updateCount));
+                    edCustomPerm.setText("");
+                    updateCount.run();
+                }
+            });
+            LinearLayout.LayoutParams aclp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            aclp.leftMargin = dp(6);
+            customRow.addView(addCustom, aclp);
+            form.addView(customRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            updateCount.run();
 
             sv.addView(form);
             box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -890,15 +1243,9 @@ public final class ApkWorkbench {
                         if (ms.length() > 0) out.minSdk = Integer.parseInt(ms.replaceAll("[^0-9]", ""));
                         String ts = edTarget.getText().toString().trim();
                         if (ts.length() > 0) out.targetSdk = Integer.parseInt(ts.replaceAll("[^0-9]", ""));
-                        String[] lines = edPerms.getText().toString().split("\\r?\\n");
-                        Set<String> seen = new HashSet<String>();
-                        for (String line : lines) {
-                            String p = line.trim();
-                            if (p.length() == 0) continue;
-                            if (!p.startsWith("android.permission.") && !p.startsWith("com.") && !p.contains(".")) {
-                                toast(a, "权限格式不正确：" + p); return;
-                            }
-                            if (seen.add(p)) out.permissions.add(p);
+                        out.permissionsEdited = true;
+                        for (Map.Entry<String, Boolean> en : permState.entrySet()) {
+                            if (Boolean.TRUE.equals(en.getValue())) out.permissions.add(en.getKey());
                         }
                         saveCfg(out);
                         appendLog("已保存版本/权限配置：versionName=" + out.versionName + " versionCode=" + out.versionCode + " 权限 " + out.permissions.size() + " 项");
@@ -918,6 +1265,32 @@ public final class ApkWorkbench {
             sizeDialog(d, 0.94f, 0.86f);
             d.show();
             try { UiGlass.applyWindowBlur(d); } catch (Throwable ignore) {}
+        }
+
+        CheckBox newPermCheck(final String perm, boolean checked, final java.util.LinkedHashMap<String, Boolean> state, final Runnable updateCount) {
+            final CheckBox cb = new CheckBox(a);
+            cb.setText(perm);
+            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            cb.setTextColor(UiGlass.textPrimary());
+            cb.setChecked(checked);
+            cb.setTag(perm);
+            cb.setPadding(dp(4), dp(4), dp(4), dp(4));
+            cb.setBackground(boxBg());
+            cb.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
+                    state.put(perm, Boolean.valueOf(isChecked));
+                    updateCount.run();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(4);
+            cb.setLayoutParams(lp);
+            return cb;
+        }
+
+        void addPermCheck(LinearLayout parent, final String perm, boolean checked, final java.util.LinkedHashMap<String, Boolean> state, final Runnable updateCount) {
+            CheckBox cb = newPermCheck(perm, checked, state, updateCount);
+            parent.addView(cb);
         }
 
         void addPermQuick(LinearLayout row, final EditText target, String label, final String[] perms) {
@@ -971,8 +1344,9 @@ public final class ApkWorkbench {
                 c.minSdk = o.optInt("minSdk", orig.minSdk);
                 c.targetSdk = o.optInt("targetSdk", orig.targetSdk);
                 JSONArray arr = o.optJSONArray("permissions");
+                c.permissionsEdited = o.optBoolean("permissionsEdited", arr != null);
                 if (arr != null) for (int i = 0; i < arr.length(); i++) c.permissions.add(arr.optString(i, ""));
-                if (c.permissions.isEmpty()) c.permissions.addAll(orig.permissions);
+                if (!c.permissionsEdited) c.permissions.addAll(orig.permissions);
                 return c;
             } catch (Throwable t) { return orig; }
         }
@@ -1012,6 +1386,7 @@ public final class ApkWorkbench {
             JSONArray arr = new JSONArray();
             for (String p : c.permissions) arr.put(p);
             o.put("permissions", arr);
+            o.put("permissionsEdited", c.permissionsEdited);
             FileOutputStream fos = new FileOutputStream(configFile, false);
             fos.write(o.toString(2).getBytes("UTF-8"));
             fos.close();
@@ -1033,13 +1408,24 @@ public final class ApkWorkbench {
             if (c.versionCode >= 0) m.setVersionCode(c.versionCode);
             if (c.minSdk > 0) m.setMinSdkVersion(c.minSdk);
             if (c.targetSdk > 0) m.setTargetSdkVersion(c.targetSdk);
+            final Set<String> want = new HashSet<String>();
+            for (String p : c.permissions) { if (p != null) { p = p.trim(); if (p.length() > 0) want.add(p); } }
+            try {
+                ResXmlElement manEl = m.getManifestElement();
+                if (manEl != null) manEl.removeElementsIf(new Predicate<ResXmlElement>() {
+                    @Override public boolean evaluate(ResXmlElement e) {
+                        if (e == null || !e.equalsName("uses-permission")) return false;
+                        String n = AndroidManifestBlock.getAndroidNameValue(e);
+                        return n != null && !want.contains(n.trim());
+                    }
+                });
+            } catch (Throwable ignore) {}
             Set<String> existing = new HashSet<String>();
             try {
                 List<?> raw = m.getUsesPermissions();
                 if (raw != null) for (Object o : raw) existing.add(String.valueOf(o).trim());
             } catch (Throwable ignore) {}
-            for (String p : c.permissions) {
-                p = p == null ? "" : p.trim();
+            for (String p : want) {
                 if (p.length() > 0 && !existing.contains(p)) {
                     m.addUsesPermission(p);
                     existing.add(p);
@@ -1460,6 +1846,33 @@ public final class ApkWorkbench {
         return "smali_classes" + mid;
     }
 
+    private static boolean isImageName(String lower) {
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".gif")
+                || lower.endsWith(".webp") || lower.endsWith(".bmp") || lower.endsWith(".ico") || lower.endsWith(".heic") || lower.endsWith(".avif");
+    }
+
+    private static boolean isVideoName(String lower) {
+        return lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".3gp")
+                || lower.endsWith(".avi") || lower.endsWith(".mov") || lower.endsWith(".m4v") || lower.endsWith(".flv") || lower.endsWith(".ts") || lower.endsWith(".mpg") || lower.endsWith(".mpeg");
+    }
+
+    private static boolean isAudioName(String lower) {
+        return lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".ogg") || lower.endsWith(".m4a")
+                || lower.endsWith(".aac") || lower.endsWith(".flac") || lower.endsWith(".opus") || lower.endsWith(".mid") || lower.endsWith(".midi");
+    }
+
+    private static String guessMime(String name) {
+        String l = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (isImageName(l)) return l.endsWith(".png") ? "image/png" : (l.endsWith(".gif") ? "image/gif" : (l.endsWith(".webp") ? "image/webp" : "image/jpeg"));
+        if (isVideoName(l)) return "video/*";
+        if (isAudioName(l)) return "audio/*";
+        if (l.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (l.endsWith(".pdf")) return "application/pdf";
+        if (l.endsWith(".txt") || l.endsWith(".log") || l.endsWith(".md")) return "text/plain";
+        if (l.endsWith(".html") || l.endsWith(".htm")) return "text/html";
+        return "*/*";
+    }
+
     private static boolean isTextName(String lower) {
         if (lower.equals("readme") || lower.equals("license") || lower.equals("notice")) return true;
         String[] exts = new String[]{".txt", ".json", ".xml", ".html", ".htm", ".css", ".js", ".mjs", ".ts",
@@ -1475,9 +1888,9 @@ public final class ApkWorkbench {
         if (lower.equals("androidmanifest.xml")) return false;
         if (isDexName(name)) return false;
         if (lower.startsWith("res/") && lower.endsWith(".xml")) return false;
-        if (lower.endsWith(".so") || lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
-                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".arsc") || lower.endsWith(".dex")) return false;
-        return isTextName(lower) || lower.startsWith("assets/");
+        if (lower.endsWith(".so") || lower.endsWith(".arsc") || lower.endsWith(".dex")) return false;
+        if (isTextName(lower) || lower.startsWith("assets/")) return true;
+        return isImageName(lower) || isVideoName(lower) || isAudioName(lower) || lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".woff") || lower.endsWith(".woff2");
     }
 
     private static boolean hasSmaliModifiedAfter(File dir, long marker) {

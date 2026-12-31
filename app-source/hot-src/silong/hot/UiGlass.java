@@ -133,9 +133,10 @@ public final class UiGlass {
                 sManualColor = normalizeColor(sp.getInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR));
                 // 11.3.16d：自动适配网页颜色改为默认开启；旧版本（旧默认是关闭，且曾被手动选色误关）升级后一次性迁移为开启，之后仍由用户手动开关决定。
                 int autoVer = sp.getInt(KEY_AUTO_VER, 1);
-                if (autoVer < 2) {
+                if (autoVer < 3) {
+                    // 11.3.17：修复旧版取色失效后“自动适配被卡在关闭/手动紫色”的问题：升级到新取色逻辑时一次性恢复默认开启，之后仍可由用户手动关闭。
                     sAutoTheme = true;
-                    sp.edit().putBoolean(KEY_AUTO_THEME, true).putInt(KEY_AUTO_VER, 2).apply();
+                    sp.edit().putBoolean(KEY_AUTO_THEME, true).putInt(KEY_AUTO_VER, 3).apply();
                 } else {
                     sAutoTheme = sp.getBoolean(KEY_AUTO_THEME, true);
                 }
@@ -173,8 +174,11 @@ public final class UiGlass {
     /** 当前实际生效的基调色：自动适配开启且已取到网页色时用网页色，否则用用户手动色。 */
     public static int currentBaseColor() {
         ensureInit();
-        int auto = sAutoColor;
-        if (sAutoTheme && auto != 0) return auto;
+        if (sAutoTheme) {
+            int auto = sAutoColor;
+            // 自动适配开启但当前页面还没取到颜色（或正在加载/跳转）时用默认黑色，不回退到旧的手动色，避免莫名闪紫/闪旧色。
+            return auto != 0 ? auto : DEFAULT_BASE_COLOR;
+        }
         return sManualColor;
     }
 
@@ -234,7 +238,7 @@ public final class UiGlass {
             startAutoPolling();
         }
         Context ctx = sApp != null ? sApp : c;
-        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_THEME, on).putInt(KEY_AUTO_VER, 2).apply(); } catch (Throwable ignore) {}
+        try { if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_THEME, on).putInt(KEY_AUTO_VER, 3).apply(); } catch (Throwable ignore) {}
         notifyBaseChanged();
         if (on) {
             Activity a = autoActivity();
@@ -291,7 +295,7 @@ public final class UiGlass {
         try {
             if (ctx != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putInt(KEY_OPACITY, DEFAULT_OPACITY).putInt(KEY_BLUR, DEFAULT_BLUR).putInt(KEY_OPACITY_VER, 2)
-                    .putInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR).putBoolean(KEY_AUTO_THEME, true).putInt(KEY_AUTO_VER, 2).apply();
+                    .putInt(KEY_BASE_COLOR, DEFAULT_BASE_COLOR).putBoolean(KEY_AUTO_THEME, true).putInt(KEY_AUTO_VER, 3).apply();
         } catch (Throwable ignore) {}
         notifyBaseChanged();
         // 恢复默认后自动适配为开启状态：立即开始实时取色并马上生效。
@@ -1098,9 +1102,17 @@ public final class UiGlass {
 
     private static Object getField(Object o, String name) throws Exception {
         if (o == null) return null;
-        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
-        f.setAccessible(true);
-        return f.get(o);
+        Class<?> c = o.getClass();
+        while (c != null) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(o);
+            } catch (NoSuchFieldException ignore) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private static WebView currentWebView(Activity a) {

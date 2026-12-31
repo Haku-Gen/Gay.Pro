@@ -86,6 +86,102 @@ public final class TavernServer {
     public static int getPort() { return port; }
     public static boolean isRunning() { return port > 0; }
 
+    /** APK 工坊 AI 逆向助手：列出已导入的本地模型（不扫描公共目录）。 */
+    public static JSONObject aiModels() {
+        try { return app == null ? new JSONObject() : modelsJson(); } catch (Throwable t) { return new JSONObject(); }
+    }
+
+    /** APK 工坊 AI 逆向助手：载入指定本地 GGUF 模型。 */
+    public static JSONObject aiLoadModel(File f, int ctx, int threads) {
+        JSONObject r = new JSONObject();
+        try {
+            if (app == null) { r.put("ok", false); r.put("error", "本地服务未初始化"); return r; }
+            if (f == null || !f.isFile()) { r.put("ok", false); r.put("error", "模型文件不存在"); return r; }
+            boolean ok;
+            synchronized (GEN_LOCK) { ok = loadModel(f, clamp(ctx, 1024, 8192), clamp(threads, 1, 8)); }
+            r.put("ok", ok);
+            r.put("id", loadedId);
+            if (!ok) r.put("error", loadError == null || loadError.isEmpty() ? "加载失败" : loadError);
+        } catch (Throwable t) { try { r.put("ok", false); r.put("error", String.valueOf(t)); } catch (Throwable ignore) {} }
+        return r;
+    }
+
+    /**
+     * APK 工坊 AI 逆向助手：单轮补全。apiBase 非空走远程 OpenAI 兼容接口；否则走已加载的本地 GGUF 模型。
+     * 与酒馆角色扮演包装无关，原样发送系统提示词与用户任务。
+     */
+    public static String aiComplete(String system, String user, String apiBase, String apiKey, String apiModel, int maxTokens, float temperature) throws Exception {
+        if (app == null) throw new Exception("本地服务未初始化，请先打开一次应用");
+        apiBase = apiBase == null ? "" : apiBase.trim();
+        if (!apiBase.isEmpty()) {
+            String url = apiBase;
+            while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+            if (!url.endsWith("/chat/completions")) url = url + "/chat/completions";
+            JSONObject payload = new JSONObject();
+            payload.put("model", apiModel == null ? "" : apiModel.trim());
+            JSONArray msgs = new JSONArray();
+            JSONObject sm = new JSONObject(); sm.put("role", "system"); sm.put("content", system == null ? "" : system); msgs.put(sm);
+            JSONObject um = new JSONObject(); um.put("role", "user"); um.put("content", user == null ? "" : user); msgs.put(um);
+            payload.put("messages", msgs);
+            payload.put("stream", false);
+            payload.put("temperature", temperature);
+            payload.put("max_tokens", maxTokens > 0 ? maxTokens : 4096);
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(300000);
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                if (apiKey != null && !apiKey.trim().isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", "SilongApkAi/1.0");
+                byte[] data = payload.toString().getBytes("UTF-8");
+                conn.setFixedLengthStreamingMode(data.length);
+                OutputStream os = conn.getOutputStream(); os.write(data); os.flush(); os.close();
+                int code = conn.getResponseCode();
+                InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                if (is != null) { byte[] b = new byte[8192]; int n; while ((n = is.read(b)) > 0 && bos.size() < 8 * 1024 * 1024) bos.write(b, 0, n); is.close(); }
+                String text = new String(bos.toByteArray(), "UTF-8");
+                if (code >= 400) throw new Exception("接口 HTTP " + code + "：" + (text.length() > 500 ? text.substring(0, 500) : text));
+                JSONObject obj = new JSONObject(text);
+                if (obj.has("error")) throw new Exception("接口返回错误：" + obj.opt("error"));
+                JSONArray choices = obj.optJSONArray("choices");
+                if (choices != null && choices.length() > 0) {
+                    JSONObject c0 = choices.optJSONObject(0);
+                    JSONObject msg = c0 == null ? null : c0.optJSONObject("message");
+                    String content = msg == null ? "" : extractText(msg.opt("content"));
+                    if (content == null) content = "";
+                    if (content.isEmpty() && c0 != null) content = extractText(c0.opt("text"));
+                    return content;
+                }
+                return extractText(obj.opt("content"));
+            } finally { try { if (conn != null) conn.disconnect(); } catch (Throwable ignore) {} }
+        }
+        LocalLlm l = llm();
+        if (l == null || !l.isLoaded()) throw new Exception("本地模型尚未加载：请在「上传/加载本地模型」里导入并载入 GGUF");
+        final CountDownLatch done = new CountDownLatch(1);
+        final StringBuilder raw = new StringBuilder();
+        final String[] err = new String[]{null};
+        int threads = clamp(prefs().getInt("threads", defaultThreads()), 1, 8);
+        synchronized (GEN_LOCK) {
+            try {
+                l.generate(system == null ? "" : system, (user == null ? "" : user) + "\n/no_think", maxTokens > 0 ? Math.min(maxTokens, 4096) : 4096, temperature, 0.9f, threads, new LocalLlm.Callback() {
+                    @Override public void onToken(String s) { if (s != null) raw.append(s); }
+                    @Override public void onError(String s) { err[0] = s == null ? "本地模型生成失败" : s; done.countDown(); }
+                    @Override public void onDone(int code, boolean cancelled) { done.countDown(); }
+                });
+            } catch (Throwable t) { err[0] = String.valueOf(t); done.countDown(); }
+            try { done.await(6, TimeUnit.MINUTES); } catch (Throwable ignore) {}
+        }
+        if (err[0] != null && raw.length() == 0) throw new Exception(err[0]);
+        String out = cleanVisible(raw.toString(), false).replace("/no_think", "").trim();
+        if (out.isEmpty()) throw new Exception(err[0] != null ? err[0] : "本地模型没有返回可见内容");
+        return out;
+    }
+
     public static void ensure(Context ctx) {
         if (ctx == null) return;
         app = ctx.getApplicationContext();
