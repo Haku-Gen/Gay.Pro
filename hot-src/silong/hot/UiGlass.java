@@ -310,8 +310,22 @@ public final class UiGlass {
         return (Color.red(c) * 299f + Color.green(c) * 587f + Color.blue(c) * 114f) / 1000f;
     }
 
+    /** 感知相对亮度（sRGB 线性化后按 0.2126/0.7152/0.0722 加权，0~1）。 */
+    public static float relativeLuminance(int c) {
+        float r = Color.red(c) / 255f, g = Color.green(c) / 255f, b = Color.blue(c) / 255f;
+        r = r <= 0.04045f ? r / 12.92f : (float) Math.pow((r + 0.055f) / 1.055f, 2.4f);
+        g = g <= 0.04045f ? g / 12.92f : (float) Math.pow((g + 0.055f) / 1.055f, 2.4f);
+        b = b <= 0.04045f ? b / 12.92f : (float) Math.pow((b + 0.055f) / 1.055f, 2.4f);
+        return 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    }
+
+    /** 任意颜色是否属于「明亮/浅色」：是则用黑字黑图标，否则用白字白图标。 */
+    public static boolean isLightColor(int c) {
+        return relativeLuminance(c) > 0.23f;
+    }
+
     public static boolean isLightBase() {
-        return luminance(currentBaseColor()) > 156f;
+        return isLightColor(currentBaseColor());
     }
 
     public static int mixColor(int a, int b, float t) {
@@ -325,27 +339,24 @@ public final class UiGlass {
                 Math.round(ab + (bb - ab) * t));
     }
 
-    /** 主文字色：深色基调用近白，浅色基调（白/浅绿/浅黄等）自动换成深色字，保证看得清。 */
+    /** 主文字色：浅色基调（白/浅绿/浅黄/亮绿等）自动变黑，深色基调自动变白。 */
     public static int textPrimary() {
-        return isLightBase() ? 0xFF16181D : 0xFFF2F2F4;
+        return isLightBase() ? 0xFF000000 : 0xFFFFFFFF;
     }
 
+    /** 次要文字：浅色基调用深灰黑，深色基调用浅灰白。 */
     public static int textSecondary() {
-        return isLightBase() ? 0xFF4A4E57 : 0xFFBFC2C9;
+        return isLightBase() ? 0xCC000000 : 0xCCFFFFFF;
     }
 
+    /** 图标色：浅色基调纯黑，深色基调纯白。 */
     public static int textIcon() {
-        return isLightBase() ? 0xFF2A2D34 : 0xFFD6D8DE;
+        return isLightBase() ? 0xFF000000 : 0xFFFFFFFF;
     }
 
-    /** 强调/数值文字：默认黑色基调时保持原来的浅灰白；选了彩色时自动变成同色系的亮色（浅基调则同色系深色）。 */
+    /** 强调/数值文字：与主文字同色，浅基调黑、深基调白，不再额外染色。 */
     public static int textAccent() {
-        int base = currentBaseColor();
-        int r = Color.red(base), g = Color.green(base), b = Color.blue(base);
-        int sat = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
-        if (sat < 24) return textPrimary();
-        if (isLightBase()) return mixColor(base, 0xFF000000, 0.55f);
-        return mixColor(base, 0xFFFFFFFF, 0.64f);
+        return textPrimary();
     }
 
     /** 图标/文字用的主次色。 */
@@ -478,11 +489,15 @@ public final class UiGlass {
         }
     }
 
-    /** 主题色变化后，把已打开弹窗里的文字按「主文字/次要文字/强调值」重新上色。 */
+    /** 主题色变化后，把已打开弹窗里的文字、输入框、图标、开关/滑条按新的明暗重新上色。 */
     public static void retintTree(View v) {
         if (v == null) return;
         try {
-            if (v instanceof TextView && !(v instanceof EditText)) {
+            if (v instanceof EditText) {
+                EditText et = (EditText) v;
+                et.setTextColor(textPrimary());
+                try { et.setHintTextColor(textSecondary()); } catch (Throwable ignore) {}
+            } else if (v instanceof TextView) {
                 TextView tv = (TextView) v;
                 CharSequence cs = tv.getText();
                 String t = cs == null ? "" : cs.toString().trim();
@@ -494,6 +509,40 @@ public final class UiGlass {
                 else if (small) col = textSecondary();
                 else col = textPrimary();
                 tv.setTextColor(col);
+            }
+            if (v instanceof ImageView) {
+                ImageView iv = (ImageView) v;
+                try { if (iv.getColorFilter() != null) iv.setColorFilter(textIcon()); } catch (Throwable ignore) {}
+                try {
+                    if (Build.VERSION.SDK_INT >= 21 && iv.getImageTintList() != null) {
+                        iv.setImageTintList(ColorStateList.valueOf(textIcon()));
+                    }
+                } catch (Throwable ignore) {}
+            }
+            if (v instanceof CompoundButton) {
+                CompoundButton cb = (CompoundButton) v;
+                try { cb.setTextColor(textPrimary()); } catch (Throwable ignore) {}
+                if (v instanceof android.widget.Switch) {
+                    android.widget.Switch sw = (android.widget.Switch) v;
+                    int onCol = textPrimary(), offCol = textSecondary();
+                    try {
+                        sw.setThumbTintList(new ColorStateList(
+                                new int[][]{ new int[]{android.R.attr.state_checked}, new int[0] },
+                                new int[]{onCol, offCol}));
+                        sw.setTrackTintList(new ColorStateList(
+                                new int[][]{ new int[]{android.R.attr.state_checked}, new int[0] },
+                                new int[]{Color.argb(0x88, Color.red(onCol), Color.green(onCol), Color.blue(onCol)),
+                                        Color.argb(0x44, Color.red(offCol), Color.green(offCol), Color.blue(offCol))}));
+                    } catch (Throwable ignore) {}
+                } else if (Build.VERSION.SDK_INT >= 21) {
+                    try { cb.setButtonTintList(ColorStateList.valueOf(textIcon())); } catch (Throwable ignore) {}
+                }
+            }
+            if (v instanceof android.widget.SeekBar) {
+                android.widget.SeekBar sb = (android.widget.SeekBar) v;
+                try { sb.setProgressTintList(ColorStateList.valueOf(textPrimary())); } catch (Throwable ignore) {}
+                try { sb.setThumbTintList(ColorStateList.valueOf(textPrimary())); } catch (Throwable ignore) {}
+                try { sb.setProgressBackgroundTintList(ColorStateList.valueOf(isLightBase() ? 0x33000000 : 0x33FFFFFF)); } catch (Throwable ignore) {}
             }
             if (v instanceof ViewGroup) {
                 ViewGroup g = (ViewGroup) v;
@@ -932,15 +981,17 @@ public final class UiGlass {
             if (v instanceof CompoundButton) {
                 try {
                     CompoundButton cb = (CompoundButton) v;
-                    int cur = cb.getCurrentTextColor();
-                    if (isPurple(cur)) cb.setTextColor(textPrimary());
+                    cb.setTextColor(textPrimary());
                 } catch (Throwable ignore) {}
             }
             if (v instanceof ImageView) {
-                // 原生图标若被染成紫色，换成浅灰；不碰实际图片内容
+                // 只改已经带 tint / colorFilter 的原生图标：浅基调变黑、深基调变白；不碰普通图片内容
                 try {
                     ImageView iv = (ImageView) v;
-                    if (iv.getColorFilter() != null) iv.setColorFilter(textPrimary());
+                    if (iv.getColorFilter() != null) iv.setColorFilter(textIcon());
+                    if (Build.VERSION.SDK_INT >= 21 && iv.getImageTintList() != null) {
+                        iv.setImageTintList(ColorStateList.valueOf(textIcon()));
+                    }
                 } catch (Throwable ignore) {}
             }
             if (v instanceof ViewGroup) {

@@ -3197,7 +3197,7 @@ public final class UiV2Helper {
             cardC.addView(wheel, wlp);
 
             TextView dC = new TextView(a);
-            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。自动适配开启时色盘锁定为备用色，关闭自动适配后恢复手动调色。");
+            dC.setText("默认黑色。拖色盘（外圈选色相、内方块选浓淡明暗）或点上面的色块，整体 UI 的底色/基调色——卡片、底栏、菜单、弹窗、文字强调色都会跟着变。浅色基调自动换成黑色文字和图标，深色基调自动换成白色文字和图标。自动适配开启时色盘锁定为备用色，关闭自动适配后恢复手动调色。");
             dC.setTextColor(UiGlass.textSecondary());
             dC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(-1, -2);

@@ -205,8 +205,8 @@ public final class JellyNavBar extends LinearLayout {
         night = !lightBase;
         colIconIdle = UiGlass.textIcon();
         colCapsule = UiGlass.selectedCapsuleColor();
-        boolean capLight = UiGlass.luminance(colCapsule) > 150f;
-        colIconSel = capLight ? 0xFF0F1116 : 0xFFFFFFFF;
+        boolean capLight = UiGlass.isLightColor(colCapsule);
+        colIconSel = capLight ? 0xFF000000 : 0xFFFFFFFF;
         // 按下时胶囊叠入一点点同向明暗
         int tint = capLight ? Color.argb(18, 0x00, 0x00, 0x00) : Color.argb(24, 0xFF, 0xFF, 0xFF);
         colCapsuleTinted = blendOver(tint, colCapsule);
