@@ -768,7 +768,8 @@ test("我的关注列表：作者时间线页可关注/取消关注，保存在�
   const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
   assert.match(viewer, /const MY_FOLLOW_KEY = "twitter\.myFollowing\.v1";/);
   assert.match(viewer, /function makeFollowButton\(/);
-  assert.match(viewer, /st\.handle \? makeFollowButton\(st\.handle\) : null/);
+  assert.match(viewer, /handle \? makeFollowButton\(handle\) : null,/);
+  assert.match(viewer, /handle \? makeBlockButton\(handle\) : null,/);
   assert.match(viewer, /function toggleMyFollowing\(/);
   assert.match(viewer, /h\("span", null, "我的关注列表"\), myFollowCount\)/);
 });
@@ -799,7 +800,108 @@ test("设置：永久缓存默认开启可关闭，可手动清除永久缓存",
   assert.match(css, /\.sl-tw__favlist/);
   assert.match(css, /\.sl-tw__btn--fav\.is-fav/);
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  assert.match(html, /twitter-core\.js\?v=20270102g/);
-  assert.match(html, /twitter-viewer\.js\?v=20270102g/);
-  assert.match(html, /twitter-viewer\.css\?v=20270102g/);
+  assert.match(html, /twitter-core\.js\?v=20270102h/);
+  assert.match(html, /twitter-viewer\.js\?v=20270102h/);
+  assert.match(html, /twitter-viewer\.css\?v=20270102h/);
+});
+
+test("时间线页按钮整理：删掉顶部三按钮，关注/拉黑挪到资料卡「在 X 打开」旁边", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /"在 X 打开"\) : null,\n\s*handle \? makeFollowButton\(handle\) : null,\n\s*handle \? makeBlockButton\(handle\) : null,/);
+  // 资料卡没有「打开主页」旧文案，但有兜底资料（st.profile 缺失用首帖作者）
+  assert.doesNotMatch(viewer, /"打开主页"\) : null,/);
+  assert.match(viewer, /const profileForCard = st\.profile \|\| \(st\.posts && st\.posts\[0\] && st\.posts\[0\]\.author\) \|\| null;/);
+  // 时间线 viewbar 只剩标题，不再有右侧重复按钮，也不再直接挂关注/拉黑
+  const tv = viewer.slice(viewer.indexOf("function renderTimelineView"), viewer.indexOf("function renderDetailView"));
+  assert.doesNotMatch(tv, /sl-tw__viewbar-right/);
+  assert.doesNotMatch(tv, /makeFollowButton/);
+  assert.doesNotMatch(tv, /makeBlockButton/);
+  assert.match(tv, /"作者时间线 · @" \+ st\.handle/);
+});
+
+test("加载更多：按钮一直显示，没内容时提示「没有更多内容」而不是消失", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  const tv = viewer.slice(viewer.indexOf("function renderTimelineView"), viewer.indexOf("function renderDetailView"));
+  assert.doesNotMatch(tv, /moreWrap\.remove\(\)/);
+  assert.doesNotMatch(tv, /if \(st\.nextCursor\) \{/);
+  assert.match(tv, /if \(!st\.nextCursor\) \{\n\s*showNoMore\(\);\n\s*return;\n\s*\}/);
+  assert.match(tv, /moreWrap\.insertBefore\(renderNotice\("没有更多内容", "info"\), moreBtn\)/);
+  assert.match(tv, /showToast\("没有更多内容", "info"\)/);
+  assert.match(tv, /moreBtn\.disabled = false;\n\s*moreBtn\.textContent = "加载更多";\n\s*clearMoreNotice\(\);/);
+  assert.match(tv, /moreWrap\.appendChild\(moreBtn\);\n\s*els\.body\.appendChild\(moreWrap\);/);
+});
+
+test("拉黑与黑名单：只在本机隐藏、拦截获取与搜索、可一键复制 @账号 列表", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /function readBlocked\(/);
+  assert.match(viewer, /function toggleBlocked\(/);
+  assert.match(viewer, /function blockedCopyText\(/);
+  assert.match(viewer, /return readBlocked\(\)\.map\(\(x\) => "@" \+ x\.handle\)\.join\("\\n"\);/);
+  assert.match(viewer, /function renderBlockedGrid\(/);
+  assert.match(viewer, /tabBtn\("blocked", "黑名单"\)/);
+  assert.match(viewer, /"复制黑名单"/);
+  // 拉黑拦截：loadTimeline 与 search 开头都会检查
+  assert.match(viewer, /const hnd = Core\.normalizeHandle\(handle\);\n\s*if \(isBlocked\(hnd\)\) \{/);
+  assert.match(viewer, /if \(parsed\.handle && isBlocked\(parsed\.handle\)\) \{/);
+  assert.match(viewer, /function renderBlockedView\(/);
+  // 作者卡片的「拉黑」按钮
+  const card = viewer.slice(viewer.indexOf("function buildFollowingCard"), viewer.indexOf("function renderFollowingGrid"));
+  assert.match(card, /h\("button\.sl-tw__follow-main", \{/);
+  assert.match(card, /h\("button\.sl-tw__follow-block", \{/);
+  assert.match(card, /"拉黑"\)\);/);
+  // 巳泷关注 tab 改名；卡片容器是 div + 内部两个按钮
+  assert.match(viewer, /"巳泷关注"/);
+  assert.match(viewer, /h\("div\.sl-tw__follow-card", \{ dataset: \{ handle: entry\.handle \} \}, mainBtn\)/);
+  const css = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.css"), "utf8");
+  assert.match(css, /\.sl-tw__follow-main \{/);
+  assert.match(css, /\.sl-tw__follow-block \{/);
+  assert.match(css, /\.sl-tw__blocklist \{/);
+  assert.match(css, /\.sl-tw__block-handle \{/);
+  assert.match(css, /\.sl-tw__btn--block\.is-blocked \{/);
+});
+
+test("头部徽标：副标题整串移除，只读/匿名/数据源挪到标题下方，默认账号排最前", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.doesNotMatch(viewer, /只读公开内容 · 匿名直连 · 无 Cookie/);
+  assert.match(viewer, /h\("div\.sl-tw__sub-badges", null,/);
+  assert.match(viewer, /h\("h3\.sl-tw__title", null, "推特只读查看器"\);/);
+  assert.match(viewer, /h\("div\.sl-tw__brandtext", null, title, subBadges\)/);
+  // meta 行以默认账号按钮打头
+  const meta = viewer.slice(viewer.indexOf('const meta = h("div.sl-tw__meta"'), viewer.indexOf('const sourceBadge', viewer.indexOf('const meta = h("div.sl-tw__meta"')));
+  assert.match(meta, /const meta = h\("div\.sl-tw__meta", null,\n\s*defaultBtn,\n\s*followToggle,\n\s*myFollowToggle,\n\s*favToggle,/);
+  const css = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.css"), "utf8");
+  assert.match(css, /\.sl-tw__sub-badges \{/);
+});
+
+test("我的收藏：只展示收藏的帖子本身，不再混入作者时间线", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  const fav = viewer.slice(viewer.indexOf("function buildFavoriteCard"), viewer.indexOf("function renderFollowingPanel"));
+  assert.doesNotMatch(fav, /renderProfileCard/);
+  assert.doesNotMatch(fav, /fetchTimeline/);
+  assert.match(viewer, /function visibleFavorites\(/);
+});
+
+test("下载分辨率：有多档时弹层选择（最高清排第一），只有一档直接下载", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /function buildDownloadOptions\(item\)/);
+  assert.match(viewer, /function openDownloadPicker\(options, onPick\)/);
+  assert.match(viewer, /async function downloadMediaItem\(item, status, index, btn, msgBox, chosen\)/);
+  assert.match(viewer, /downloadMediaItem\(item, status, safeIndex, dlBtn, msgBox\)/);
+  assert.match(viewer, /downloadMediaItem\(list\[index\], status, index, dlBtn, msgBox\)/);
+  // 图片四档：orig 在最前
+  assert.match(viewer, /\{ name: "orig", label: "原图", sub: "最高清 · 原始上传文件" \}/);
+  assert.match(viewer, /\{ name: "medium", label: "中图"/);
+  // 视频 mp4 按高度/码率/h264 偏好排序，跳过 m3u8
+  assert.match(viewer, /if \(\/avc\|h264\/i\.test\(codec\)\) score \+= 5;/);
+  assert.match(viewer, /if \(\/hevc\|h265\/i\.test\(codec\)\) score -= 2;/);
+  assert.match(viewer, /scored\.sort\(\(a, b\) => b\.score - a\.score \|\| a\.order - b\.order\)/);
+  assert.match(viewer, /if \(choices\.length > 1\) \{\n\s*openDownloadPicker\(choices, \(opt\) => \{/);
+  // 弹层标记与最高清标签
+  assert.match(viewer, /"最高清"/);
+  assert.match(viewer, /class: "sl-tw-dlpick__opt" \+ \(idx === 0 \? " is-best" : ""\)/);
+  assert.match(viewer, /选择下载分辨率/);
+  const css = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.css"), "utf8");
+  assert.match(css, /\.sl-tw-dlpick \{[\s\S]*?z-index: 2100;/);
+  assert.match(css, /\.sl-tw-dlpick__opt\.is-best \{/);
+  assert.match(css, /\.sl-tw-dlpick__best \{/);
 });

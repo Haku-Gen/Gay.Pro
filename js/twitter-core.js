@@ -323,6 +323,8 @@
                 codec: String((f && f.codec) || ""),
                 bitrate: numOr(f && f.bitrate),
                 size: numOr(f && f.size),
+                width: numOr(f && f.width),
+                height: numOr(f && f.height),
               }))
             : [],
           alt: String(raw.altText || raw.alt_text || raw.ext_alt_text || ""),

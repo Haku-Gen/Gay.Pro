@@ -307,10 +307,146 @@
   function sanitizeFileName(s) {
     return String(s || "twitter").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 80);
   }
-  async function downloadMediaItem(item, status, index, btn, msgBox) {
+  function fmtBitrate(bitrate) {
+    const n = Number(bitrate) || 0;
+    if (!n) return "";
+    if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/0+$/, "").replace(/\.$/, "") + " Mbps";
+    return Math.round(n / 1000) + " kbps";
+  }
+
+  function withTwimgName(url, name) {
+    let u = String(url || "").replace(/([?&])name=[^&]*/g, "$1");
+    u = u.replace(/[?&]+$/, "");
+    u = u.replace(/[?&]{2,}/g, (m) => (m.charAt(0) === "?" ? "?" : "&"));
+    return u + (u.indexOf("?") >= 0 ? "&" : "?") + "name=" + name;
+  }
+
+  /* 列出可下载的分辨率（从最高清到最低）；只有一档或没有多档时直接下载 */
+  function buildDownloadOptions(item) {
+    const options = [];
+    const seen = Object.create(null);
+    const add = (url, label, sub, tag, score) => {
+      const u = extUrl(url);
+      if (!u || seen[u]) return;
+      if (/\.m3u8(?:$|[?#])/i.test(u)) return;
+      seen[u] = true;
+      options.push({ url: u, label: label, sub: sub || "", tag: tag || "", score: Number(score) || 0 });
+    };
+    if (!item || !item.url) return options;
+    if (item.type === "video") {
+      const formats = Array.isArray(item.formats) ? item.formats : [];
+      const scored = [];
+      formats.forEach((f, i) => {
+        const u = String((f && f.url) || "");
+        if (!/^https?:\/\//i.test(u) || /\.m3u8(?:$|[?#])/i.test(u)) return;
+        const container = String(f.container || "").toLowerCase();
+        const codec = String(f.codec || "").toLowerCase();
+        const isMp4 = /mp4/i.test(container) || /\.mp4(?:$|[?#])/i.test(u);
+        if (!isMp4) return;
+        const width = Number(f.width) || 0;
+        const height = Number(f.height) || 0;
+        const bitrate = Number(f.bitrate) || 0;
+        let score = height * 1000 + width / 100 + Math.min(bitrate, 5e7) / 1e6;
+        if (/avc|h264/i.test(codec)) score += 5;
+        if (/hevc|h265/i.test(codec)) score -= 2;
+        scored.push({ url: u, width: width, height: height, bitrate: bitrate, codec: codec, score: score, order: i });
+      });
+      scored.sort((a, b) => b.score - a.score || a.order - b.order);
+      scored.forEach((f, idx) => {
+        const label = f.height ? f.height + "p" : (f.width ? f.width + " 宽" : "清晰度 " + (idx + 1));
+        const parts = [];
+        if (f.width && f.height) parts.push(f.width + "×" + f.height);
+        const br = fmtBitrate(f.bitrate);
+        if (br) parts.push(br);
+        if (/avc|h264/i.test(f.codec)) parts.push("H.264");
+        else if (/hevc|h265/i.test(f.codec)) parts.push("H.265");
+        else parts.push("MP4");
+        const tag = f.height ? f.height + "p" : (f.bitrate ? Math.round(f.bitrate / 1000) + "kbps" : "v" + (idx + 1));
+        add(f.url, label, parts.join(" · "), tag, f.score);
+      });
+      if (!options.length) add(item.url, "原画（最高清）", "MP4", "orig", 1);
+      return options;
+    }
+    // 图片：pbs.twimg.com 的图片支持 name= 参数，orig 为最高清原图
+    const rawUrl = String(item.url || "");
+    const isTwimg = /^https?:\/\/pbs\.twimg\.com\/media\//i.test(rawUrl);
+    const looksImage = /\.(?:jpe?g|png|webp|gif)(?:$|[?#])/i.test(rawUrl) || /[?&]format=(?:jpe?g|png|webp|gif)(?:&|$)/i.test(rawUrl);
+    if (isTwimg && looksImage) {
+      const tiers = [
+        { name: "orig", label: "原图", sub: "最高清 · 原始上传文件" },
+        { name: "4096x4096", label: "4096 版", sub: "4096 × 4096 以内" },
+        { name: "large", label: "大图", sub: "约 2048 像素宽" },
+        { name: "medium", label: "中图", sub: "约 1200 像素宽" },
+      ];
+      tiers.forEach((t, i) => add(withTwimgName(rawUrl, t.name), t.label, t.sub, t.name, tiers.length - i));
+    }
+    if (!options.length) add(rawUrl, "原图（最高清）", "", "orig", 1);
+    return options;
+  }
+
+  function closeDownloadPicker() {
+    const nodes = document.querySelectorAll(".sl-tw-dlpick");
+    for (let i = 0; i < nodes.length; i += 1) {
+      if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+    }
+  }
+
+  function openDownloadPicker(options, onPick) {
+    closeDownloadPicker();
+    const overlay = h("div.sl-tw-dlpick", { role: "dialog", "aria-modal": "true", "aria-label": "选择下载分辨率" });
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    };
+    overlay.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.target === overlay) close();
+    });
+    const list = h("div.sl-tw-dlpick__list");
+    options.forEach((opt, idx) => {
+      list.appendChild(h("button", {
+        class: "sl-tw-dlpick__opt" + (idx === 0 ? " is-best" : ""),
+        type: "button",
+        onclick: (e) => {
+          e.stopPropagation();
+          close();
+          onPick(opt);
+        },
+      },
+        h("span.sl-tw-dlpick__label", null, opt.label, idx === 0 ? h("span.sl-tw-dlpick__best", null, "最高清") : null),
+        opt.sub ? h("span.sl-tw-dlpick__sub", null, opt.sub) : null
+      ));
+    });
+    const panel = h("div.sl-tw-dlpick__panel", null,
+      h("div.sl-tw-dlpick__head", null,
+        h("b", null, "选择下载分辨率"),
+        h("button.sl-tw-dlpick__close", { type: "button", "aria-label": "关闭", onclick: (e) => { e.stopPropagation(); close(); } }, SL.icon("close", "ico--sm"))
+      ),
+      h("p.sl-tw-dlpick__hint", null, "按清晰度从高到低排列，点一项开始下载。"),
+      list
+    );
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    document.addEventListener("keydown", onKey, true);
+  }
+
+  async function downloadMediaItem(item, status, index, btn, msgBox, chosen) {
     if (!item || !item.url) return;
+    if (!chosen) {
+      const choices = buildDownloadOptions(item);
+      if (choices.length > 1) {
+        openDownloadPicker(choices, (opt) => {
+          downloadMediaItem(item, status, index, btn, msgBox, opt);
+        });
+        return;
+      }
+      chosen = choices.length ? choices[0] : { url: item.url, tag: "orig" };
+    }
     const cfg = api.getConfig();
-    const original = extUrl(item.url);
+    const original = extUrl(chosen.url || item.url);
     if (!original) {
       showDownloadMessage(msgBox, item.url, "下载地址无效：");
       return;
@@ -319,7 +455,8 @@
     const handle = status && status.author && status.author.handle ? status.author.handle : "twitter";
     const id = status && status.id ? status.id : "status";
     const ext = isVideo ? "mp4" : extFromUrl(original, "jpg");
-    const filename = sanitizeFileName(`${handle}_${id}_${index + 1}`) + "." + ext;
+    const tagSuffix = chosen.tag ? "_" + chosen.tag : "";
+    const filename = sanitizeFileName(`${handle}_${id}_${index + 1}${tagSuffix}`) + "." + ext;
     // 图片：优先走图片代理（pbs.twimg.com 通常不允许浏览器跨域 fetch，直连会失败；代理仍返回原图）
     const candidates = [];
     if (!isVideo) {
@@ -561,6 +698,73 @@
     syncFollowingButtons();
     if (followingState.open && followingState.mode === "fav") renderFollowingGrid();
   }
+  function visibleFavorites() {
+    return readFavorites().filter((x) => !(x.handle && isBlocked(x.handle)));
+  }
+
+  /* ---- 本机黑名单：只在这台设备隐藏，被拉黑账号不参与加载/搜索；可一键复制 @ID 列表 ---- */
+  const BLOCKED_KEY = "twitter.blocked.v1";
+  function readBlocked() {
+    const arr = storeGet(BLOCKED_KEY, []);
+    const list = Array.isArray(arr) ? arr : [];
+    const seen = Object.create(null);
+    const out = [];
+    list.forEach((x) => {
+      const handle = cleanHandle(typeof x === "string" ? x : x && x.handle);
+      if (!validHandle(handle)) return;
+      const key = handle.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ handle: handle, blockedAt: (x && x.blockedAt) || 0 });
+    });
+    return out;
+  }
+  function saveBlocked(list) {
+    storeSet(BLOCKED_KEY, (list || []).map((x) => ({ handle: x.handle, blockedAt: x.blockedAt || Date.now() })));
+  }
+  function isBlocked(handle) {
+    const k = cleanHandle(handle).toLowerCase();
+    if (!k) return false;
+    return readBlocked().some((x) => x.handle.toLowerCase() === k);
+  }
+  function toggleBlocked(handle) {
+    const hd = cleanHandle(handle);
+    if (!validHandle(hd)) return false;
+    const list = readBlocked();
+    const idx = list.findIndex((x) => x.handle.toLowerCase() === hd.toLowerCase());
+    let added;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      added = false;
+    } else {
+      list.push({ handle: hd, blockedAt: Date.now() });
+      added = true;
+    }
+    saveBlocked(list);
+    refreshFollowingAfterBlockChange();
+    return added;
+  }
+  function blockedCopyText() {
+    return readBlocked().map((x) => "@" + x.handle).join("\n");
+  }
+  function followingTotalText() {
+    const mode = followingState.mode;
+    if (mode === "blocked") return readBlocked().length + " 个账号";
+    if (mode === "fav") return visibleFavorites().length + " 条帖子";
+    if (mode === "mine") return currentFollowingEntries().length + " 位作者";
+    return currentFollowingEntries().length + " 位作者";
+  }
+  function updateFollowingTotal() {
+    if (followingState.totalEl) followingState.totalEl.textContent = followingTotalText();
+  }
+  function refreshFollowingAfterBlockChange() {
+    syncFollowingButtons();
+    if (!followingState.open) return;
+    const scrollTop = hostEl ? hostEl.scrollTop : 0;
+    renderFollowingGrid();
+    updateFollowingTotal();
+    if (hostEl) hostEl.scrollTop = scrollTop;
+  }
 
   function followingProfile(entry) {
     const key = entry.handle.toLowerCase();
@@ -581,9 +785,9 @@
   }
 
   function currentFollowingEntries() {
-    if (followingState.mode === "mine") return myFollowingEntries();
-    if (followingState.mode === "fav") return [];
-    return readFollowingConfig().authors;
+    if (followingState.mode === "mine") return myFollowingEntries().filter((e) => !isBlocked(e.handle));
+    if (followingState.mode === "fav" || followingState.mode === "blocked") return [];
+    return readFollowingConfig().authors.filter((e) => !isBlocked(e.handle));
   }
 
   function followingFilteredSorted(authors) {
@@ -732,10 +936,9 @@
     const key = entry.handle.toLowerCase();
     const avatarSlot = h("span.sl-tw__follow-avatar-slot");
     const nameSlot = h("span.sl-tw__follow-name");
-    const card = h("button.sl-tw__follow-card", {
+    const mainBtn = h("button.sl-tw__follow-main", {
       type: "button",
       title: "查看 @" + entry.handle + " 的公开时间线",
-      dataset: { handle: entry.handle },
       onclick: () => {
         pauseFollowingLoad();
         toggleFollowing(false);
@@ -750,6 +953,19 @@
       ),
       SL.icon("chevron-right", "ico--sm")
     );
+    const card = h("div.sl-tw__follow-card", { dataset: { handle: entry.handle } }, mainBtn);
+    if (followingState.mode === "file") {
+      card.appendChild(h("button.sl-tw__follow-block", {
+        type: "button",
+        title: "拉黑 @" + entry.handle + "：只在这台设备隐藏，不再获取其头像、时间线和搜索结果",
+        "aria-label": "拉黑 @" + entry.handle,
+        onclick: (e) => {
+          e.stopPropagation();
+          const added = toggleBlocked(entry.handle);
+          if (added) showToast("已拉黑 @" + entry.handle + "，已从这台设备的关注列表隐藏", "success");
+        },
+      }, SL.icon("lock", "ico--sm"), "拉黑"));
+    }
     const paint = () => {
       const prof = followingProfile(entry);
       const name = (prof && prof.name) || entry.name || entry.handle;
@@ -777,6 +993,10 @@
       renderFavoritesGrid(grid);
       return;
     }
+    if (followingState.mode === "blocked") {
+      renderBlockedGrid(grid);
+      return;
+    }
     grid.className = "sl-tw__following-grid";
     const entries = currentFollowingEntries();
     const items = followingFilteredSorted(entries);
@@ -785,7 +1005,12 @@
       if (followingState.mode === "mine") {
         grid.appendChild(h("div.sl-tw__following-empty", null,
           SL.icon("users", "ico--sm"),
-          h("span", null, "我的关注列表还是空的：去任意作者的主页时间线，点顶部的「关注」就会加到这里，只保存在这台设备。")
+          h("span", null, "我的关注列表还是空的：去任意作者的主页时间线，点「关注」就会加到这里，只保存在这台设备。")
+        ));
+      } else if (readFollowingConfig().authors.length) {
+        grid.appendChild(h("div.sl-tw__following-empty", null,
+          SL.icon("lock", "ico--sm"),
+          h("span", null, "巳泷关注列表里的作者都被你在这台设备上拉黑了，可在上方「黑名单」里解除。")
         ));
       } else {
         grid.appendChild(h("div.sl-tw__following-empty", null,
@@ -811,6 +1036,33 @@
     observeFollowingCards(cards);
   }
 
+  /* ---- 黑名单：只在这台设备隐藏，被拉黑账号不参与加载与搜索 ---- */
+  function renderBlockedGrid(grid) {
+    const blocked = readBlocked();
+    grid.className = "sl-tw__blocklist";
+    grid.replaceChildren();
+    if (!blocked.length) {
+      grid.appendChild(h("div.sl-tw__following-empty", null,
+        SL.icon("lock", "ico--sm"),
+        h("span", null, "黑名单是空的：在巳泷关注列表的作者卡片或作者时间线里点「拉黑」，就会出现在这里，只保存在这台设备。")
+      ));
+      return;
+    }
+    blocked.forEach((item) => {
+      grid.appendChild(h("div.sl-tw__block-row", { dataset: { handle: item.handle } },
+        h("span.sl-tw__block-handle", null, "@" + item.handle),
+        h("button.sl-tw__btn", {
+          type: "button",
+          title: "解除拉黑 @" + item.handle + "（只影响这台设备）",
+          onclick: () => {
+            toggleBlocked(item.handle);
+            showToast("已解除拉黑 @" + item.handle, "success");
+          },
+        }, SL.icon("close", "ico--sm"), "解除")
+      ));
+    });
+  }
+
   /* ---- 我的收藏：先展示本地快照，再按帖子 ID 读取最新内容 ---- */
   function buildFavoriteCard(status, fav, offline) {
     const card = renderTweetCard(status, {
@@ -830,7 +1082,7 @@
   }
 
   function renderFavoritesGrid(grid) {
-    const favs = readFavorites();
+    const favs = visibleFavorites();
     const gen = ++followingState.favGen;
     grid.replaceChildren();
     if (!favs.length) {
@@ -896,17 +1148,15 @@
     if (!panel) return;
     const mode = followingState.mode;
     const cfg = readFollowingConfig();
-    const entries = mode === "mine" ? myFollowingEntries() : cfg.authors;
-    const favCount = readFavorites().length;
-    const title = mode === "mine" ? "我的关注列表" : mode === "fav" ? "我的收藏" : cfg.title;
-    const count = mode === "fav" ? favCount : entries.length;
-    const unit = mode === "fav" ? " 条帖子" : " 位作者";
-    const iconName = mode === "fav" ? "heart" : "users";
+    const title = mode === "mine" ? "我的关注列表" : mode === "fav" ? "我的收藏" : mode === "blocked" ? "黑名单" : cfg.title;
+    const iconName = mode === "fav" ? "heart" : mode === "blocked" ? "lock" : "users";
     const desc = mode === "mine"
       ? "在作者时间线点「关注」就会加到这里；头像和名字自动读取，只保存在这台设备。"
       : mode === "fav"
-        ? "收藏的帖子会按保存的链接自动读取，下次打开直接能看到；帖子卡片点爱心即可收藏。"
-        : "点作者头像或名字直接进入 TA 的主页时间线；只加载看到的作者，优先读本地永久缓存；默认按文件顺序，新加的作者排在下面。";
+        ? "收藏的帖子会按保存的链接自动读取，下次打开直接能看到；这里只放收藏的帖子本身，不带作者时间线。"
+        : mode === "blocked"
+          ? "只保存在这台设备：拉黑的账号不出现在巳泷关注列表里，也不会去获取他们的头像、昵称、时间线和搜索结果；可一键复制全部 @ID 当屏蔽规则。"
+          : "点作者头像或名字直接进入 TA 的主页时间线；只加载看到的作者，优先读本地永久缓存；默认按文件顺序，新加的作者排在下面；「拉黑」只在这台设备隐藏。";
     const tabBtn = (m, label) => h("button.sl-tw__sortbtn", {
       type: "button",
       "aria-pressed": String(mode === m),
@@ -922,7 +1172,7 @@
       dataset: { mode: m },
     }, label);
     const tools = [];
-    if (mode !== "fav") {
+    if (mode !== "fav" && mode !== "blocked") {
       const queryInput = h("input.sl-tw__follow-input", {
         type: "search",
         value: followingState.query,
@@ -954,39 +1204,67 @@
       tools.push(h("label.sl-tw__follow-search", null, SL.icon("search", "ico--sm"), queryInput));
       tools.push(sortGroup);
     }
-    const refreshBtn = h("button.sl-tw__btn", {
-      type: "button",
-      title: mode === "fav" ? "重新读取收藏的帖子" : "重新读取作者头像和昵称",
-      onclick: () => {
-        if (followingState.mode === "fav") {
-          followingState.favGen += 1;
+    if (mode === "blocked") {
+      tools.push(h("button.sl-tw__btn.sl-tw__btn--primary", {
+        type: "button",
+        title: "一键复制黑名单里所有账号（每行一个 @ID，按拉黑顺序）",
+        onclick: async () => {
+          const text = blockedCopyText();
+          if (!text) {
+            showToast("黑名单是空的，没有可复制的账号", "info");
+            return;
+          }
+          if (SL.copyWithToast) await SL.copyWithToast(text, "黑名单（" + readBlocked().length + " 个 @ID）");
+          else {
+            try {
+              await navigator.clipboard.writeText(text);
+              showToast("已复制黑名单", "success");
+            } catch (_e) {
+              showToast("复制失败，请手动长按选择", "error");
+            }
+          }
+        },
+      }, SL.icon("copy", "ico--sm"), "复制黑名单"));
+    }
+    if (mode !== "blocked") {
+      const refreshBtn = h("button.sl-tw__btn", {
+        type: "button",
+        title: mode === "fav" ? "重新读取收藏的帖子" : "重新读取作者头像和昵称",
+        onclick: () => {
+          if (followingState.mode === "fav") {
+            followingState.favGen += 1;
+            renderFollowingGrid();
+            return;
+          }
+          followingState.gen += 1;
+          followingState.profiles = {};
+          followingState.pending = {};
+          followingState.queue = [];
+          followingState.active = 0;
+          followingState.freshUntil = Date.now() + 2500;
+          try { api.clearCache(); } catch (_e) {}
           renderFollowingGrid();
-          return;
-        }
-        followingState.gen += 1;
-        followingState.profiles = {};
-        followingState.pending = {};
-        followingState.queue = [];
-        followingState.active = 0;
-        followingState.freshUntil = Date.now() + 2500;
-        try { api.clearCache(); } catch (_e) {}
-        renderFollowingGrid();
-      },
-    }, SL.icon("refresh", "ico--sm"), "刷新");
+        },
+      }, SL.icon("refresh", "ico--sm"), "刷新");
+      tools.push(refreshBtn);
+    }
     const closeBtn = h("button.sl-tw__btn", {
       type: "button",
       title: "收起列表",
       onclick: () => toggleFollowing(false),
     }, SL.icon("close", "ico--sm"), "收起");
-    tools.push(refreshBtn, closeBtn);
+    tools.push(closeBtn);
+    const totalEl = h("span.sl-tw__follow-total", null, followingTotalText());
+    followingState.totalEl = totalEl;
     const head = h("div.sl-tw__following-head", null,
       h("div.sl-tw__following-title", null,
-        h("h4", null, SL.icon(iconName, "ico--sm"), title, h("span.sl-tw__follow-total", null, count + unit)),
+        h("h4", null, SL.icon(iconName, "ico--sm"), title, totalEl),
         h("p", null, desc),
         h("div.sl-tw__follow-tabs", { role: "tablist", "aria-label": "关注与收藏" },
-          tabBtn("file", "文件关注"),
+          tabBtn("file", "巳泷关注"),
           tabBtn("mine", "我的关注"),
-          tabBtn("fav", "我的收藏")
+          tabBtn("fav", "我的收藏"),
+          tabBtn("blocked", "黑名单")
         )
       ),
       h("div.sl-tw__following-tools", null, tools)
@@ -1026,9 +1304,9 @@
       btn.setAttribute("aria-expanded", String(active));
       btn.classList.toggle("is-open", active);
     });
-    if (els.followCount) els.followCount.textContent = String(readFollowingConfig().authors.length);
-    if (els.myFollowCount) els.myFollowCount.textContent = String(readMyFollowing().length);
-    if (els.favCount) els.favCount.textContent = String(readFavorites().length);
+    if (els.followCount) els.followCount.textContent = String(readFollowingConfig().authors.filter((e) => !isBlocked(e.handle)).length);
+    if (els.myFollowCount) els.myFollowCount.textContent = String(readMyFollowing().filter((e) => !isBlocked(e.handle)).length);
+    if (els.favCount) els.favCount.textContent = String(visibleFavorites().length);
   }
 
   /* ---------------------------------------------------------------------
@@ -1437,8 +1715,12 @@
       card.appendChild(h("div.sl-tw__banner"));
     }
     const inner = h("div.sl-tw__profile-inner");
+    const handle = cleanHandle((state && state.handle) || p.handle);
+    const profileUrl = extUrl(p.url) || (handle ? `https://x.com/${handle}` : "");
     const actions = h("div.sl-tw__profile-actions", null,
-      p.url ? h("a.sl-tw__btn", Object.assign({}, extProps(p.url), { onclick: (e) => e.stopPropagation() }), SL.icon("external", "ico--sm"), "打开主页") : null,
+      profileUrl ? h("a.sl-tw__btn", Object.assign({}, extProps(profileUrl), { onclick: (e) => e.stopPropagation() }), SL.icon("external", "ico--sm"), "在 X 打开") : null,
+      handle ? makeFollowButton(handle) : null,
+      handle ? makeBlockButton(handle) : null,
       h("button.sl-tw__btn", {
         type: "button",
         onclick: (e) => {
@@ -1554,9 +1836,34 @@
     paint();
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (isBlocked(hd)) {
+        showToast("已拉黑 @" + hd + "，先在「黑名单」里解除后再关注", "info");
+        return;
+      }
       const added = toggleMyFollowing(hd);
       paint();
       showToast(added ? "已关注 @" + hd + "，已加入我的关注列表" : "已取消关注 @" + hd, added ? "success" : "info");
+    });
+    return btn;
+  }
+
+  function makeBlockButton(handle) {
+    const hd = cleanHandle(handle);
+    if (!hd) return null;
+    const btn = h("button.sl-tw__btn.sl-tw__btn--block", { type: "button" });
+    const paint = () => {
+      const on = isBlocked(hd);
+      btn.classList.toggle("is-blocked", on);
+      btn.setAttribute("aria-pressed", String(on));
+      btn.title = on ? "已拉黑（只在这台设备隐藏），点一下解除" : "拉黑 @" + hd + "：只在这台设备隐藏，不再获取其头像、时间线和搜索结果";
+      btn.replaceChildren(SL.icon("lock", "ico--sm"), document.createTextNode(on ? "已拉黑" : "拉黑"));
+    };
+    paint();
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const added = toggleBlocked(hd);
+      paint();
+      showToast(added ? "已拉黑 @" + hd + "，已从这台设备的关注列表隐藏" : "已解除拉黑 @" + hd, added ? "success" : "info");
     });
     return btn;
   }
@@ -1575,18 +1882,11 @@
     updateSourceBadge(st.source);
     const titleText = st.handle ? "作者时间线 · @" + st.handle : "作者时间线";
     const bar = h("div.sl-tw__viewbar", null,
-      h("div.sl-tw__viewbar-left", null, h("span.sl-tw__viewtitle", null, titleText)),
-      h("div.sl-tw__viewbar-right", null,
-        st.handle ? makeFollowButton(st.handle) : null,
-        st.handle ? h("a.sl-tw__btn", Object.assign({}, extProps(`https://x.com/${st.handle}`)), SL.icon("external", "ico--sm"), "在 X 打开") : null,
-        h("button.sl-tw__btn", {
-          type: "button",
-          onclick: () => loadTimeline(st.handle, { fresh: true, raw: current.raw }),
-        }, SL.icon("refresh", "ico--sm"), "刷新")
-      )
+      h("div.sl-tw__viewbar-left", null, h("span.sl-tw__viewtitle", null, titleText))
     );
     els.body.appendChild(bar);
-    if (st.profile) els.body.appendChild(renderProfileCard(st.profile, st));
+    const profileForCard = st.profile || (st.posts && st.posts[0] && st.posts[0].author) || null;
+    if (profileForCard) els.body.appendChild(renderProfileCard(profileForCard, st));
     if (options && options.error) els.body.appendChild(renderNotice("时间线加载失败：" + options.error, "warn"));
     if (st.notice) els.body.appendChild(renderNotice(st.notice, st.partial || st.source !== "fxtwitter" ? "warn" : "info"));
 
@@ -1614,43 +1914,50 @@
     });
     els.body.appendChild(list);
 
-    if (st.nextCursor) {
-      const moreWrap = h("div.sl-tw__loadmore");
-      const moreBtn = h("button.sl-tw__btn", { type: "button" }, "加载更多");
-      moreBtn.addEventListener("click", async () => {
-        if (!st.nextCursor || moreBtn.disabled) return;
-        moreBtn.disabled = true;
-        moreBtn.textContent = "加载中…";
-        try {
-          const res = await api.fetchTimeline(st.handle, { cursor: st.nextCursor, limit: 20 });
-          const seen = new Set(st.posts.map((p) => p.id));
-          const fresh = (res.posts || []).filter((p) => p && p.id && !seen.has(p.id));
-          fresh.forEach((post) => {
-            st.posts.push(post);
-            list.appendChild(renderTweetCard(post, { clickable: true, limit: 320, onOpen: () => openDetail(post.id, true) }));
-          });
-          st.nextCursor = res.nextCursor || "";
-          if (!st.nextCursor || !fresh.length) {
-            moreWrap.remove();
-            if (!fresh.length && st.nextCursor) showToast("这一页没有新的公开帖子", "info");
-          } else {
-            moreBtn.disabled = false;
-            moreBtn.textContent = "加载更多";
-          }
-        } catch (err) {
-          moreBtn.disabled = false;
-          moreBtn.textContent = "加载更多";
-          if (err && err.code !== "ABORTED") {
-            if (!moreWrap.querySelector(".sl-tw__notice")) {
-              moreWrap.insertBefore(renderNotice("加载更多失败：" + Core.friendlyError(err), "warn"), moreBtn);
-            }
-            showToast(Core.friendlyError(err), "error");
-          }
+    const moreWrap = h("div.sl-tw__loadmore");
+    const moreBtn = h("button.sl-tw__btn", { type: "button" }, "加载更多");
+    const clearMoreNotice = () => {
+      const old = moreWrap.querySelector(".sl-tw__notice");
+      if (old) old.remove();
+    };
+    const showNoMore = () => {
+      clearMoreNotice();
+      moreWrap.insertBefore(renderNotice("没有更多内容", "info"), moreBtn);
+      showToast("没有更多内容", "info");
+    };
+    moreBtn.addEventListener("click", async () => {
+      if (moreBtn.disabled) return;
+      if (!st.nextCursor) {
+        showNoMore();
+        return;
+      }
+      moreBtn.disabled = true;
+      moreBtn.textContent = "加载中…";
+      try {
+        const res = await api.fetchTimeline(st.handle, { cursor: st.nextCursor, limit: 20 });
+        const seen = new Set(st.posts.map((p) => p.id));
+        const fresh = (res.posts || []).filter((p) => p && p.id && !seen.has(p.id));
+        fresh.forEach((post) => {
+          st.posts.push(post);
+          list.appendChild(renderTweetCard(post, { clickable: true, limit: 320, onOpen: () => openDetail(post.id, true) }));
+        });
+        st.nextCursor = res.nextCursor || "";
+        moreBtn.disabled = false;
+        moreBtn.textContent = "加载更多";
+        clearMoreNotice();
+        if (!st.nextCursor || !fresh.length) showNoMore();
+      } catch (err) {
+        moreBtn.disabled = false;
+        moreBtn.textContent = "加载更多";
+        if (err && err.code !== "ABORTED") {
+          clearMoreNotice();
+          moreWrap.insertBefore(renderNotice("加载更多失败：" + Core.friendlyError(err), "warn"), moreBtn);
+          showToast(Core.friendlyError(err), "error");
         }
-      });
-      moreWrap.appendChild(moreBtn);
-      els.body.appendChild(moreWrap);
-    }
+      }
+    });
+    moreWrap.appendChild(moreBtn);
+    els.body.appendChild(moreWrap);
   }
 
   function renderDetailView() {
@@ -1826,9 +2133,40 @@
     else search(q);
   }
 
+  function renderBlockedView(handle) {
+    const hd = cleanHandle(handle);
+    clearBody();
+    updateSourceBadge("fxtwitter");
+    els.body.appendChild(h("div.sl-tw__viewbar", null,
+      h("div.sl-tw__viewbar-left", null, h("span.sl-tw__viewtitle", null, "已拉黑 · @" + hd))
+    ));
+    els.body.appendChild(renderStateBox(
+      "empty",
+      "已拉黑 @" + hd,
+      "这个账号在当前设备的黑名单里：不会去获取 TA 的头像、昵称和主页时间线，搜索也会被拦下。拉黑只影响这台设备，其他用户不受影响。",
+      [
+        h("button.sl-tw__btn.sl-tw__btn--primary", {
+          type: "button",
+          onclick: () => {
+            toggleBlocked(hd);
+            showToast("已解除拉黑 @" + hd, "success");
+            loadTimeline(hd, { raw: "@" + hd });
+          },
+        }, SL.icon("lock", "ico--sm"), "解除拉黑并查看"),
+      ]
+    ));
+  }
+
   async function loadTimeline(handle, options2) {
     const o = options2 || {};
     const hnd = Core.normalizeHandle(handle);
+    if (isBlocked(hnd)) {
+      seq += 1;
+      abortCurrent();
+      current = { raw: o.raw || "@" + hnd, parsed: { type: "profile", handle: hnd }, mode: "blocked", source: "fxtwitter" };
+      renderBlockedView(hnd);
+      return;
+    }
     const raw = o.raw || current.raw || "@" + hnd;
     const mySeq = ++seq;
     const signal = abortCurrent();
@@ -1909,6 +2247,13 @@
     const parsed = Core.parseInput(raw);
     current.raw = raw;
     current.parsed = parsed;
+    if (parsed.handle && isBlocked(parsed.handle)) {
+      seq += 1;
+      abortCurrent();
+      current = { raw: raw, parsed: parsed, mode: "blocked", source: "fxtwitter" };
+      renderBlockedView(parsed.handle);
+      return;
+    }
     if (parsed.type === "status") {
       loadDetailFromParse(parsed, raw);
       return;
@@ -2171,16 +2516,20 @@
     const root = h("section.sl-tw", { "aria-label": "推特只读查看器" });
     const mark = h("div.sl-tw__mark", null, "X");
     const title = h("h3.sl-tw__title", null, "推特只读查看器");
-    const sub = h("p.sl-tw__sub", null, "只读公开内容 · 匿名直连 · 无 Cookie");
+    const sourceBadge = h("span.sl-tw__badge.sl-tw__badge--accent", null, "数据源：fxtwitter");
+    const subBadges = h("div.sl-tw__sub-badges", null,
+      h("span.sl-tw__badge", null, SL.icon("lock", "ico--sm"), "只读"),
+      h("span.sl-tw__badge", null, SL.icon("shield", "ico--sm"), "匿名"),
+      sourceBadge
+    );
     const headActions = h("div.sl-tw__head-actions", null,
       h("button.sl-tw__btn", { type: "button", title: "数据源与限速设置", onclick: () => openSettings() }, SL.icon("sliders", "ico--sm"), "设置"),
       h("button.sl-tw__btn", { type: "button", title: "返回首页搜索", onclick: () => { if (opts.onBack) opts.onBack(); } }, SL.icon("arrow-left", "ico--sm"), "返回")
     );
     const head = h("header.sl-tw__head", null,
-      h("div.sl-tw__brand", null, mark, h("div.sl-tw__brandtext", null, title, sub)),
+      h("div.sl-tw__brand", null, mark, h("div.sl-tw__brandtext", null, title, subBadges)),
       headActions
     );
-    const sourceBadge = h("span.sl-tw__badge.sl-tw__badge--accent", null, "数据源：fxtwitter");
     const defaultHandle = api.getConfig().defaultHandle || "SI_LONG_NN09";
     const defaultLabel = h("span", null, "默认 @" + defaultHandle);
     const defaultBtn = h("button.sl-tw__badge.sl-tw__badge--accent.sl-tw__default-btn", {
@@ -2223,9 +2572,6 @@
       onclick: () => toggleFollowing(undefined, "fav"),
     }, SL.icon("heart", "ico--sm"), h("span", null, "我的收藏"), favBadgeCount);
     const meta = h("div.sl-tw__meta", null,
-      h("span.sl-tw__badge", null, SL.icon("lock", "ico--sm"), "只读"),
-      h("span.sl-tw__badge", null, SL.icon("shield", "ico--sm"), "匿名"),
-      sourceBadge,
       defaultBtn,
       followToggle,
       myFollowToggle,
