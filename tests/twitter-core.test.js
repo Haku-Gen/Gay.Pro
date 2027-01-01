@@ -289,6 +289,136 @@ test("时间线：主接口和备用源都 404 但资料接口存在 → 用媒�
   assert.match(res.notice, /媒体帖|备用/);
 });
 
+test("时间线：主接口 500 + 备用源 503 + 媒体接口首次 404 抖动 → 自动重试媒体接口后恢复", async () => {
+  let mediaCalls = 0;
+  const { api, calls } = makeAPI((url) => {
+    if (url.includes("/2/profile/silong/statuses")) return jsonResponse({ code: 500, message: "upstream" }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({ title: "unavailable" }, 503);
+    if (url.includes("/2/profile/silong/media")) {
+      mediaCalls += 1;
+      if (mediaCalls === 1) return jsonResponse({ code: 404, message: "edge miss" }, 404);
+      return jsonResponse({ results: [post(61, "silong"), post(62, "other")], cursor: { bottom: "media-c1" } });
+    }
+    if (url.endsWith("/2/profile/silong")) return jsonResponse({ user: profile("silong") });
+    throw new Error("unexpected " + url);
+  });
+  const res = await api.fetchTimeline("silong");
+  assert.equal(res.source, "fxtwitter-media");
+  assert.equal(res.posts.length, 1);
+  assert.equal(res.posts[0].id, "61");
+  assert.equal(res.nextCursor, "media-c1");
+  assert.equal(mediaCalls, 2, "媒体接口 404 抖动应重试一次后成功");
+  assert.ok(api._debug.retries >= 1);
+  assert.ok(calls.some((u) => u.includes("/2/profile/silong/media")));
+});
+
+test("时间线：所有时间线源失败但资料接口正常 → 报 UPSTREAM，不误报账号不存在", async () => {
+  const { api } = makeAPI((url) => {
+    if (url.includes("/2/profile/silong/statuses")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({ title: "unavailable" }, 503);
+    if (url.includes("/2/profile/silong/media")) return jsonResponse({ code: 404 }, 404);
+    if (url.includes("/2/profile/silong/articles")) return jsonResponse({ results: [] });
+    if (url.endsWith("/2/profile/silong")) return jsonResponse({ user: profile("silong") });
+    throw new Error("unexpected " + url);
+  });
+  await assert.rejects(
+    api.fetchTimeline("silong"),
+    (err) => err.code === "UPSTREAM" && err.status !== 404 && !/没有找到/.test(err.message)
+  );
+});
+
+test("时间线：媒体兜底的加载更多用同一 cursor 继续取媒体页", async () => {
+  const { api, calls } = makeAPI((url) => {
+    if (url.includes("/statuses")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({ title: "unavailable" }, 503);
+    if (url.includes("/2/profile/silong/media") && url.includes("cursor=media-c1")) {
+      return jsonResponse({ results: [post(70, "silong"), post(71, "silong")], cursor: { bottom: "media-c2" } });
+    }
+    if (url.includes("/2/profile/silong/media")) {
+      return jsonResponse({ results: [post(69, "silong")], cursor: { bottom: "media-c1" } });
+    }
+    if (url.endsWith("/2/profile/silong")) return jsonResponse({ user: profile("silong") });
+    throw new Error("unexpected " + url);
+  });
+  await api.fetchTimeline("silong");
+  const more = await api.fetchTimeline("silong", { cursor: "media-c1" });
+  assert.equal(more.posts.length, 2);
+  assert.equal(more.nextCursor, "media-c2");
+  assert.ok(calls.some((u) => u.includes("/media") && u.includes("cursor=media-c1")));
+});
+
+test("资料接口：偶发 404 时自动重试，关注列表仍能读到名字与头像", async () => {
+  let tries = 0;
+  const { api } = makeAPI((url) => {
+    if (url.endsWith("/2/profile/NaOH2778")) {
+      tries += 1;
+      if (tries === 1) return jsonResponse({ code: 404 }, 404);
+      return jsonResponse({ user: Object.assign(profile("NaOH2778"), { name: "氢氧化钠（哈气版）" }) });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const prof = await api.fetchProfile("NaOH2778");
+  assert.equal(prof.name, "氢氧化钠（哈气版）");
+  assert.equal(tries, 2);
+});
+
+test("资料接口：主接口 404 + 备用资料接口 503 时，用最新媒体帖作者资料兜底（关注列表有头像昵称）", async () => {
+  const { api, calls } = makeAPI((url) => {
+    if (url.endsWith("/2/profile/NaOH2778")) return jsonResponse({ code: 404 }, 404);
+    if (url.includes("mdfromx.com/api/v1/profiles/NaOH2778")) return jsonResponse({ title: "unavailable" }, 503);
+    if (url.includes("/2/profile/NaOH2778/media")) {
+      return jsonResponse({ results: [Object.assign(post(1, "NaOH2778"), {
+        author: Object.assign(profile("NaOH2778"), { name: "氢氧化钠（哈气版）", avatar_url: "https://pbs.twimg.com/a_normal.jpg" }),
+      })] });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const prof = await api.fetchProfile("NaOH2778");
+  assert.equal(prof.handle, "NaOH2778");
+  assert.equal(prof.name, "氢氧化钠（哈气版）");
+  assert.match(prof.avatar, /a_normal\.jpg/);
+  assert.ok(calls.some((u) => u.includes("/profile/NaOH2778/media?count=1")));
+});
+
+test("资料接口：fxtwitter 资料 404 时，备用公开源 x-md 资料仍可返回名字头像", async () => {
+  const { api } = makeAPI((url) => {
+    if (url.endsWith("/2/profile/NaOH2778")) return jsonResponse({ code: 404 }, 404);
+    if (url.includes("mdfromx.com/api/v1/profiles/NaOH2778")) {
+      return jsonResponse({ profile: Object.assign(profile("NaOH2778"), { name: "氢氧化钠（哈气版）", avatar_url: "https://pbs.twimg.com/a_normal.jpg" }) });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const prof = await api.fetchProfile("NaOH2778");
+  assert.equal(prof.name, "氢氧化钠（哈气版）");
+  assert.equal(prof.handle, "NaOH2778");
+});
+
+test("缓存兜底：超过 5 分钟且公开源全部失败时，用上次成功的时间线兜底并如实提示", async () => {
+  let offline = false;
+  const { api, clock } = makeAPI((url) => {
+    if (url.includes("/2/profile/silong/statuses")) {
+      if (offline) return jsonResponse({ code: 500 }, 500);
+      return jsonResponse({ results: [post(81, "silong"), post(82, "silong"), post(83, "silong")], cursor: { bottom: "" } });
+    }
+    if (url.includes("mdfromx.com")) return jsonResponse({ title: "unavailable" }, 503);
+    if (url.includes("/2/profile/silong/media")) return jsonResponse({ code: 404 }, 404);
+    if (url.includes("/2/profile/silong/articles")) return jsonResponse({ results: [] });
+    if (url.endsWith("/2/profile/silong")) return jsonResponse({ user: profile("silong") });
+    throw new Error("unexpected " + url);
+  });
+  const first = await api.fetchTimeline("silong");
+  assert.equal(first.posts.length, 3);
+  assert.ok(!first.stale);
+  clock.t += 6 * 60 * 1000;
+  offline = true;
+  const res = await api.fetchTimeline("silong");
+  assert.equal(res.stale, true);
+  assert.equal(res.posts.length, 3);
+  assert.equal(res.source, "fxtwitter");
+  assert.match(res.notice, /上次缓存/);
+  assert.equal(api._debug.cacheHits, 0, "过期缓存不应冒充正常缓存命中");
+});
+
 /* ------------------------------------------------------------------ */
 /* 关键词搜索限制                                                      */
 /* ------------------------------------------------------------------ */

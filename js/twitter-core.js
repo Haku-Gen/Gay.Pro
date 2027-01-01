@@ -452,6 +452,8 @@
    * 3. 缓存层：本地 TTL 缓存（单帖 10 分钟 / 时间线 5 分钟）
    * ------------------------------------------------------------------- */
   const CACHE_STORAGE_KEY = "sl.twitter.cache.v1";
+  // 过期缓存保留 24 小时：上游所有公开源同时不可用时，用上次成功内容兜底，不误报“没有找到”
+  const STALE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
   function TTLCache(options) {
     const opt = options || {};
@@ -483,7 +485,7 @@
       const now = this.now();
       Object.keys(obj).forEach((k) => {
         const e = obj[k];
-        if (isObj(e) && typeof e.e === "number" && e.e > now) this.map.set(k, e);
+        if (isObj(e) && typeof e.e === "number" && e.e > now - STALE_WINDOW_MS) this.map.set(k, e);
       });
       this._prune();
     } catch (_e) {
@@ -505,7 +507,7 @@
   TTLCache.prototype._prune = function () {
     const now = this.now();
     const expired = [];
-    this.map.forEach((v, k) => { if (!v || typeof v.e !== "number" || v.e <= now) expired.push(k); });
+    this.map.forEach((v, k) => { if (!v || typeof v.e !== "number" || v.e <= now - STALE_WINDOW_MS) expired.push(k); });
     expired.forEach((k) => this.map.delete(k));
     while (this.map.size > this.maxEntries) {
       const first = this.map.keys().next();
@@ -517,14 +519,20 @@
   TTLCache.prototype.get = function (key) {
     const entry = this.map.get(key);
     if (!entry) return undefined;
-    if (entry.e <= this.now()) {
-      this.map.delete(key);
-      this._save();
-      return undefined;
-    }
+    if (entry.e <= this.now()) return undefined;
     // 刷新 LRU 顺序
     this.map.delete(key);
     this.map.set(key, entry);
+    return entry.v;
+  };
+
+  TTLCache.prototype.getStale = function (key) {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    if (typeof entry.e !== "number" || entry.e <= this.now() - STALE_WINDOW_MS) {
+      this.map.delete(key);
+      return undefined;
+    }
     return entry.v;
   };
 
@@ -832,6 +840,41 @@
       throw lastErr || new TwitterError(ERROR_TEXT.NETWORK, { code: "NETWORK" });
     }
 
+    // 只读接口的“抖动重试”：fxtwitter 边缘节点偶尔会对正常账号/正常时间线误返回 404，
+    // 除 429/5xx/超时/网络错误外，对只读资料/媒体接口的 404 也做有限次指数退避重试。
+    async function readWithFlakyRetry(pathBuilder, reqOpts, options) {
+      const ro = reqOpts || {};
+      const opt = options || {};
+      const retries = ro.retries !== undefined
+        ? Math.max(0, Math.min(5, Math.round(numOr(ro.retries))))
+        : Math.max(0, Math.min(5, Math.round(numOr(opt.defaultRetries !== undefined ? opt.defaultRetries : config.rateLimit.maxRetries))));
+      let lastErr = null;
+      for (let attempt = 0; attempt <= retries; attempt += 1) {
+        try {
+          return await tryBases(pathBuilder, { signal: ro.signal, retries: 0 });
+        } catch (err) {
+          if (err && err.code === "ABORTED") throw err;
+          lastErr = err;
+          const retry404 = opt.retry404 !== false;
+          const transient = !!(
+            (err && err.retryable) ||
+            (retry404 && err && (err.status === 404 || err.code === "NOT_FOUND")) ||
+            (err && err.code === "BAD_RESPONSE")
+          );
+          if (!transient || attempt >= retries || (ro.signal && ro.signal.aborted)) break;
+          let delay = Math.min(
+            config.rateLimit.retryMaxDelayMs,
+            config.rateLimit.retryBaseDelayMs * Math.pow(2, attempt)
+          );
+          if (err && err.retryAfterMs) delay = Math.max(delay, Math.min(config.rateLimit.retryMaxDelayMs, err.retryAfterMs));
+          if (delay > 0) delay = Math.max(1, Math.round(delay * (0.85 + random() * 0.3)));
+          debugStats.retries += 1;
+          if (delay > 0) await sleep(delay);
+        }
+      }
+      throw lastErr || new TwitterError(ERROR_TEXT.NETWORK, { code: "NETWORK" });
+    }
+
     async function fetchProfile(handle, reqOpts) {
       const h = normalizeHandle(handle);
       if (!h) throw new TwitterError("请输入作者 @ID", { code: "BAD_INPUT" });
@@ -844,15 +887,75 @@
       }
       if (profileInflight.has(key)) return profileInflight.get(key);
       const p = (async () => {
-        // 只走 fxtwitter 主接口；资料缺失时界面会用时间线结果里的 author/profile 兜底，避免重复请求备用源
-        const data = await tryBases((base) => `${base}/2/profile/${encodeHandle(h)}`, {
+        let fxErr = null;
+        let xmdErr = null;
+        let abortedErr = null;
+        // 1) fxtwitter 主接口（偶发 404 时短暂重试一次）
+        const fxTask = readWithFlakyRetry((base) => `${base}/2/profile/${encodeHandle(h)}`, {
           signal: ro.signal,
-          retries: ro.retries !== undefined ? ro.retries : 0,
+          retries: ro.retries !== undefined ? ro.retries : Math.min(1, config.rateLimit.maxRetries),
+        }, { retry404: true }).then((data) => {
+          return normalizeUser(data.user || data.profile || data);
+        }).catch((err) => {
+          if (err && err.code === "ABORTED") abortedErr = err;
+          else fxErr = err;
+          return null;
         });
-        const user = normalizeUser(data.user || data.profile || data);
-        if (!user) throw new TwitterError(ERROR_TEXT.BAD_RESPONSE, { code: "BAD_RESPONSE" });
-        cache.set(key, user, config.cache.timelineTtlMs);
-        return user;
+        // 2) 备用公开源 x-md 的资料接口（与主接口同时请求，谁先成功用谁，避免主接口抖动时关注列表长时间只有 @ID）
+        const xmdTask = config.XMD_BASE_URL
+          ? requestJson(`${config.XMD_BASE_URL}/api/v1/profiles/${encodeHandle(h)}?format=json&limit=1`, {
+              signal: ro.signal,
+              retries: Math.min(1, config.rateLimit.maxRetries),
+            }).then((data) => normalizeUser(data && (data.profile || data.user || data))).catch((err) => {
+              if (err && err.code === "ABORTED") abortedErr = err;
+              else xmdErr = err;
+              return null;
+            })
+          : null;
+        const tasks = [fxTask];
+        if (xmdTask) tasks.push(xmdTask);
+        const winner = await new Promise((resolve) => {
+          let pending = tasks.length;
+          tasks.forEach((task) => {
+            task.then((user) => {
+              if (user && user.handle) {
+                resolve(user);
+                return;
+              }
+              pending -= 1;
+              if (pending <= 0) resolve(null);
+            });
+          });
+        });
+        if (winner) {
+          cache.set(key, winner, config.cache.timelineTtlMs);
+          return winner;
+        }
+        if (abortedErr || (ro.signal && ro.signal.aborted)) {
+          throw abortedErr || new TwitterError(ERROR_TEXT.ABORTED, { code: "ABORTED" });
+        }
+        // 3) 最后兜底：从该账号最新的公开媒体帖里取作者资料（头像、昵称等）
+        try {
+          const mediaData = await readWithFlakyRetry((base) => `${base}/2/profile/${encodeHandle(h)}/media?count=1`, {
+            signal: ro.signal,
+            retries: Math.min(1, config.rateLimit.maxRetries),
+          }, { retry404: true });
+          const first = mediaData && Array.isArray(mediaData.results) && mediaData.results.length ? mediaData.results[0] : null;
+          const author = normalizeUser(first && first.author);
+          if (author && author.handle) {
+            cache.set(key, author, config.cache.timelineTtlMs);
+            return author;
+          }
+        } catch (err) {
+          if (err && err.code === "ABORTED") throw err;
+        }
+        const staleProfile = cache.getStale(key);
+        if (staleProfile && staleProfile.handle) return staleProfile;
+        const errs = [fxErr, xmdErr].filter(Boolean);
+        const non404 = errs.find((e) => !isNotFoundError(e));
+        if (non404) throw non404;
+        if (errs.length) throw errs[0];
+        throw new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" });
       })();
       profileInflight.set(key, p);
       p.then(() => profileInflight.delete(key), () => profileInflight.delete(key));
@@ -993,34 +1096,60 @@
       return null;
     }
 
-    async function fetchMediaFallback(h, ro) {
+    async function fetchMediaPage(h, limit, cursor, ro) {
+      const q = `count=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      return readWithFlakyRetry((base) => `${base}/2/profile/${encodeHandle(h)}/media?${q}`, {
+        signal: ro.signal,
+        retries: ro.retries !== undefined ? ro.retries : config.rateLimit.maxRetries,
+      }, { retry404: true });
+    }
+
+    async function fetchMediaFallback(h, ro, cursorRaw) {
+      const r = ro || {};
+      const cursor = cursorRaw ? String(cursorRaw) : "";
+      const limit = Math.max(1, Math.min(50, Math.round(numOr(r.limit) || config.defaultLimit)));
       let combined = [];
-      let cursor = "";
+      let nextCursor = "";
       let partialNotice = "";
       try {
-        const data = await tryBases((base) => `${base}/2/profile/${encodeHandle(h)}/media?count=${config.defaultLimit}`, {
-          signal: ro.signal,
-          retries: 0,
-        });
+        const data = await fetchMediaPage(h, limit, cursor, r);
         const res = normalizeTimeline(data, "fxtwitter-media", null, h);
         combined = combined.concat(filterTimelineByAuthor(res.posts, h));
-        cursor = res.nextCursor;
-        if (res.posts.length) partialNotice = "时间线接口当前只返回了该账号的媒体帖（备用策略）";
+        nextCursor = res.nextCursor;
+        if (combined.length) {
+          partialNotice = cursor
+            ? "备用公开媒体时间线（继续加载）"
+            : "时间线接口当前不稳定，已自动改为显示该账号的公开媒体帖（图片/视频帖子）";
+        }
       } catch (err) {
-        if (err.code === "ABORTED") throw err;
+        if (err && err.code === "ABORTED") throw err;
+        if (cursor) return null;
+      }
+      if (cursor) {
+        if (!combined.length) return null;
+        return {
+          handle: normalizeHandle(h),
+          profile: combined[0].author || null,
+          posts: combined,
+          nextCursor: nextCursor,
+          source: "fxtwitter-media",
+          partial: true,
+          notice: partialNotice,
+        };
       }
       if (!combined.length) {
         try {
-          const data = await tryBases((base) => `${base}/2/profile/${encodeHandle(h)}/articles`, {
-            signal: ro.signal,
-            retries: 0,
-          });
+          const data = await readWithFlakyRetry((base) => `${base}/2/profile/${encodeHandle(h)}/articles`, {
+            signal: r.signal,
+            retries: r.retries !== undefined ? r.retries : config.rateLimit.maxRetries,
+          }, { retry404: true });
           const res = normalizeTimeline(data, "fxtwitter-articles", null, h);
           res.posts = filterTimelineByAuthor(res.posts, h);
           combined = combined.concat(res.posts);
-          if (!partialNotice && res.posts.length) partialNotice = "时间线接口当前只返回了该账号的文章列表（备用策略）";
+          nextCursor = res.nextCursor || "";
+          if (!partialNotice && res.posts.length) partialNotice = "时间线接口当前只返回了该账号的文章列表（备用公开内容）";
         } catch (err) {
-          if (err.code === "ABORTED") throw err;
+          if (err && err.code === "ABORTED") throw err;
         }
       }
       if (!combined.length) return null;
@@ -1029,7 +1158,7 @@
         handle: normalizeHandle(h),
         profile: combined[0].author || null,
         posts: combined,
-        nextCursor: cursor,
+        nextCursor: nextCursor,
         source: "fxtwitter-media",
         partial: true,
         notice: partialNotice || "时间线接口暂时不稳定，当前显示备用公开内容",
@@ -1050,6 +1179,7 @@
           return cached;
         }
       }
+      const staleTimeline = !cursor ? cache.getStale(cacheKey) : null;
       const errors = [];
       let fxRes = null;
       let fxErr = null;
@@ -1074,10 +1204,16 @@
         }
       );
 
-      // 加载更多：只请求主接口当前页，失败直接返回空页，避免越翻越慢
+      // 加载更多：主接口当前页失败或为空时，用同一 cursor 继续读媒体时间线备用页
       if (cursor) {
         const res = await fxPromise;
-        return Object.assign({}, res || { handle: h, profile: null, posts: [], nextCursor: "", source: "fxtwitter" });
+        if (res && res.posts && res.posts.length) return res;
+        const mediaMore = await fetchMediaFallback(h, ro, cursor).catch((err) => {
+          if (err && err.code === "ABORTED") throw err;
+          return null;
+        });
+        if (mediaMore && mediaMore.posts && mediaMore.posts.length) return mediaMore;
+        return Object.assign({ handle: h, profile: null, posts: [], nextCursor: "", source: "fxtwitter" }, res || {});
       }
 
       // 备用公开源与主接口并行；不重试，失败马上让位给其他公开源
@@ -1130,55 +1266,66 @@
 
       const fxValue = first.value;
       const hasFxPosts = !!(fxValue && fxValue.posts && fxValue.posts.length);
-      // 账号存在但公开时间线接口都没给帖子时：用资料接口确认账号，再走媒体兜底；资料接口也 404 才算账号不存在
-      const settleMissingAccount = async () => {
+
+      // 确认账号是否存在：只有资料接口明确返回 404 才认定“账号不存在”。
+      // fxtwitter 边缘节点偶发对正常账号误返回 404/500，所以资料请求也做有限重试；超时不再误判为不存在。
+      const confirmProfile = async () => {
+        const TIMEOUT = {};
+        let timer = 0;
         let prof = null;
+        let profErr = null;
         try {
-          const TIMEOUT = {};
-          let timer = 0;
-          const profOrTimeout = await Promise.race([
-            fetchProfile(h, { signal: ro.signal, retries: 0 }).catch((err) => {
+          const result = await Promise.race([
+            fetchProfile(h, {
+              signal: ro.signal,
+              retries: Math.max(1, Math.min(config.rateLimit.maxRetries, 2)),
+            }).catch((err) => {
               if (err && err.code === "ABORTED") throw err;
+              profErr = err;
               return null;
             }),
             new Promise((resolve) => {
-              timer = setTimeout(() => resolve(TIMEOUT), 2200);
+              timer = setTimeout(() => resolve(TIMEOUT), 3500);
             }),
           ]);
           clearTimeout(timer);
-          if (profOrTimeout === TIMEOUT) {
-            const nf = errors.find(isNotFoundError);
-            throw nf || new TwitterError(ERROR_TEXT.NOT_FOUND, { code: "NOT_FOUND", status: 404 });
-          }
-          prof = profOrTimeout;
+          if (result && result !== TIMEOUT) prof = result;
         } catch (err) {
+          clearTimeout(timer);
           if (err && err.code === "ABORTED") throw err;
-          if (isNotFoundError(err)) throw err;
+          profErr = err;
         }
-        if (!prof) {
-          const nf = errors.find(isNotFoundError);
-          throw nf || new TwitterError(ERROR_TEXT.NOT_FOUND, { code: "NOT_FOUND", status: 404 });
-        }
-        const mediaRes = await fetchMediaFallback(h, ro).catch((err) => {
-          if (err && err.code === "ABORTED") throw err;
-          return null;
-        });
-        if (mediaRes && mediaRes.posts && mediaRes.posts.length) {
-          cache.set(cacheKey, mediaRes, config.cache.timelineTtlMs);
-          return mediaRes;
-        }
-        const empty = {
-          handle: h,
-          profile: prof,
-          posts: [],
-          nextCursor: "",
-          source: "fxtwitter",
-          partial: true,
-          notice: "该账号的公开时间线接口暂时没有返回帖子，请稍后刷新重试",
-        };
-        cache.set(cacheKey, empty, config.cache.timelineTtlMs);
-        return empty;
+        return { prof, profErr };
       };
+
+      const settleMissingAccount = async (tryMedia) => {
+        if (staleTimeline && staleTimeline.posts && staleTimeline.posts.length) {
+          return Object.assign({}, staleTimeline, {
+            handle: staleTimeline.handle || h,
+            partial: true,
+            stale: true,
+            notice: "公开时间线接口暂时不稳定，当前显示的是上次缓存的内容（可能不是最新），稍后刷新即可更新",
+          });
+        }
+        const checked = await confirmProfile();
+        const prof = checked.prof;
+        const profErr = checked.profErr;
+        if (profErr && isNotFoundError(profErr)) throw profErr;
+        if (!prof) throw new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM", status: 503 });
+        if (tryMedia) {
+          const mediaRes = await fetchMediaFallback(h, ro).catch((err) => {
+            if (err && err.code === "ABORTED") throw err;
+            return null;
+          });
+          if (mediaRes && mediaRes.posts && mediaRes.posts.length) {
+            cache.set(cacheKey, mediaRes, config.cache.timelineTtlMs);
+            return mediaRes;
+          }
+        }
+        // 账号资料确认存在，只是公开时间线/媒体接口暂时没给数据：报“上游暂时不可用”，不要误报“账号不存在”
+        throw new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM", status: 503 });
+      };
+
       // 主接口明确 404 时先等备用源确认账号是否存在，避免又去请求媒体/文章拖慢 10 多秒
       if (!hasFxPosts && fxErr && isNotFoundError(fxErr) && !xmdSettled && xmdPromise) {
         try {
@@ -1193,7 +1340,7 @@
           return xmdValue;
         }
         if (!hasFxPosts && xmdNotFound) {
-          return await settleMissingAccount();
+          return await settleMissingAccount(true);
         }
       }
 
@@ -1225,12 +1372,8 @@
         cache.set(cacheKey, fxValue, config.cache.timelineTtlMs);
         return fxValue;
       }
-      const notFound = errors.find(isNotFoundError);
-      if (xmdNotFound) {
-        return await settleMissingAccount();
-      }
-      if (notFound) throw notFound;
-      throw errors.find((e) => e && e.code !== "ABORTED") || new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" });
+      // 所有源都没拿到帖子时，用资料接口做最终确认：资料 404 才报账号不存在，否则报上游暂时不可用
+      return await settleMissingAccount(false);
     }
 
     async function fetchMoreReplies(id, cursor, reqOpts) {
