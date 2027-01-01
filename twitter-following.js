@@ -17,7 +17,6 @@ window.SL_TWITTER_FOLLOWING = {
   title: "巳泷的关注列表",
   authors: [
     "TheCosmosArt2",
-    "Nulls_AIpicture",
     "maccssix",
     "boy_akali",
     "KyneBDSM",
