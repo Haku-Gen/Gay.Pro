@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
-<meta name="tavern-version" content="11.3.15">
+<meta name="tavern-version" content="11.4.0">
 <meta name="tavern-path" content="/Gay.Pro/llamachat/index.html">
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=11.3.15">
-<link rel="stylesheet" href="./tarkh.css?v=11.3.15">
+<link rel="stylesheet" href="./styles.css?v=11.4.0">
+<link rel="stylesheet" href="./tarkh.css?v=11.4.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -203,6 +203,7 @@
             <button class="tk-chip" id="novelBtn" type="button" title="小说创作：同一气泡续写，时间戳局部调整">小说：关</button>
             <button class="tk-chip" id="codeBtn" type="button" title="编程模式：代码区 + 正文区 + 创作工坊">编程：关</button>
             <button class="tk-chip" id="webBtn" type="button" title="联网搜索插件">◎ Web</button>
+            <button class="tk-chip" id="contextModeBtn" type="button" title="上下文范围：全局或只带前几句" aria-haspopup="dialog">上下文：全局</button>
             <button class="tk-chip tk-chip--icon tk-legacy-hide" id="settingsBtn" type="button" tabindex="-1">参数</button>
             <button class="tk-chip tk-chip--icon tk-legacy-hide" id="composerCharBtn" type="button" tabindex="-1">角色</button>
             <button class="tk-chip tk-chip--icon" id="tkVisionBtn" type="button" title="视觉 / 发送图片" aria-label="视觉 / 发送图片">
@@ -215,8 +216,8 @@
             <button class="tk-send-btn tk-stop-btn" id="stopBtn" type="button" aria-label="停止" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
           </div>
         </div>
-        <div class="tk-context" id="tkContextBar">
-          <span>上下文 <b id="tkCtxUsed">0</b> / <b id="tkCtxTotal">1K</b></span>
+        <div class="tk-context" id="tkContextBar" role="button" tabindex="0" title="点击调整上下文范围" aria-label="调整上下文范围">
+          <span>上下文 <b id="tkCtxMode">全局</b> · 已用 <b id="tkCtxUsed">0</b> / <b id="tkCtxTotal">4K</b></span>
           <i><b id="tkCtxFill"></b></i>
         </div>
       </div>
@@ -240,7 +241,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.3.15</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.4.0</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -478,7 +479,7 @@
             <button class="btn" id="settingsScanBtn" type="button">扫描模型</button>
             <button class="btn" id="settingsUploadBtn" type="button">上传 GGUF</button>
           </div>
-          <p class="settings-note">上下文长度、单次最大输出、CPU 线程、GPU 层数、批处理、Flash Attention 与 K/V 缓存类型等引擎优化参数，已统一放到「生成参数」页面顶部；软件与网页共用同一份配置并双向同步。</p>
+          <p class="settings-note">上下文长度、单次最大输出、CPU 线程、GPU 层数、批处理、Flash Attention 与 K/V 缓存类型等引擎优化参数，已统一放到「生成参数」页面顶部；软件与网页共用同一份配置并双向同步。想只带前几句、不聊全篇，可直接点聊天输入框下面的「上下文」按钮调整。</p>
         </div>
 
         <div class="sub-panel" id="apiConnPanel" hidden>
@@ -530,11 +531,10 @@
             <div class="field">
               <label for="setCtx">上下文长度（ctx）</label>
               <select id="setCtx">
-                <option value="1024" selected>1024 · 默认 · 最省内存</option>
+                <option value="1024">1024 · 省内存（聊天空间较小）</option>
                 <option value="2048">2048 · 平衡</option>
-                <option value="4096">4096 · 中端设备</option>
-                <option value="8192">8192 · 需要较大内存</option>
-                <option value="16384">16384 · 大内存设备</option>
+                <option value="4096" selected>4096 · 默认 · 聊天空间充足</option>
+                <option value="8192">8192 · 长对话 · 需要较大内存</option>
               </select>
             </div>
             <div class="field">
@@ -559,7 +559,7 @@
                 <option value="1">1</option>
                 <option value="2">2</option>
                 <option value="3">3</option>
-                <option value="4" selected>4 · 默认推荐</option>
+                <option value="4">4</option>
                 <option value="6">6</option>
                 <option value="8">8</option>
               </select>
@@ -622,7 +622,7 @@
           </div>
           <label class="check-line" for="setFastLocal"><input id="setFastLocal" type="checkbox" checked> <span>本地极速模式（精简角色示例与重复提示，首字更快）</span></label>
           <label class="check-line" for="setAutoWakeKeyboard" style="margin-top:8px"><input id="setAutoWakeKeyboard" type="checkbox"> <span>AI 回复后自动弹出键盘（默认关闭 · 需要时手动开启）</span></label>
-          <p class="settings-note"><strong>默认配置</strong>：上下文长度 1024 · 单次最大输出 0（自适应，按内容随机判断长短）· CPU 线程 4 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
+          <p class="settings-note"><strong>默认配置</strong>：上下文长度 4096（约是原来的 4 倍）· 单次最大输出 0（自适应，按内容随机判断长短）· CPU 线程按设备自动 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
         </div>
         <div class="section-title" style="margin-top:4px"><span>系统提示词与上下文</span><span class="muted">角色 / 注入 / 压缩</span></div>
         <div class="field">
@@ -1253,6 +1253,47 @@
   </section>
 </div>
 
+<!-- 上下文范围：全局 / 自定义前 N 句 -->
+<div class="modal" id="contextScopeModal" hidden>
+  <div class="modal-backdrop" data-close="contextScope"></div>
+  <section class="modal-card context-scope-card" role="dialog" aria-modal="true" aria-labelledby="contextScopeTitle">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">CONTEXT SCOPE</span>
+        <h2 id="contextScopeTitle">下一次回复带多少上下文</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close="contextScope" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <p class="settings-note">上下文就是模型回复前能看到的聊天内容。带得越多越能记住前文，但每轮要重新读的内容也越多；只带前几句会更快、更省。</p>
+      <div class="context-scope-options" role="radiogroup" aria-label="上下文范围">
+        <button class="context-scope-opt" type="button" role="radio" aria-checked="false" data-context-mode="global">
+          <span class="ctx-opt-radio" aria-hidden="true"></span>
+          <span><strong>全局</strong><small>带上完整对话；接近上限时自动折叠成摘要，原文仍保存在本地</small></span>
+        </button>
+        <button class="context-scope-opt" type="button" role="radio" aria-checked="false" data-context-mode="custom">
+          <span class="ctx-opt-radio" aria-hidden="true"></span>
+          <span><strong>自定义</strong><small>只带前面最近几句，其他历史不发送，回复更快</small></span>
+        </button>
+      </div>
+      <div class="context-custom-row" id="contextCustomRow">
+        <span>只联系前面</span>
+        <button class="ctx-step" id="ctxCountMinus" type="button" aria-label="减少一句">−</button>
+        <input id="contextCustomCount" type="number" min="1" max="30" step="1" inputmode="numeric" value="3" aria-label="自定义句数">
+        <button class="ctx-step" id="ctxCountPlus" type="button" aria-label="增加一句">＋</button>
+        <span>句对话</span>
+      </div>
+      <p class="settings-note context-scope-tip" id="contextScopeTip">默认 3 句：下一次回复只带前面最近 3 条消息，再加你当前这句；改成 1 就只记得上一句。你和角色说的话各算一句。</p>
+      <div class="model-actions">
+        <button class="btn btn--primary" id="contextScopeSave" type="button">保存</button>
+        <button class="btn" type="button" data-close="contextScope">取消</button>
+      </div>
+    </div>
+  </section>
+</div>
+
 <!-- 上下文已满 -->
 <div class="modal" id="contextOverflowModal" hidden>
   <div class="modal-backdrop" data-close="contextOverflow"></div>
@@ -1405,7 +1446,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=11.3.15"></script>
-<script type="module" src="./app.js?v=11.3.15"></script>
+<script src="./resource_data.js?v=11.4.0"></script>
+<script type="module" src="./app.js?v=11.4.0"></script>
 </body>
 </html>

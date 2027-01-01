@@ -94,7 +94,7 @@ try {
         return
       }
       $ctx = if ($env:CTX) { $env:CTX } else { '4096' }
-      $threads = if ($env:THREADS) { $env:THREADS } else { '4' }
+      $threads = if ($env:THREADS) { $env:THREADS } else { [string][Math]::Min(8, [Math]::Max(2, [Environment]::ProcessorCount)) }
       $ngl = if ($env:NGL) { $env:NGL } else { '99' }
       Write-Host "找到模型：$model"
       Write-Host '正在启动 llama-server（原生 CPU/GPU）…'

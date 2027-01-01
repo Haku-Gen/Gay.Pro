@@ -49,7 +49,7 @@ const OPFS_UPLOAD_DIR = 'sillang_uploaded_models';
 const DB_NAME = 'llama_chat_fs_v1';
 const STORE_NAME = 'models';
 const TAVERN_DB = 'sillang_tavern_v1';
-const MAX_STORED_MESSAGES = 80;
+const MAX_STORED_MESSAGES = 400;
 const MAX_SCAN_DEPTH = 6;
 const MAX_SCAN_FILES = 2500;
 
@@ -62,11 +62,41 @@ function clampThreads(n) {
   return allowed.reduce((best, x) => Math.abs(x - v) < Math.abs(best - v) ? x : best, 8);
 }
 
+function defaultThreadsForDevice() {
+  // 11.4.0：和应用内原生引擎一致，按设备 CPU 核数自动用满 2~8 线程，不再固定 4 线程拖速度
+  const cores = Number((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 0);
+  if (!cores) return 4;
+  return clampThreads(Math.max(2, Math.min(8, cores)));
+}
+
+const CTX_OPTIONS = [1024, 2048, 4096, 8192];
+const DEFAULT_CONTEXT_SIZE = 4096;
+const DEFAULT_CONTEXT_CUSTOM_COUNT = 3;
+const MAX_CONTEXT_CUSTOM_COUNT = 30;
+
 function normalizeCtxValue(v) {
-  const opts = [1024, 2048, 4096, 8192, 16384];
   const n = Number(v);
-  if (opts.includes(n)) return n;
-  return opts.reduce((best, x) => Math.abs(x - (Number.isFinite(n) ? n : 1024)) < Math.abs(best - (Number.isFinite(n) ? n : 1024)) ? x : best, 1024);
+  if (CTX_OPTIONS.includes(n)) return n;
+  const target = Number.isFinite(n) ? Math.min(8192, Math.max(1024, n)) : DEFAULT_CONTEXT_SIZE;
+  return CTX_OPTIONS.reduce((best, x) => Math.abs(x - target) < Math.abs(best - target) ? x : best, DEFAULT_CONTEXT_SIZE);
+}
+
+function normalizeContextCustomCount(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return DEFAULT_CONTEXT_CUSTOM_COUNT;
+  return Math.max(1, Math.min(MAX_CONTEXT_CUSTOM_COUNT, n));
+}
+
+function isCustomContextMode() {
+  try { return !!(state && state.settings && state.settings.contextMode === 'custom'); } catch (e) { return false; }
+}
+
+function contextCustomCount() {
+  try { return normalizeContextCustomCount(state && state.settings ? state.settings.contextCustomCount : DEFAULT_CONTEXT_CUSTOM_COUNT); } catch (e) { return DEFAULT_CONTEXT_CUSTOM_COUNT; }
+}
+
+function contextModeLabel() {
+  return isCustomContextMode() ? `前${contextCustomCount()}句` : '全局';
 }
 
 function normalizeMaxTokensValue(v) {
@@ -157,7 +187,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -172,7 +202,9 @@ const DEFAULT_SETTINGS = {
   presencePenalty: 0,
   penaltyLastN: 256,
   maxTokens: 0,
-  contextSize: 1024,
+  contextSize: DEFAULT_CONTEXT_SIZE,
+  contextMode: 'global',
+  contextCustomCount: DEFAULT_CONTEXT_CUSTOM_COUNT,
   contextCompress: true,
   compressRatio: 90,
   showForgetLine: true,
@@ -249,9 +281,9 @@ const WEB_SEARCH_RE = /\[\[WEB_SEARCH:\s*([^\]\n]+?)\s*\]\]/gi;
 
 /* 参数说明：既写到每个字段下方，也在拖动/切换时用吐司提示影响与推荐值 */
 const PARAM_META = {
-  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 1024。越大越能记住长对话，但更吃内存、加载与首字更慢；应用内原生改后下次重新加载模型生效，原生上限 8192。', tip: '软件/网页同步；默认 1024 最省，长对话再升到 2048 或 4096，原生上限 8192。' },
+  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 4096（原 1024 的 4 倍，聊几十句也不会一下就满）。越大越能记住长对话，但更吃内存；应用内原生改大后会自动重载模型生效，原生上限 8192。', tip: '默认 4096；想省内存可选 2048，长对话选 8192。想只带前几句，用聊天页的「上下文」按钮。' },
   setMaxTokens: { label: '单次最大输出', hint: '默认 0 = 不限制，界面按剩余上下文自动判断最大输出，不会说到一半被截停；应用内原生、浏览器本地、终端与网页版同步。设有限值可防跑飞，但可能截断长文。', tip: '默认 0 无上限，由 UI 按剩余上下文自动判断；有限值按设定值生效。软件/网页同步。' },
-  setThreads: { label: 'CPU 线程数', hint: '接近设备大核数最快；开太多会互相抢核反而变慢、卡顿。低端手机 2–4，平板/电脑 4–8，默认 4。', tip: '接近设备大核数最快；太多会抢核反而变慢。低端 2–4，电脑 4–8，推荐 4。' },
+  setThreads: { label: 'CPU 线程数', hint: '接近设备大核数最快；开太多会互相抢核反而变慢、卡顿。默认按设备 CPU 核数自动取 2–8 线程。', tip: '默认按设备自动；低端 2–4，平板/电脑 6–8。' },
   setGpu: { label: 'GPU 层数', hint: '自动：支持 WebGPU 时尽量放到 GPU 加速，不支持就用 CPU；0 仅 CPU 最稳但慢；手填层数越大越快但更吃显存。', tip: '自动=有 WebGPU 就加速、没有就 CPU；0 最稳但慢；层数越高越快但吃显存。推荐自动。' },
   setNBatch: { label: '批处理大小', hint: '每次并行处理的 token 数；大 = 长提示预填更快但内存峰值高，小 = 省内存但慢。推荐 256，低内存选 128。', tip: '越大预填越快但越吃内存，越小越省内存但慢。推荐 256，低内存选 128。' },
   setFlashAttn: { label: 'Flash Attention', hint: '设备支持时省注意力内存并提速；老设备或部分浏览器可能报错，默认关闭。加载失败会自动降级 CPU 兼容重试。', tip: '支持时省内存并提速；老设备可能报错，默认关闭更稳。' },
@@ -635,6 +667,9 @@ const tk = {
   downloadModelBtn: $('tkDownloadModelBtn'),
   thinkBtn: $('thinkBtn'),
   webBtn: $('webBtn'),
+  contextBtn: $('contextModeBtn'),
+  ctxBar: $('tkContextBar'),
+  ctxMode: $('tkCtxMode'),
   ctxUsed: $('tkCtxUsed'),
   ctxTotal: $('tkCtxTotal'),
   ctxFill: $('tkCtxFill'),
@@ -676,6 +711,9 @@ const nativeState = {
   downloadTimer: null,
   statusTimer: null,
   restoreAttempts: 0,
+  ctx: 0,
+  modelPath: '',
+  ctxUpgrading: false,
 };
 
 function tkIsNative() {
@@ -714,6 +752,12 @@ function updateTarkhChips() {
   const codeBtn = document.getElementById('codeBtn');
   if (novelBtn) { novelBtn.innerHTML = `${tkIcon('novel')}小说：${mode === 'novel' ? '开' : '关'}`; novelBtn.classList.toggle('is-active', mode === 'novel'); }
   if (codeBtn) { codeBtn.innerHTML = `${tkIcon('code')}编程：${mode === 'code' ? '开' : '关'}`; codeBtn.classList.toggle('is-active', mode === 'code'); }
+  if (tk.contextBtn) {
+    const custom = isCustomContextMode();
+    tk.contextBtn.textContent = `上下文：${contextModeLabel()}`;
+    tk.contextBtn.classList.toggle('is-active', custom);
+    tk.contextBtn.setAttribute('aria-label', `上下文范围：${custom ? '最近 ' + contextCustomCount() + ' 句' : '全局'}，点击修改`);
+  }
   const tip = document.getElementById('modeTip');
   const studio = document.getElementById('studioPanel');
   if (tip) tip.hidden = true;
@@ -723,14 +767,16 @@ function updateTarkhChips() {
 
 function updateTarkhContext() {
   if (!tk.ctxUsed) return;
-  let used = 0, ctx = Number(state.settings.contextSize) || 1024;
+  let used = 0, ctx = effectiveContextSize() || DEFAULT_CONTEXT_SIZE;
   try {
     const info = analyzeContextForgetting();
     if (info) { used = Math.max(0, Number(info.used) || 0); ctx = Math.max(1, Number(info.ctx) || ctx); }
   } catch (e) {}
+  if (tk.ctxMode) tk.ctxMode.textContent = contextModeLabel();
   tk.ctxUsed.textContent = String(used);
   tk.ctxTotal.textContent = ctx >= 1024 ? `${(ctx / 1024).toFixed(ctx % 1024 === 0 ? 0 : 1)}K` : String(ctx);
   if (tk.ctxFill) tk.ctxFill.style.width = `${Math.min(100, Math.max(0, used / ctx * 100))}%`;
+  if (tk.ctxBar) tk.ctxBar.setAttribute('aria-label', `上下文：${contextModeLabel()}，已用 ${used} / ${ctx}，点击调整`);
 }
 
 function updateTarkhUI() {
@@ -879,6 +925,8 @@ function applyNativeModelStatus(status) {
   nativeState.loading = !!status.loading;
   nativeState.loadingId = String(status.loadingId || '');
   nativeState.loadError = String(status.loadError || '');
+  if (status.ctx !== undefined && Number.isFinite(Number(status.ctx))) nativeState.ctx = Number(status.ctx) || 0;
+  if (status.modelPath) nativeState.modelPath = String(status.modelPath || '');
   if (status.lastModel || status.activeId) nativeState.activeId = String(status.lastModel || status.activeId);
   if (nativeState.loaded) {
     const s = state.settings;
@@ -933,7 +981,11 @@ async function refreshNativeStatus(opts = {}) {
   try {
     const st = await nativeJson('/api/status');
     applyNativeModelStatus(st);
-    if (st && st.loaded) nativeState.restoreAttempts = 0;
+    if (st && st.loaded) {
+      nativeState.restoreAttempts = 0;
+      // 旧版原生配置可能还按 1024 加载：自动扩到用户设置的大窗口（原生上限 8192），失败会恢复原来的 ctx
+      if (!opts.noUpgrade && !st.loading) setTimeout(() => { ensureNativeContextUpgrade(st).catch(() => {}); }, 60);
+    }
     if (st && st.loading) {
       nativeState.restoreAttempts = 0;
       if (opts.pollIfLoading !== false) scheduleNativeStatusPoll();
@@ -979,9 +1031,10 @@ async function refreshNativeModels() {
   }
 }
 
-async function loadNativeModel(id, path, displayName) {
+async function loadNativeModel(id, path, displayName, opts = {}) {
   if (!tkIsNative()) return false;
-  if (state.generating) { showToast('正在生成回答，请先停止再切换模型', 3000); return false; }
+  const silent = opts.silent === true;
+  if (state.generating) { if (!silent) showToast('正在生成回答，请先停止再切换模型', 3000); return false; }
   const label = displayName || id || '模型';
   nativeState.loaded = false;
   nativeState.loading = true;
@@ -993,13 +1046,14 @@ async function loadNativeModel(id, path, displayName) {
   updateModelCurrentUI();
   renderEmptyState();
   updateComposerState();
-  showToast(`正在加载 ${shortName(label, 24)}，请保持酒馆在前台…`, 3600);
+  if (!silent) showToast(`正在加载 ${shortName(label, 24)}，请保持酒馆在前台…`, 3600);
   try {
+    const desiredCtx = Number(opts.ctx) > 0 ? normalizeCtxValue(Number(opts.ctx)) : normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
     const params = {
       id: id || label,
       path: path || '',
-      ctx: Number(state.settings.contextSize) || 1024,
-      threads: clampThreads(Number(state.settings.threads) || 8),
+      ctx: desiredCtx,
+      threads: clampThreads(Number(state.settings.threads) || defaultThreadsForDevice()),
     };
     const res = await nativeJson('/api/models/load', {
       method: 'POST',
@@ -1009,10 +1063,11 @@ async function loadNativeModel(id, path, displayName) {
     if (!res || !res.ok) throw new Error((res && res.error) || '加载失败');
     nativeState.loading = false;
     state.loading = false;
-    await refreshNativeStatus({ pollIfLoading: false });
+    if (path) nativeState.modelPath = String(path);
+    await refreshNativeStatus({ pollIfLoading: false, noUpgrade: true });
     await refreshNativeModels();
-    closeModal('model');
-    showToast(`已加载：${shortName(res.id || label, 26)} · 下次打开自动恢复`, 3400);
+    if (!silent) closeModal('model');
+    if (!silent) showToast(`已加载：${shortName(res.id || label, 26)} · 下次打开自动恢复`, 3400);
     try { lsSet(KEYS.lastNativeModel || 'llama_chat_last_native_model_v1', String(res.id || label)); } catch (e) {}
     return true;
   } catch (e) {
@@ -1025,8 +1080,36 @@ async function loadNativeModel(id, path, displayName) {
     renderEmptyState();
     updateComposerState();
     renderNativeModelPanel();
-    showToast(`模型加载失败：${shortName(nativeState.loadError, 80)}`, 4600);
+    if (!silent) showToast(`模型加载失败：${shortName(nativeState.loadError, 80)}`, 4600);
     return false;
+  }
+}
+
+async function ensureNativeContextUpgrade(st) {
+  if (!tkIsNative() || nativeState.ctxUpgrading || state.generating) return false;
+  if (!st || !st.loaded || !(st.model || st.loadedId || nativeState.model)) return false;
+  const desired = normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
+  const current = Number(st.ctx || nativeState.ctx || 0) || desired;
+  if (current >= desired) return false;
+  const modelId = st.model || st.loadedId || nativeState.model;
+  const modelPath = st.modelPath || nativeState.modelPath || '';
+  nativeState.ctxUpgrading = true;
+  try {
+    showToast(`正在把上下文从 ${current} 扩到 ${desired}，回复会更流畅…`, 2600);
+    const ok = await loadNativeModel(modelId, modelPath, modelId, { ctx: desired, silent: true });
+    if (ok) {
+      updateTarkhContext();
+      updateTarkhUI();
+      return true;
+    }
+    // 扩窗失败（内存不足等）：恢复原来的小窗口，保证还能聊
+    if (current >= 1024 && current < desired && modelPath) {
+      await loadNativeModel(modelId, modelPath, modelId, { ctx: current, silent: true });
+    }
+    showToast(`上下文暂时只能保持 ${current}，可换更小的模型或清理后台后再试`, 4200);
+    return false;
+  } finally {
+    nativeState.ctxUpgrading = false;
   }
 }
 
@@ -1307,6 +1390,41 @@ function initTarkhUI() {
     updateTarkhChips();
     showToast(isPluginInstalled('web_search') ? 'Web 联网搜索已开启' : 'Web 联网搜索已关闭');
   });
+  if (tk.contextBtn) tk.contextBtn.addEventListener('click', () => openContextScopeModal());
+  if (tk.ctxBar) {
+    tk.ctxBar.addEventListener('click', () => openContextScopeModal());
+    tk.ctxBar.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openContextScopeModal(); }
+    });
+  }
+  const scopeModal = $('contextScopeModal');
+  if (scopeModal) {
+    scopeModal.addEventListener('click', (e) => {
+      const opt = e.target.closest('[data-context-mode]');
+      if (opt) {
+        state.contextDraftMode = opt.getAttribute('data-context-mode') === 'custom' ? 'custom' : 'global';
+        renderContextScopeModal();
+        if (state.contextDraftMode === 'custom') {
+          setTimeout(() => { try { const inp = $('contextCustomCount'); if (inp) inp.focus(); } catch (err) {} }, 30);
+        }
+        return;
+      }
+      if (e.target.closest('#ctxCountMinus')) { setContextDraftCount(normalizeContextCustomCount(state.contextDraftCount) - 1); return; }
+      if (e.target.closest('#ctxCountPlus')) { setContextDraftCount(normalizeContextCustomCount(state.contextDraftCount) + 1); return; }
+      if (e.target.closest('#contextScopeSave')) { saveContextScope(); return; }
+    });
+    const countInput = $('contextCustomCount');
+    if (countInput) {
+      countInput.addEventListener('input', () => {
+        const raw = String(countInput.value || '').replace(/[^0-9]/g, '');
+        if (raw === '') { state.contextDraftCount = 1; return; }
+        state.contextDraftCount = normalizeContextCustomCount(raw);
+        const tip = $('contextScopeTip');
+        if (tip && state.contextDraftMode === 'custom') tip.textContent = `当前：只带前面最近 ${state.contextDraftCount} 条消息，再加你当前这句。设为 1 就只记得上一句；你和角色说的话各算一句。`;
+      });
+      countInput.addEventListener('blur', () => { countInput.value = String(normalizeContextCustomCount(state.contextDraftCount)); });
+    }
+  }
   if (tk.nativeImportBtn) tk.nativeImportBtn.addEventListener('click', pickNativeModelFile);
   if (tk.nativeRefreshBtn) tk.nativeRefreshBtn.addEventListener('click', async () => {
     await refreshNativeStatus({ pollIfLoading: false });
@@ -1415,6 +1533,12 @@ const state = {
   terminalPollTimer: null,
   terminalWaitUntil: 0,
   pendingOverflowKind: 'single',
+  contextDraftMode: 'global',
+  contextDraftCount: DEFAULT_CONTEXT_CUSTOM_COUNT,
+  runtimeEnv: 'web',
+  runtimeNote: '',
+  bridgeCtx: 0,
+  bridgeBase: '',
 
   characters: [],
   activeCharacterId: 'default',
@@ -1933,7 +2057,16 @@ function loadSettings() {
     if (!Number.isFinite(Number(s.compressRatio))) s.compressRatio = 90;
     s.schemaVersion = 6;
   }
-  s.schemaVersion = 6;
+  if (savedVersion < 7) {
+    // 11.4.0：默认上下文从 1024 提升到 4096（原来的 1024 太小，聊几句就满）；旧版默认值一次性迁移
+    if (!Number.isFinite(Number(s.contextSize)) || Number(s.contextSize) <= 1024) s.contextSize = DEFAULT_CONTEXT_SIZE;
+    if (!['global', 'custom'].includes(String(s.contextMode))) s.contextMode = 'global';
+    s.contextCustomCount = normalizeContextCustomCount(s.contextCustomCount);
+    // 旧版固定 4 线程会拖慢原生生成；没改过线程的旧配置跟随设备核数
+    if (!s.threads || Number(s.threads) === 4) s.threads = defaultThreadsForDevice();
+    s.schemaVersion = 7;
+  }
+  s.schemaVersion = 7;
   s.compressRatio = Math.round(clampNumber(s.compressRatio, 50, 98, 90));
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
@@ -1969,6 +2102,8 @@ function loadSettings() {
   s.penaltyLastN = Math.round(clampNumber(s.penaltyLastN, 0, 512, DEFAULT_SETTINGS.penaltyLastN));
   s.maxTokens = normalizeMaxTokensValue(s.maxTokens);
   s.contextSize = normalizeCtxValue(s.contextSize);
+  s.contextMode = s.contextMode === 'custom' ? 'custom' : 'global';
+  s.contextCustomCount = normalizeContextCustomCount(s.contextCustomCount);
   s.contextCompress = !(s.contextCompress === false || String(s.contextCompress) === 'false');
   if (!(savedVersion < 2)) s.showForgetLine = !(s.showForgetLine === false || String(s.showForgetLine) === 'false');
   s.ttsMode = ['off', 'offline', 'api'].includes(String(s.ttsMode)) ? String(s.ttsMode) : 'off';
@@ -2005,8 +2140,16 @@ function loadSettings() {
       const rawCfg = window.SilongNative.getLlmConfig();
       const cfg = typeof rawCfg === 'string' ? JSON.parse(rawCfg) : rawCfg;
       if (cfg && cfg.ok !== false) {
-        if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) s.contextSize = normalizeCtxValue(Number(cfg.ctx));
-        if (cfg.threads !== undefined && Number.isFinite(Number(cfg.threads))) s.threads = clampThreads(Number(cfg.threads));
+        // 11.4.0：旧版原生配置里的 ctx=1024 不能把刚迁移的 4096 又拉回去；模型加载后会自动把原生 ctx 扩到 4096
+        const migratingBigCtx = savedVersion < 7;
+        if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) {
+          const nativeCtx = normalizeCtxValue(Number(cfg.ctx));
+          if (!migratingBigCtx || nativeCtx >= DEFAULT_CONTEXT_SIZE) s.contextSize = nativeCtx;
+        }
+        if (cfg.threads !== undefined && Number.isFinite(Number(cfg.threads))) {
+          const nativeThreads = clampThreads(Number(cfg.threads));
+          if (!migratingBigCtx || nativeThreads >= 6) s.threads = nativeThreads;
+        }
         if (cfg.gpu !== undefined) {
           const g = Number(cfg.gpu);
           const gv = (!Number.isFinite(g) || g < 0) ? 'auto' : String(Math.round(g));
@@ -3346,6 +3489,14 @@ function messageRow(msg, index, opts = {}) {
 function forgetMeterHtml(info) {
   if (!info) return '';
   const pct = Math.min(100, Math.max(0, Math.round((info.used / Math.max(1, info.ctx)) * 100)));
+  if (info.custom) {
+    const n = info.customCount || contextCustomCount();
+    return `<div class="forget-meter is-custom" role="status" aria-label="自定义上下文范围">` +
+      `<div class="forget-meter-head"><span>自定义上下文 · 只带前 ${n} 句</span><span>${info.used} / ${info.ctx} tokens · 历史仍保存在本地</span></div>` +
+      `<div class="forget-track"><i style="width:${pct}%"></i></div>` +
+      `<div class="forget-meter-foot"><span>已用 ${pct}%</span><span>点下方「上下文」可改回全局或调整句数</span></div>` +
+      `</div>`;
+  }
   const linePct = Math.min(98, Math.max(6, Math.round((info.limit / Math.max(1, info.ctx)) * 100)));
   const over = info.used >= info.limit;
   const ratioPct = info.ratioPct || compressRatioPercent();
@@ -4036,7 +4187,7 @@ function explainModelError(err) {
     return '浏览器存储空间不足，无法缓存这个模型。请清理站点存储或换一个更小的模型。';
   }
   if (/memory|alloc|out of memory|oom|bad_alloc|rangeerror/i.test(msg)) {
-    return '内存不足：这个模型对当前设备太大了，加载被中断。建议换更小的 Q4 量化模型，或在参数里把上下文调到 1024。';
+    return '内存不足：这个模型对当前设备太大了，加载被中断。建议换更小的 Q4 量化模型，或在参数里把上下文调到 2048 或 1024。';
   }
   if (isAbortLikeError(err)) {
     return '模型加载被中断（ABORT）：通常是 WebGPU 或多线程初始化失败。已自动尝试 CPU 兼容模式；如果仍失败，请刷新页面、关闭其他占用内存的页面，或换更小的 Q4 模型。';
@@ -4056,7 +4207,7 @@ function explainModelError(err) {
 function buildLocalLoadParams(overrides = {}) {
   const s = state.settings;
   const params = {
-    n_ctx: Number(s.contextSize) || 1024,
+    n_ctx: Number(s.contextSize) || DEFAULT_CONTEXT_SIZE,
     n_threads: Number(s.threads) || 4,
     n_batch: Number(s.nBatch) || 256,
     flash_attn: s.flashAttn === 'true',
@@ -4139,6 +4290,7 @@ function updateHeaderUI() {
   if (state.generating) els.engineNote.textContent = '正在生成回答…';
   else if (state.loading) els.engineNote.textContent = '正在加载模型…';
   else if (nativeLoaded) els.engineNote.textContent = '本地模型 · 原生引擎';
+  else if (state.runtimeEnv === 'device-bridge' || state.runtimeEnv === 'device-terminal') els.engineNote.textContent = '本地模型 · 设备原生终端';
   else if (externalApi) els.engineNote.textContent = '自定义 API · 密钥只存本机';
   else if (state.loaded) els.engineNote.textContent = '本地 GGUF · 零云端';
   else els.engineNote.textContent = '本地 · 零云端';
@@ -6411,12 +6563,20 @@ function effectiveContextSize() {
   if (state.settings.connectionMode !== 'api' && state.loaded && state.loaded.info && Number(state.loaded.info.n_ctx)) {
     return Math.max(64, Number(state.loaded.info.n_ctx));
   }
-  return Math.max(64, Number(state.settings.contextSize) || 1024);
+  // 应用内原生：以原生引擎实际加载的 ctx 为准（可能因内存不足与设置不同）
+  if (state.settings.connectionMode === 'api' && isNativeAppHost() && nativeState.loaded && Number(nativeState.ctx)) {
+    return Math.max(64, Number(nativeState.ctx));
+  }
+  if (state.settings.connectionMode === 'api' && state.bridgeCtx > 0 && state.bridgeBase
+      && normalizeApiBase(state.settings.apiBase) === normalizeApiBase(state.bridgeBase)) {
+    return Math.max(64, Number(state.bridgeCtx));
+  }
+  return Math.max(64, Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
 }
 
 function effectiveLocalContextSize() {
   if (state.loaded && state.loaded.info && Number(state.loaded.info.n_ctx)) return Math.max(64, Number(state.loaded.info.n_ctx));
-  return Math.max(64, Number(state.settings.contextSize) || 1024);
+  return Math.max(64, Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
 }
 
 function isLocalNativeApi() {
@@ -6515,6 +6675,14 @@ function buildForgetPreviewMessages() {
     }
     rawIndex.push(i);
   });
+  if (isCustomContextMode()) {
+    const n = contextCustomCount();
+    const tail = state.messages[state.messages.length - 1];
+    const pending = state.generating || (tail && tail.role === 'assistant' && !String(tail.content || '').trim());
+    const keep = (pending && rest.length && rest[rest.length - 1].role === 'user') ? n + 1 : n;
+    const start = Math.max(0, rest.length - keep);
+    return { sys, rest: rest.slice(start), rawIndex: rawIndex.slice(start) };
+  }
   return { sys, rest, rawIndex };
 }
 
@@ -6546,6 +6714,11 @@ function analyzeContextForgetting() {
   // 90% 压缩线：未到 90% 不压缩、不删除任何消息
   const ratioPct = compressRatioPercent();
   const limit = contextCompressionThresholdTokens();
+  const custom = isCustomContextMode();
+  if (custom) {
+    // 自定义范围：只发送最近 N 句 + 当前这句；不做全篇摘要/遗忘，也不显示压缩线警告
+    return { ctx, used, limit, ratioPct, boundaryCount: 0, boundaryIndex: -1, totalRest, sysCost, compress: false, fullyForget: false, over: false, custom: true, customCount: contextCustomCount() };
+  }
   const over = used >= limit;
   const forgetMode = s.fullyForget === true;
   const compressEnabled = s.contextCompress !== false && !forgetMode;
@@ -6737,6 +6910,20 @@ async function prepareModelMessages() {
       });
     }
   }
+  if (isCustomContextMode()) {
+    // 自定义上下文：只带最近 N 句历史 + 当前正在回复的这句；不发送全篇，也不做摘要压缩
+    const sys = out[0] && out[0].role === 'system' ? out[0] : null;
+    const rest = out.slice(sys ? 1 : 0);
+    if (!rest.length) return out;
+    const n = contextCustomCount();
+    const lastIsUser = rest[rest.length - 1] && rest[rest.length - 1].role === 'user';
+    const keep = lastIsUser ? n + 1 : n;
+    const selected = rest.slice(-keep);
+    let customPrepared = sys ? [sys, ...selected] : selected;
+    const hardLimit = Math.max(64, effectiveContextSize() - 32);
+    if (totalMessageTokens(customPrepared) > hardLimit) customPrepared = fitCoreMessages(customPrepared);
+    return customPrepared;
+  }
   let prepared = out;
   const totalBefore = totalMessageTokens(out);
   const threshold = contextCompressionThresholdTokens();
@@ -6791,6 +6978,7 @@ function fitCoreMessages(messages) {
 }
 
 async function enforceFullForgetIfNeeded() {
+  if (isCustomContextMode()) return 0;
   if (state.settings.fullyForget !== true) return 0;
   const ctx = effectiveContextSize();
   const threshold = contextCompressionThresholdTokens();
@@ -7757,6 +7945,10 @@ function openModal(name) {
   } else if (name === 'contextOverflow') {
     const m = $('contextOverflowModal');
     if (m) m.hidden = false;
+  } else if (name === 'contextScope') {
+    const m = $('contextScopeModal');
+    if (m) m.hidden = false;
+    renderContextScopeModal();
   } else if (name === 'resource') {
     const m = $('resourceModal');
     if (m) m.hidden = false;
@@ -7787,8 +7979,67 @@ function closeModal(name) {
     if (state.previewDocUrl) { try { URL.revokeObjectURL(state.previewDocUrl); } catch (e) {} state.previewDocUrl = ''; }
   } else if (name === 'groupChat') { const m = $('groupChatModal'); if (m) m.hidden = true; }
   else if (name === 'contextOverflow') { const m = $('contextOverflowModal'); if (m) m.hidden = true; }
+  else if (name === 'contextScope') { const m = $('contextScopeModal'); if (m) m.hidden = true; }
   else if (name === 'resource') { const m = $('resourceModal'); if (m) m.hidden = true; }
   else if (name === 'activity') { const m = $('activityModal'); if (m) m.hidden = true; }
+}
+
+/* ---------- 11.4.0：上下文范围弹窗（全局 / 只带前 N 句） ---------- */
+
+function renderContextScopeModal() {
+  const modal = $('contextScopeModal');
+  if (!modal) return;
+  const mode = state.contextDraftMode === 'custom' ? 'custom' : 'global';
+  modal.querySelectorAll('[data-context-mode]').forEach(btn => {
+    const on = btn.getAttribute('data-context-mode') === mode;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const row = $('contextCustomRow');
+  if (row) row.classList.toggle('is-disabled', mode !== 'custom');
+  const input = $('contextCustomCount');
+  if (input) {
+    input.disabled = mode !== 'custom';
+    if (document.activeElement !== input) input.value = String(normalizeContextCustomCount(state.contextDraftCount));
+  }
+  const tip = $('contextScopeTip');
+  if (tip) {
+    tip.textContent = mode === 'custom'
+      ? `当前：只带前面最近 ${normalizeContextCustomCount(state.contextDraftCount)} 条消息，再加你当前这句。设为 1 就只记得上一句；你和角色说的话各算一句。`
+      : '当前：全局模式，完整对话都会带上；接近上下文窗口上限时自动折叠成摘要，原文仍完整保存在本地。';
+  }
+}
+
+function openContextScopeModal() {
+  state.contextDraftMode = isCustomContextMode() ? 'custom' : 'global';
+  state.contextDraftCount = contextCustomCount();
+  openModal('contextScope');
+}
+
+function setContextDraftCount(v) {
+  state.contextDraftCount = normalizeContextCustomCount(v);
+  const input = $('contextCustomCount');
+  if (input) input.value = String(state.contextDraftCount);
+  const tip = $('contextScopeTip');
+  if (tip && state.contextDraftMode === 'custom') {
+    tip.textContent = `当前：只带前面最近 ${state.contextDraftCount} 条消息，再加你当前这句。设为 1 就只记得上一句；你和角色说的话各算一句。`;
+  }
+}
+
+function saveContextScope() {
+  let count = normalizeContextCustomCount(state.contextDraftCount);
+  const input = $('contextCustomCount');
+  if (input && String(input.value || '').trim() !== '') count = normalizeContextCustomCount(input.value);
+  state.settings.contextMode = state.contextDraftMode === 'custom' ? 'custom' : 'global';
+  state.settings.contextCustomCount = count;
+  writeSettings();
+  closeModal('contextScope');
+  updateTarkhChips();
+  updateTarkhContext();
+  renderMessages();
+  showToast(state.settings.contextMode === 'custom'
+    ? `上下文已设为自定义：只带前面最近 ${count} 句 + 当前这句`
+    : '上下文已设为全局：完整对话都带上，接近上限自动压缩摘要', 3200);
 }
 
 function openModelModal() {
@@ -7803,7 +8054,7 @@ function updateModelCurrentUI() {
   }
   if (isNativeAppHost() && nativeState.loaded) {
     els.modelCurrent.className = 'model-current loaded';
-    els.modelCurrent.textContent = `已加载（应用内原生引擎）：${nativeState.model} · ctx ${state.settings.contextSize}`;
+    els.modelCurrent.textContent = `已加载（应用内原生引擎）：${nativeState.model} · ctx ${nativeState.ctx || state.settings.contextSize}`;
   } else if (state.loaded) {
     const info = state.loaded.info || {};
     els.modelCurrent.className = 'model-current loaded';
@@ -8022,8 +8273,10 @@ function saveSettingsForm() {
   const prevPlugins = state.settings.plugins && typeof state.settings.plugins === 'object' ? state.settings.plugins : {};
   const prevCustomPlugins = Array.isArray(state.settings.customPlugins) ? state.settings.customPlugins : [];
   const s = {
-    schemaVersion: 6,
+    schemaVersion: 7,
     plugins: prevPlugins,
+    contextMode: state.settings.contextMode === 'custom' ? 'custom' : 'global',
+    contextCustomCount: normalizeContextCustomCount(state.settings.contextCustomCount),
     customPlugins: prevCustomPlugins,
     injectPrompt: ($('setInjectPrompt') && $('setInjectPrompt').value.trim()) || '',
     injectLocal: $('setInjectLocal') ? $('setInjectLocal').checked : true,
@@ -8047,7 +8300,7 @@ function saveSettingsForm() {
       const v = Number(els.setMaxTokens.value);
       return v === 0 ? 0 : (v || 0);
     })(),
-    contextSize: Number(els.setCtx.value) || 1024,
+    contextSize: Number(els.setCtx.value) || DEFAULT_CONTEXT_SIZE,
     contextCompress: $('setContextCompress') ? $('setContextCompress').checked : true,
     compressRatio: Math.round(clampNumber($('setCompressRatio') ? $('setCompressRatio').value : 90, 50, 98, 90)),
     ttsMode: ($('setTtsMode') && $('setTtsMode').value) || 'off',
@@ -8095,6 +8348,12 @@ function saveSettingsForm() {
   state.settings = s;
   try { if (typeof slVpReadDom === 'function') slVpReadDom(); } catch (e) {}
   writeSettings();
+  // 原生端：用户把上下文调大后，若当前模型还按旧的小窗口加载，自动重载一次让新窗口立刻生效
+  if (isNativeAppHost() && nativeState.loaded && Number(s.contextSize) > Number(nativeState.ctx || 0)) {
+    setTimeout(() => {
+      ensureNativeContextUpgrade({ loaded: true, model: nativeState.model, modelPath: nativeState.modelPath, ctx: nativeState.ctx });
+    }, 120);
+  }
   try {
     pushNativeLlmConfig(s);
     if (window.Android && typeof window.Android.setResumeLastPage === 'function') {
@@ -8292,7 +8551,7 @@ async function testApiConnection() {
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
 const TERMINAL_ADDR_KEY = 'llama_chat_terminal_addr_v1';
-const TERMINAL_VERSION = '2026.12.24.1';
+const TERMINAL_VERSION = '2027.1.1.1';
 const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
 const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
 
@@ -8711,6 +8970,135 @@ async function autoConnectLocalTerminal() {
   } else if (status) {
     status.textContent = '本地终端版已打开，但终端模型服务未就绪，请保持终端窗口开启并刷新；也可以手动填写桥接地址后点连接。';
   }
+}
+
+function isLocalServiceBase(base) {
+  const b = normalizeApiBase(base);
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(b || '');
+}
+
+function hasExplicitRemoteApi() {
+  if (state.settings.connectionMode !== 'api') return false;
+  const base = normalizeApiBase(state.settings.apiBase);
+  return !!(base && !isLocalServiceBase(base));
+}
+
+async function upgradeBridgeContext(base, st) {
+  if (!base || !st || !st.loaded || state.generating) return;
+  const desired = normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
+  const current = Number(st.ctx || 0);
+  if (!current || current >= desired || !(st.model || st.loadedId)) return;
+  try {
+    showToast(`发现手机原生模型上下文只有 ${current}，正在扩到 ${desired}…`, 2600);
+    const res = await slFetchWithTimeout(base + '/api/models/load', {
+      method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: st.model || st.loadedId, path: st.modelPath || '', ctx: desired, threads: defaultThreadsForDevice() }),
+    }, 8000);
+    if (!res || !res.ok) return;
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      if (state.generating) return;
+      let cur = null;
+      try { const r = await slFetchWithTimeout(base + '/api/status', { mode: 'cors' }, 1200); if (r.ok) cur = await r.json(); } catch (e) {}
+      if (cur && cur.loaded && Number(cur.ctx) >= desired) {
+        state.bridgeCtx = Number(cur.ctx);
+        updateTarkhContext();
+        showToast(`上下文已扩到 ${desired}，回复更流畅`, 2200);
+        return;
+      }
+      if (cur && !cur.loading) { if (cur.ctx) state.bridgeCtx = Number(cur.ctx); break; }
+    }
+  } catch (e) {}
+}
+
+/* 11.4.0：打开页面先自动探测运行环境
+ * 1) 应用内 WebView → 直接走应用内原生引擎（不计入这里）
+ * 2) 本机已开巳泷资源库/终端桥 → 自动接管设备原生推理
+ * 3) 都没有 → 才退回浏览器 Wllama 模拟（兜底）
+ */
+async function autoDetectWebRuntime() {
+  if (isNativeAppHost()) { state.runtimeEnv = 'native'; return { kind: 'native' }; }
+  if (hasExplicitRemoteApi()) { state.runtimeEnv = 'remote'; return { kind: 'remote' }; }
+  const desired = normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
+
+  // 1) 当前页面本身是本地终端版（18082）
+  if (isLocalTerminalOrigin()) {
+    try {
+      const probe = await probeTerminalServer(2400);
+      if (probe.ok && probe.models.length) {
+        applyTerminalConnection(probe.models, probe.base, { silent: true, keepModal: true });
+        state.runtimeEnv = 'device-terminal';
+        showToast(`已自动使用本机原生终端：${shortName(probe.models[0], 24)}`, 2800);
+        return { kind: 'device-terminal', base: probe.base };
+      }
+    } catch (e) {}
+  }
+
+  // 2) 同一台手机上的巳泷资源库本机服务桥（18090-18095）
+  try {
+    const bridge = await slDiscoverLocalBridge(true);
+    if (bridge) {
+      let st = null;
+      try {
+        const r = await slFetchWithTimeout(bridge + '/api/status', { mode: 'cors' }, 1400);
+        if (r.ok) st = await r.json();
+      } catch (e) {}
+      if (st && st.loaded && (st.model || st.loadedId)) {
+        const chosen = String(st.model || st.loadedId || '');
+        state.bridgeBase = normalizeApiBase(bridge + '/v1');
+        state.bridgeCtx = Number(st.ctx) || 0;
+        applyTerminalConnection([chosen], bridge + '/v1', { silent: true, keepModal: true });
+        state.runtimeEnv = 'device-bridge';
+        state.runtimeNote = `手机原生引擎 · ctx ${st.ctx || desired}`;
+        showToast(`已自动使用手机原生引擎：${shortName(chosen, 24)} · ctx ${st.ctx || desired}`, 3200);
+        if (Number(st.ctx || 0) > 0 && Number(st.ctx) < desired) {
+          setTimeout(() => { upgradeBridgeContext(bridge, st).catch(() => {}); }, 2200);
+        }
+        return { kind: 'device-bridge', base: bridge, status: st };
+      }
+      // 服务桥在、但状态没返回模型时，直接探一下 OpenAI /models（模型已加载时会有）
+      try {
+        const probe = await probeTerminalBase(bridge + '/v1', 1000);
+        if (probe.ok && probe.models.length) {
+          applyTerminalConnection(probe.models, probe.base, { silent: true, keepModal: true });
+          state.runtimeEnv = 'device-bridge';
+          showToast(`已自动使用手机原生引擎：${shortName(probe.models[0], 24)}`, 3000);
+          return { kind: 'device-bridge', base: bridge };
+        }
+      } catch (e) {}
+    }
+  } catch (e) {}
+
+  // 3) 本机独立终端服务（18082 或上次保存的地址）
+  const roots = [];
+  try { const saved = lsGet(TERMINAL_ADDR_KEY, ''); if (saved) roots.push(normalizeTerminalRoot(saved)); } catch (e) {}
+  if (!roots.includes(TERMINAL_DEFAULT_ROOT)) roots.push(TERMINAL_DEFAULT_ROOT);
+  const seen = new Set();
+  for (const root of roots) {
+    const base = normalizeApiBase(`${root}/v1`);
+    if (!base || seen.has(base)) continue;
+    seen.add(base);
+    const probe = await probeTerminalBase(base, 900);
+    if (probe.ok && probe.models.length) {
+      applyTerminalConnection(probe.models, probe.base, { silent: true, keepModal: true });
+      state.runtimeEnv = 'device-terminal';
+      showToast(`已自动使用本机原生终端：${shortName(probe.models[0], 24)}`, 3000);
+      return { kind: 'device-terminal', base: probe.base };
+    }
+  }
+
+  // 4) 本地 API 地址已失效：清掉假连接，允许网页 Wllama 兜底
+  const staleBase = normalizeApiBase(state.settings.apiBase);
+  if (state.settings.connectionMode === 'api' && staleBase && isLocalServiceBase(staleBase)) {
+    state.settings.connectionMode = 'local';
+    state.settings.apiBase = DEFAULT_SETTINGS.apiBase;
+    state.settings.apiModel = '';
+    writeSettings();
+    try { updateModeUI('local'); } catch (e) {}
+  }
+  state.runtimeEnv = 'web';
+  state.runtimeNote = '';
+  return { kind: 'web' };
 }
 
 /* ============================================================
@@ -10137,6 +10525,13 @@ function trimGroupTranscriptLines(lines, maxChars) {
 }
 
 function prepareGroupModelMessages(speaker, historyBefore) {
+  const customMode = isCustomContextMode();
+  const customN = contextCustomCount();
+  let historyForContext = historyBefore;
+  if (customMode) {
+    const lastIsUser = historyBefore.length && historyBefore[historyBefore.length - 1].role === 'user';
+    historyForContext = historyBefore.slice(-(customN + (lastIsUser ? 1 : 0)));
+  }
   const chars = groupCharacters();
   const persona = activePersona();
   const base = buildSystemPrompt(speaker, persona);
@@ -10146,7 +10541,7 @@ function prepareGroupModelMessages(speaker, historyBefore) {
   }).join('\n');
   const groupIntro = `【多人角色群聊】你正在一个多角色群聊中，同场角色：\n${roster}\n用户是「${persona.name}」。当前轮到你以「${speaker.name}」的身份发言。只输出 ${speaker.name} 的台词与回应，不要代替其他角色发言，不要加「${speaker.name}：」这样的姓名前缀，不要复读其他角色刚说过的话；可以自然接话、吐槽、补充、提问或互动，保持角色口吻。`;
   const lines = [];
-  for (const m of historyBefore) {
+  for (const m of historyForContext) {
     if (!m) continue;
     const hasText = !!String(m.content || '').trim();
     const hasAttach = !!(m.image || m.fileName);
@@ -10167,6 +10562,11 @@ function prepareGroupModelMessages(speaker, historyBefore) {
     { role: 'system', content: sysContent },
     { role: 'user', content: `【群聊记录】\n${lines.join('\n') || '（暂无历史对话）'}\n\n现在请以「${speaker.name}」的身份回应（只输出 ${speaker.name} 的发言，不要加姓名前缀）：` },
   ];
+  if (customMode) {
+    // 自定义上下文：群聊也只带前 N 句 + 当前这句，不做全篇压缩
+    if (totalMessageTokens(fullMessages) > Math.max(64, effectiveContextSize() - 32)) return fitCoreMessages(fullMessages);
+    return fullMessages;
+  }
   const threshold = contextCompressionThresholdTokens();
   // 未到 90% 群聊记录完整保留，不提前压缩
   if (totalMessageTokens(fullMessages) < threshold) return fullMessages;
@@ -11369,7 +11769,12 @@ async function init() {
   renderSlotBoard();
   renderPluginList();
   updatePluginBar();
-  if (!isNativeAppHost() && state.settings.connectionMode !== 'api') {
+  let detectedRuntime = { kind: isNativeAppHost() ? 'native' : 'web' };
+  if (!isNativeAppHost()) {
+    try { detectedRuntime = await autoDetectWebRuntime(); } catch (e) { console.warn('自动检测运行环境失败', e); detectedRuntime = { kind: 'web' }; }
+  }
+  // 只有没发现设备原生引擎时，才用浏览器 Wllama 模拟兜底
+  if (!isNativeAppHost() && detectedRuntime.kind === 'web' && state.settings.connectionMode !== 'api') {
     restoreLastLoadedChat().catch(() => {});
   }
   await applyBgm();
