@@ -171,6 +171,9 @@
       "fxtwitter-media": "备用源（媒体）",
       "fxtwitter-articles": "备用源（文章）",
       "fxtwitter-search": "fxtwitter",
+      "x-lookup": "备用源 x-lookup",
+      vxtwitter: "备用源 vxtwitter",
+      "local-cache": "本地永久缓存",
     };
     const label = map[source] || source || "fxtwitter";
     els.sourceBadge.textContent = "数据源：" + label;
@@ -363,6 +366,16 @@
   let followingReorderTimer = 0;
   followingState.cardRefs = {};
   followingState.gen = 0;
+  followingState.mode = "file";
+  followingState.queue = [];
+  followingState.active = 0;
+  followingState.io = null;
+  followingState.paused = false;
+  followingState.favGen = 0;
+  followingState.freshUntil = 0;
+  const FOLLOWING_CONCURRENCY = 4;
+  const MY_FOLLOW_KEY = "twitter.myFollowing.v1";
+  const FAVORITES_KEY = "twitter.favorites.v1";
   const pinyinCollator = (() => {
     try { return new Intl.Collator("zh-CN-u-co-pinyin", { sensitivity: "base", numeric: true }); }
     catch (_e1) {
@@ -371,6 +384,31 @@
     }
   })();
 
+  function storeGet(key, fallback) {
+    try {
+      if (SL.store && typeof SL.store.get === "function") {
+        const v = SL.store.get(key, fallback);
+        return v == null ? fallback : v;
+      }
+    } catch (_e) {}
+    return fallback;
+  }
+  function storeSet(key, value) {
+    try {
+      if (SL.store && typeof SL.store.set === "function") {
+        SL.store.set(key, value);
+        return true;
+      }
+    } catch (_e) {}
+    return false;
+  }
+  function cleanHandle(raw) {
+    return String(raw == null ? "" : raw).trim().replace(/^@+/, "");
+  }
+  function validHandle(hd) {
+    return /^[A-Za-z0-9_]{1,15}$/.test(hd);
+  }
+
   function readFollowingConfig() {
     const raw = window.SL_TWITTER_FOLLOWING;
     const arr = Array.isArray(raw) ? raw : raw && Array.isArray(raw.authors) ? raw.authors : [];
@@ -378,8 +416,8 @@
     const authors = [];
     arr.forEach((entry) => {
       const handleRaw = typeof entry === "string" ? entry : entry && (entry.handle || entry.id || entry.id_str || entry.screen_name);
-      const handle = String(handleRaw || "").trim().replace(/^@+/, "");
-      if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return;
+      const handle = cleanHandle(handleRaw);
+      if (!validHandle(handle)) return;
       const key = handle.toLowerCase();
       if (seen[key]) return;
       seen[key] = true;
@@ -391,6 +429,137 @@
     });
     const title = raw && !Array.isArray(raw) && raw.title ? String(raw.title) : "巳泷的关注列表";
     return { title: title, authors: authors };
+  }
+
+  /* ---- 本机「我的关注列表」：作者时间线页点关注后保存在这台设备 ---- */
+  function readMyFollowing() {
+    const arr = storeGet(MY_FOLLOW_KEY, []);
+    const list = Array.isArray(arr) ? arr : [];
+    const seen = Object.create(null);
+    const out = [];
+    list.forEach((x) => {
+      const handle = cleanHandle(typeof x === "string" ? x : x && x.handle);
+      if (!validHandle(handle)) return;
+      const key = handle.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ handle: handle, addedAt: (x && x.addedAt) || 0 });
+    });
+    return out;
+  }
+  function saveMyFollowing(list) {
+    storeSet(MY_FOLLOW_KEY, (list || []).map((x) => ({ handle: x.handle, addedAt: x.addedAt || Date.now() })));
+  }
+  function myFollowingEntries() {
+    return readMyFollowing().map((x) => ({ handle: x.handle, name: "", note: "" }));
+  }
+  function isMyFollowing(handle) {
+    const k = cleanHandle(handle).toLowerCase();
+    if (!k) return false;
+    return readMyFollowing().some((x) => x.handle.toLowerCase() === k);
+  }
+  function toggleMyFollowing(handle) {
+    const hd = cleanHandle(handle);
+    if (!validHandle(hd)) return false;
+    const list = readMyFollowing();
+    const idx = list.findIndex((x) => x.handle.toLowerCase() === hd.toLowerCase());
+    let added;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      added = false;
+    } else {
+      list.push({ handle: hd, addedAt: Date.now() });
+      added = true;
+    }
+    saveMyFollowing(list);
+    syncFollowingButtons();
+    if (followingState.open && followingState.mode === "mine") renderFollowingGrid();
+    return added;
+  }
+
+  /* ---- 本机「我的收藏」：帖子卡片点爱心后保存，下次打开按帖子 ID/链接自动读取 ---- */
+  function statusSnapshot(status) {
+    try {
+      return JSON.parse(JSON.stringify({
+        id: status.id,
+        url: status.url,
+        text: status.text,
+        createdAt: status.createdAt,
+        timestamp: status.timestamp,
+        author: status.author ? { name: status.author.name, handle: status.author.handle, avatar: status.author.avatar, verified: status.author.verified } : null,
+        likes: status.likes,
+        reposts: status.reposts,
+        replies: status.replies,
+        views: status.views,
+        media: status.media || null,
+        quote: status.quote || null,
+      }));
+    } catch (_e) {
+      return null;
+    }
+  }
+  function readFavorites() {
+    const arr = storeGet(FAVORITES_KEY, []);
+    const list = Array.isArray(arr) ? arr : [];
+    const seen = Object.create(null);
+    const out = [];
+    list.forEach((x) => {
+      const id = String((x && (x.id || x)) || "").trim();
+      if (!/^[0-9]{1,25}$/.test(id) || seen[id]) return;
+      seen[id] = true;
+      out.push({
+        id: id,
+        url: (x && x.url) || `https://x.com/i/status/${id}`,
+        handle: (x && x.handle) || "",
+        savedAt: (x && x.savedAt) || 0,
+        snapshot: (x && x.snapshot) || null,
+      });
+    });
+    return out;
+  }
+  function saveFavorites(list) {
+    storeSet(FAVORITES_KEY, (list || []).map((x) => ({
+      id: x.id,
+      url: x.url || `https://x.com/i/status/${x.id}`,
+      handle: x.handle || "",
+      savedAt: x.savedAt || Date.now(),
+      snapshot: x.snapshot || null,
+    })));
+  }
+  function isFavorite(id) {
+    const sid = String(id || "").trim();
+    if (!sid) return false;
+    return readFavorites().some((x) => x.id === sid);
+  }
+  function toggleFavorite(status) {
+    const sid = String((status && status.id) || "").trim();
+    if (!/^[0-9]{1,25}$/.test(sid)) return false;
+    const list = readFavorites();
+    const idx = list.findIndex((x) => x.id === sid);
+    let added;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      added = false;
+    } else {
+      list.unshift({
+        id: sid,
+        url: (status && status.url) || `https://x.com/i/status/${sid}`,
+        handle: (status && status.author && status.author.handle) || "",
+        savedAt: Date.now(),
+        snapshot: statusSnapshot(status),
+      });
+      added = true;
+    }
+    saveFavorites(list);
+    syncFollowingButtons();
+    return added;
+  }
+  function removeFavorite(id) {
+    const sid = String(id || "").trim();
+    const list = readFavorites().filter((x) => x.id !== sid);
+    saveFavorites(list);
+    syncFollowingButtons();
+    if (followingState.open && followingState.mode === "fav") renderFollowingGrid();
   }
 
   function followingProfile(entry) {
@@ -411,9 +580,15 @@
     return (prof && prof.name) || entry.name || entry.handle;
   }
 
-  function followingFilteredSorted(cfg) {
+  function currentFollowingEntries() {
+    if (followingState.mode === "mine") return myFollowingEntries();
+    if (followingState.mode === "fav") return [];
+    return readFollowingConfig().authors;
+  }
+
+  function followingFilteredSorted(authors) {
     const q = followingState.query.trim().toLowerCase();
-    let items = cfg.authors.slice();
+    let items = (authors || []).slice();
     if (q) {
       items = items.filter((entry) => {
         const text = [followingDisplayName(entry), entry.name, entry.handle, entry.note].join(" ").toLowerCase();
@@ -433,46 +608,118 @@
     return items;
   }
 
-  function loadFollowingProfiles() {
-    const cfg = readFollowingConfig();
-    const gen = followingState.gen;
-    cfg.authors.forEach((entry) => {
+  /* ---- 按需加载：只读取进入视野的作者卡片，最多 4 个作者同时读取 ---- */
+  function followingLoaded(key) {
+    const prof = followingState.profiles[key];
+    return !!(prof && !prof._placeholder);
+  }
+
+  function enqueueFollowingProfile(entry) {
+    if (!followingState.open || followingState.paused || followingState.mode === "fav") return;
+    const key = entry.handle.toLowerCase();
+    if (followingLoaded(key) || followingState.pending[key]) return;
+    if (followingState.queue.some((x) => x.handle.toLowerCase() === key)) return;
+    followingState.queue.push(entry);
+    pumpFollowingQueue();
+  }
+
+  function pumpFollowingQueue() {
+    if (!followingState.open || followingState.paused) return;
+    while (followingState.active < FOLLOWING_CONCURRENCY && followingState.queue.length) {
+      const entry = followingState.queue.shift();
       const key = entry.handle.toLowerCase();
-      if (followingState.pending[key]) return;
-      const cur = followingState.profiles[key];
-      if (cur && !cur._placeholder) return;
-      followingState.pending[key] = true;
-      Promise.resolve()
-        .then(() => api.fetchProfile(entry.handle))
-        .then((profile) => {
-          if (gen !== followingState.gen) return;
-          if (profile) {
-            followingState.profiles[key] = Object.assign({}, profile, {
-              handle: profile.handle || entry.handle,
-              name: profile.name || entry.name || entry.handle,
-            });
-          } else if (!followingState.profiles[key]) {
-            followingState.profiles[key] = { handle: entry.handle, name: entry.name || entry.handle, avatar: "", _placeholder: true };
+      if (followingLoaded(key) || followingState.pending[key]) continue;
+      startFollowingProfile(entry);
+    }
+  }
+
+  function startFollowingProfile(entry) {
+    const key = entry.handle.toLowerCase();
+    followingState.pending[key] = true;
+    followingState.active += 1;
+    const gen = followingState.gen;
+    const fresh = !!(followingState.freshUntil && Date.now() < followingState.freshUntil);
+    Promise.resolve()
+      .then(() => api.fetchProfile(entry.handle, { fast: true, fresh: fresh }))
+      .then((profile) => {
+        if (gen !== followingState.gen) return;
+        if (profile && profile.handle) {
+          followingState.profiles[key] = Object.assign({}, profile, {
+            handle: profile.handle || entry.handle,
+            name: profile.name || entry.name || entry.handle,
+          });
+        } else if (!followingState.profiles[key]) {
+          followingState.profiles[key] = { handle: entry.handle, name: entry.name || entry.handle, avatar: "", _placeholder: true };
+        }
+        if (followingState.open && followingState.mode !== "fav") {
+          if (followingState.sort !== "default") {
+            clearTimeout(followingReorderTimer);
+            followingReorderTimer = setTimeout(() => { if (followingState.open) renderFollowingGrid(); }, 80);
+          } else {
+            updateFollowingCard(entry);
           }
-          if (followingState.open) {
-            if (followingState.sort !== "default") {
-              clearTimeout(followingReorderTimer);
-              followingReorderTimer = setTimeout(() => { if (followingState.open) renderFollowingGrid(); }, 80);
-            } else {
-              updateFollowingCard(entry);
-            }
-          }
-        })
-        .catch(() => {
-          if (gen !== followingState.gen) return;
-          if (!followingState.profiles[key]) {
-            followingState.profiles[key] = { handle: entry.handle, name: entry.name || entry.handle, avatar: "", _placeholder: true };
-          }
-        })
-        .finally(() => {
-          if (gen === followingState.gen) delete followingState.pending[key];
+        }
+      })
+      .catch(() => {
+        if (gen !== followingState.gen) return;
+        if (!followingState.profiles[key]) {
+          followingState.profiles[key] = { handle: entry.handle, name: entry.name || entry.handle, avatar: "", _placeholder: true };
+        }
+      })
+      .finally(() => {
+        if (gen !== followingState.gen) return;
+        delete followingState.pending[key];
+        followingState.active = Math.max(0, followingState.active - 1);
+        pumpFollowingQueue();
+      });
+  }
+
+  function observeFollowingCards(cards) {
+    if (followingState.io) {
+      try { followingState.io.disconnect(); } catch (_e) {}
+      followingState.io = null;
+    }
+    if (!followingState.open || followingState.paused || followingState.mode === "fav") return;
+    const list = (cards || []).filter(Boolean);
+    if (!list.length) return;
+    if (typeof IntersectionObserver === "function") {
+      const all = currentFollowingEntries();
+      const byHandle = Object.create(null);
+      all.forEach((e) => { byHandle[e.handle.toLowerCase()] = e; });
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((it) => {
+          if (!it.isIntersecting) return;
+          const node = it.target;
+          const handle = node && node.dataset ? node.dataset.handle : "";
+          if (!handle) return;
+          try { io.unobserve(node); } catch (_e) {}
+          enqueueFollowingProfile(byHandle[handle.toLowerCase()] || { handle: handle, name: "", note: "" });
         });
-    });
+      }, { root: null, rootMargin: "240px 0px", threshold: 0.01 });
+      followingState.io = io;
+      list.forEach((node) => io.observe(node));
+    } else {
+      list.slice(0, 10).forEach((node) => {
+        const handle = node && node.dataset ? node.dataset.handle : "";
+        if (handle) enqueueFollowingProfile({ handle: handle, name: "", note: "" });
+      });
+    }
+  }
+
+  function pauseFollowingLoad() {
+    followingState.paused = true;
+    followingState.queue = [];
+    if (followingState.io) {
+      try { followingState.io.disconnect(); } catch (_e) {}
+      followingState.io = null;
+    }
+  }
+
+  function resumeFollowingLoad() {
+    followingState.paused = false;
+    if (!followingState.open || followingState.mode === "fav") return;
+    const nodes = followingState.gridEl ? Array.from(followingState.gridEl.querySelectorAll(".sl-tw__follow-card")) : [];
+    observeFollowingCards(nodes);
   }
 
   function updateFollowingCard(entry) {
@@ -481,18 +728,71 @@
     if (paint) paint();
   }
 
+  function buildFollowingCard(entry) {
+    const key = entry.handle.toLowerCase();
+    const avatarSlot = h("span.sl-tw__follow-avatar-slot");
+    const nameSlot = h("span.sl-tw__follow-name");
+    const card = h("button.sl-tw__follow-card", {
+      type: "button",
+      title: "查看 @" + entry.handle + " 的公开时间线",
+      dataset: { handle: entry.handle },
+      onclick: () => {
+        pauseFollowingLoad();
+        toggleFollowing(false);
+        selectQuery("@" + entry.handle);
+      },
+    },
+      avatarSlot,
+      h("span.sl-tw__follow-info", null,
+        nameSlot,
+        h("span.sl-tw__follow-handle", null, "@" + entry.handle),
+        entry.note ? h("span.sl-tw__follow-note", null, entry.note) : null
+      ),
+      SL.icon("chevron-right", "ico--sm")
+    );
+    const paint = () => {
+      const prof = followingProfile(entry);
+      const name = (prof && prof.name) || entry.name || entry.handle;
+      avatarSlot.replaceChildren(renderAvatar({ name: name, handle: entry.handle, avatar: prof && prof.avatar }, "md"));
+      const nameKids = [document.createTextNode(name)];
+      const vm = verifiedMark(prof);
+      if (vm) nameKids.push(vm);
+      nameSlot.replaceChildren.apply(nameSlot, nameKids);
+    };
+    followingState.cardRefs[key] = paint;
+    paint();
+    return card;
+  }
+
   function renderFollowingGrid() {
     const grid = followingState.gridEl;
     if (!grid) return;
-    const cfg = readFollowingConfig();
-    const items = followingFilteredSorted(cfg);
-    grid.replaceChildren();
     followingState.cardRefs = {};
-    if (!cfg.authors.length) {
-      grid.appendChild(h("div.sl-tw__following-empty", null,
-        SL.icon("users", "ico--sm"),
-        h("span", null, "关注列表还是空的：打开仓库里的 ", h("code", null, "twitter-following.js"), "，在 authors 里按格式添加作者即可。")
-      ));
+    if (followingState.io) {
+      try { followingState.io.disconnect(); } catch (_e) {}
+      followingState.io = null;
+    }
+    if (followingState.mode === "fav") {
+      grid.className = "sl-tw__favlist";
+      renderFavoritesGrid(grid);
+      return;
+    }
+    grid.className = "sl-tw__following-grid";
+    const entries = currentFollowingEntries();
+    const items = followingFilteredSorted(entries);
+    grid.replaceChildren();
+    if (!entries.length) {
+      if (followingState.mode === "mine") {
+        grid.appendChild(h("div.sl-tw__following-empty", null,
+          SL.icon("users", "ico--sm"),
+          h("span", null, "我的关注列表还是空的：去任意作者的主页时间线，点顶部的「关注」就会加到这里，只保存在这台设备。")
+        ));
+      } else {
+        grid.appendChild(h("div.sl-tw__following-empty", null,
+          SL.icon("users", "ico--sm"),
+          h("span", null, "关注列表还是空的：打开仓库里的 ", h("code", null, "twitter-following.js"), "，在 authors 里按格式添加作者即可。")
+        ));
+      }
       return;
     }
     if (!items.length) {
@@ -502,101 +802,194 @@
       ));
       return;
     }
+    const cards = [];
     items.forEach((entry) => {
-      const key = entry.handle.toLowerCase();
-      const avatarSlot = h("span.sl-tw__follow-avatar-slot");
-      const nameSlot = h("span.sl-tw__follow-name");
-      const card = h("button.sl-tw__follow-card", {
-        type: "button",
-        title: "查看 @" + entry.handle + " 的公开时间线",
-        dataset: { handle: entry.handle },
-        onclick: () => {
-          toggleFollowing(false);
-          selectQuery("@" + entry.handle);
-        },
-      },
-        avatarSlot,
-        h("span.sl-tw__follow-info", null,
-          nameSlot,
-          h("span.sl-tw__follow-handle", null, "@" + entry.handle),
-          entry.note ? h("span.sl-tw__follow-note", null, entry.note) : null
-        ),
-        SL.icon("chevron-right", "ico--sm")
-      );
-      const paint = () => {
-        const prof = followingProfile(entry);
-        const name = (prof && prof.name) || entry.name || entry.handle;
-        avatarSlot.replaceChildren(renderAvatar({ name: name, handle: entry.handle, avatar: prof && prof.avatar }, "md"));
-        const nameKids = [document.createTextNode(name)];
-        const vm = verifiedMark(prof);
-        if (vm) nameKids.push(vm);
-        nameSlot.replaceChildren.apply(nameSlot, nameKids);
-      };
-      followingState.cardRefs[key] = paint;
-      paint();
+      const card = buildFollowingCard(entry);
+      cards.push(card);
       grid.appendChild(card);
     });
+    observeFollowingCards(cards);
+  }
+
+  /* ---- 我的收藏：先展示本地快照，再按帖子 ID 读取最新内容 ---- */
+  function buildFavoriteCard(status, fav, offline) {
+    const card = renderTweetCard(status, {
+      context: true,
+      limit: 360,
+      clickable: true,
+      onOpen: () => {
+        toggleFollowing(false);
+        openDetail(status.id, false);
+      },
+    });
+    if (offline) {
+      const note = h("div.sl-tw__fav-note", null, SL.icon("info", "ico--sm"), "当前是离线快照，联网后会自动读取最新内容");
+      card.insertBefore(note, card.firstChild);
+    }
+    return card;
+  }
+
+  function renderFavoritesGrid(grid) {
+    const favs = readFavorites();
+    const gen = ++followingState.favGen;
+    grid.replaceChildren();
+    if (!favs.length) {
+      grid.appendChild(h("div.sl-tw__following-empty", null,
+        SL.icon("heart", "ico--sm"),
+        h("span", null, "还没有收藏：在帖子卡片上点爱心「收藏」，就会出现在这里，下次打开自动按链接读取。")
+      ));
+      return;
+    }
+    const jobs = [];
+    favs.forEach((fav) => {
+      const slot = h("div.sl-tw__fav-slot", { dataset: { favId: fav.id } });
+      if (fav.snapshot) {
+        slot.appendChild(buildFavoriteCard(fav.snapshot, fav, true));
+      } else {
+        slot.appendChild(h("div.sl-tw__fav-loading", { role: "status" },
+          h("span.sl-tw__spinner"),
+          h("span", null, "正在读取收藏的帖子 " + fav.id + "…")
+        ));
+      }
+      grid.appendChild(slot);
+      jobs.push({ slot: slot, fav: fav });
+    });
+    let active = 0;
+    const pump = () => {
+      if (gen !== followingState.favGen || !followingState.open || followingState.mode !== "fav") return;
+      while (active < 3 && jobs.length) {
+        const job = jobs.shift();
+        active += 1;
+        Promise.resolve()
+          .then(() => api.fetchStatus(job.fav.id, { fast: true }))
+          .then((res) => {
+            if (gen !== followingState.favGen) return;
+            const status = res && res.status;
+            if (!status) return;
+            job.slot.replaceChildren(buildFavoriteCard(status, job.fav, false));
+          })
+          .catch((err) => {
+            if (gen !== followingState.favGen) return;
+            if (!job.fav.snapshot) {
+              job.slot.replaceChildren(h("div.sl-tw__fav-fail", null,
+                SL.icon("alert", "ico--sm"),
+                h("span", null, "暂时读不到这条帖子：" + Core.friendlyError(err)),
+                h("a.sl-tw__link", Object.assign({ onclick: (e) => e.stopPropagation() }, extProps(job.fav.url)), "在 X 打开"),
+                h("button.sl-tw__btn", {
+                  type: "button",
+                  onclick: (e) => { e.stopPropagation(); removeFavorite(job.fav.id); },
+                }, SL.icon("close", "ico--sm"), "移除收藏")
+              ));
+            }
+          })
+          .finally(() => {
+            active -= 1;
+            pump();
+          });
+      }
+    };
+    pump();
   }
 
   function renderFollowingPanel() {
     const panel = els && els.followingPanel;
     if (!panel) return;
+    const mode = followingState.mode;
     const cfg = readFollowingConfig();
-    const queryInput = h("input.sl-tw__follow-input", {
-      type: "search",
-      value: followingState.query,
-      placeholder: "快速找作者：名字 / @ID",
-      "aria-label": "搜索关注列表",
-      autocomplete: "off",
-      spellcheck: "false",
-    });
-    queryInput.addEventListener("input", () => {
-      followingState.query = queryInput.value;
-      renderFollowingGrid();
-    });
-    const sortBtn = (value, label, title) => h("button.sl-tw__sortbtn", {
+    const entries = mode === "mine" ? myFollowingEntries() : cfg.authors;
+    const favCount = readFavorites().length;
+    const title = mode === "mine" ? "我的关注列表" : mode === "fav" ? "我的收藏" : cfg.title;
+    const count = mode === "fav" ? favCount : entries.length;
+    const unit = mode === "fav" ? " 条帖子" : " 位作者";
+    const iconName = mode === "fav" ? "heart" : "users";
+    const desc = mode === "mine"
+      ? "在作者时间线点「关注」就会加到这里；头像和名字自动读取，只保存在这台设备。"
+      : mode === "fav"
+        ? "收藏的帖子会按保存的链接自动读取，下次打开直接能看到；帖子卡片点爱心即可收藏。"
+        : "点作者头像或名字直接进入 TA 的主页时间线；只加载看到的作者，优先读本地永久缓存；默认按文件顺序，新加的作者排在下面。";
+    const tabBtn = (m, label) => h("button.sl-tw__sortbtn", {
       type: "button",
-      "aria-pressed": String(followingState.sort === value),
-      title: title,
+      "aria-pressed": String(mode === m),
       onclick: () => {
-        followingState.sort = value;
-        Array.from(sortGroup.children).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === value)));
-        renderFollowingGrid();
+        if (followingState.mode === m) return;
+        followingState.mode = m;
+        followingState.query = "";
+        followingState.queue = [];
+        followingState.paused = false;
+        syncFollowingButtons();
+        renderFollowingPanel();
       },
-      dataset: { sort: value },
+      dataset: { mode: m },
     }, label);
-    const sortGroup = h("div.sl-tw__sortgroup", { role: "group", "aria-label": "关注列表排序" },
-      sortBtn("default", "默认", "按文件顺序：第一个是 @NaOH2778，新加的排下面"),
-      sortBtn("asc", "名字升序", "按名字拼音 A → Z 排序"),
-      sortBtn("desc", "名字降序", "按名字拼音 Z → A 排序")
-    );
+    const tools = [];
+    if (mode !== "fav") {
+      const queryInput = h("input.sl-tw__follow-input", {
+        type: "search",
+        value: followingState.query,
+        placeholder: "快速找作者：名字 / @ID",
+        "aria-label": "搜索关注列表",
+        autocomplete: "off",
+        spellcheck: "false",
+      });
+      queryInput.addEventListener("input", () => {
+        followingState.query = queryInput.value;
+        renderFollowingGrid();
+      });
+      const sortBtn = (value, label, titleText) => h("button.sl-tw__sortbtn", {
+        type: "button",
+        "aria-pressed": String(followingState.sort === value),
+        title: titleText,
+        onclick: () => {
+          followingState.sort = value;
+          Array.from(sortGroup.children).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === value)));
+          renderFollowingGrid();
+        },
+        dataset: { sort: value },
+      }, label);
+      const sortGroup = h("div.sl-tw__sortgroup", { role: "group", "aria-label": "关注列表排序" },
+        sortBtn("default", "默认", "按文件顺序：第一位作者排最前，新加的作者排在下面"),
+        sortBtn("asc", "名字升序", "按名字拼音 A → Z 排序"),
+        sortBtn("desc", "名字降序", "按名字拼音 Z → A 排序")
+      );
+      tools.push(h("label.sl-tw__follow-search", null, SL.icon("search", "ico--sm"), queryInput));
+      tools.push(sortGroup);
+    }
     const refreshBtn = h("button.sl-tw__btn", {
       type: "button",
-      title: "重新读取作者头像和昵称",
+      title: mode === "fav" ? "重新读取收藏的帖子" : "重新读取作者头像和昵称",
       onclick: () => {
+        if (followingState.mode === "fav") {
+          followingState.favGen += 1;
+          renderFollowingGrid();
+          return;
+        }
         followingState.gen += 1;
         followingState.profiles = {};
         followingState.pending = {};
+        followingState.queue = [];
+        followingState.active = 0;
+        followingState.freshUntil = Date.now() + 2500;
+        try { api.clearCache(); } catch (_e) {}
         renderFollowingGrid();
-        loadFollowingProfiles();
       },
     }, SL.icon("refresh", "ico--sm"), "刷新");
     const closeBtn = h("button.sl-tw__btn", {
       type: "button",
-      title: "收起关注列表",
+      title: "收起列表",
       onclick: () => toggleFollowing(false),
     }, SL.icon("close", "ico--sm"), "收起");
+    tools.push(refreshBtn, closeBtn);
     const head = h("div.sl-tw__following-head", null,
       h("div.sl-tw__following-title", null,
-        h("h4", null, SL.icon("users", "ico--sm"), cfg.title, h("span.sl-tw__follow-total", null, cfg.authors.length + " 位作者")),
-        h("p", null, "点作者头像或名字直接进入 TA 的主页时间线；可切换拼音升序/降序，默认按文件顺序（@NaOH2778 排第一，新加的排后面）。")
+        h("h4", null, SL.icon(iconName, "ico--sm"), title, h("span.sl-tw__follow-total", null, count + unit)),
+        h("p", null, desc),
+        h("div.sl-tw__follow-tabs", { role: "tablist", "aria-label": "关注与收藏" },
+          tabBtn("file", "文件关注"),
+          tabBtn("mine", "我的关注"),
+          tabBtn("fav", "我的收藏")
+        )
       ),
-      h("div.sl-tw__following-tools", null,
-        h("label.sl-tw__follow-search", null, SL.icon("search", "ico--sm"), queryInput),
-        sortGroup,
-        refreshBtn,
-        closeBtn
-      )
+      h("div.sl-tw__following-tools", null, tools)
     );
     const grid = h("div.sl-tw__following-grid");
     followingState.gridEl = grid;
@@ -604,18 +997,38 @@
     renderFollowingGrid();
   }
 
-  function toggleFollowing(force) {
-    followingState.open = typeof force === "boolean" ? force : !followingState.open;
+  function toggleFollowing(force, mode) {
+    const targetMode = mode || followingState.mode || "file";
+    let open;
+    if (typeof force === "boolean") open = force;
+    else open = !(followingState.open && followingState.mode === targetMode);
+    if (open && followingState.mode !== targetMode) followingState.query = "";
+    followingState.open = open;
+    if (open) followingState.mode = targetMode;
+    else if (followingState.mode === "fav") followingState.favGen += 1;
     if (!els) return;
     if (els.followingPanel) els.followingPanel.hidden = !followingState.open;
-    if (els.followToggle) {
-      els.followToggle.setAttribute("aria-expanded", String(followingState.open));
-      els.followToggle.classList.toggle("is-open", followingState.open);
-    }
-    if (followingState.open) {
+    syncFollowingButtons();
+    if (open) {
+      followingState.paused = false;
+      if (followingState.mode === "fav") followingState.favGen += 1;
       renderFollowingPanel();
-      loadFollowingProfiles();
+    } else {
+      pauseFollowingLoad();
     }
+  }
+
+  function syncFollowingButtons() {
+    if (!els) return;
+    [els.followToggle, els.myFollowToggle, els.favToggle].forEach((btn) => {
+      if (!btn) return;
+      const active = !!followingState.open && btn.dataset && btn.dataset.mode === followingState.mode;
+      btn.setAttribute("aria-expanded", String(active));
+      btn.classList.toggle("is-open", active);
+    });
+    if (els.followCount) els.followCount.textContent = String(readFollowingConfig().authors.length);
+    if (els.myFollowCount) els.myFollowCount.textContent = String(readMyFollowing().length);
+    if (els.favCount) els.favCount.textContent = String(readFavorites().length);
   }
 
   /* ---------------------------------------------------------------------
@@ -959,6 +1372,23 @@
       statNode("eye", "", status.views, "sl-tw__stat--views")
     );
     const actions = h("div.sl-tw__actions");
+    const favOn = isFavorite(status.id);
+    const favBtn = h("button", {
+      class: "sl-tw__btn sl-tw__btn--fav" + (favOn ? " is-fav" : ""),
+      type: "button",
+      title: favOn ? "已收藏，再点一下取消收藏" : "收藏这条帖子（保存在本机「我的收藏」）",
+      "aria-pressed": String(favOn),
+      onclick: (e) => {
+        e.stopPropagation();
+        const added = toggleFavorite(status);
+        favBtn.classList.toggle("is-fav", added);
+        favBtn.setAttribute("aria-pressed", String(added));
+        favBtn.title = added ? "已收藏，再点一下取消收藏" : "收藏这条帖子（保存在本机「我的收藏」）";
+        showToast(added ? "已收藏，可在「我的收藏」里查看" : "已取消收藏", added ? "success" : "info");
+        if (followingState.open && followingState.mode === "fav") renderFollowingGrid();
+      },
+    }, SL.icon("heart", "ico--sm"), "收藏");
+    actions.appendChild(favBtn);
     const copyBtn = h("button.sl-tw__btn", {
       type: "button",
       title: "复制推文链接",
@@ -1110,6 +1540,34 @@
   /* ---------------------------------------------------------------------
    * 视图渲染：时间线 / 单帖详情 / 关键词提示 / 错误
    * ------------------------------------------------------------------- */
+  function makeFollowButton(handle) {
+    const hd = cleanHandle(handle);
+    if (!hd) return null;
+    const btn = h("button.sl-tw__btn.sl-tw__btn--follow", { type: "button" });
+    const paint = () => {
+      const on = isMyFollowing(hd);
+      btn.classList.toggle("is-following", on);
+      btn.setAttribute("aria-pressed", String(on));
+      btn.title = on ? "已在我的关注列表，再点一下取消关注" : "把 @" + hd + " 加到我的关注列表";
+      btn.replaceChildren(SL.icon(on ? "check" : "users", "ico--sm"), document.createTextNode(on ? "已关注" : "关注"));
+    };
+    paint();
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const added = toggleMyFollowing(hd);
+      paint();
+      showToast(added ? "已关注 @" + hd + "，已加入我的关注列表" : "已取消关注 @" + hd, added ? "success" : "info");
+    });
+    return btn;
+  }
+
+  function refreshDefaultBadge() {
+    if (!els) return;
+    const hd = api.getConfig().defaultHandle || "SI_LONG_NN09";
+    if (els.defaultLabel) els.defaultLabel.textContent = "默认 @" + hd;
+    if (els.defaultBtn) els.defaultBtn.setAttribute("title", "回到 @" + hd + " 的主页时间线");
+  }
+
   function renderTimelineView(options) {
     clearBody();
     if (!timelineState) return renderIdle();
@@ -1119,6 +1577,7 @@
     const bar = h("div.sl-tw__viewbar", null,
       h("div.sl-tw__viewbar-left", null, h("span.sl-tw__viewtitle", null, titleText)),
       h("div.sl-tw__viewbar-right", null,
+        st.handle ? makeFollowButton(st.handle) : null,
         st.handle ? h("a.sl-tw__btn", Object.assign({}, extProps(`https://x.com/${st.handle}`)), SL.icon("external", "ico--sm"), "在 X 打开") : null,
         h("button.sl-tw__btn", {
           type: "button",
@@ -1531,11 +1990,39 @@
     const imageProxyInput = mkText(cfg.imageProxy, "https://wsrv.nl/?url={url}");
     const proxyInput = mkText(cfg.proxy, "可选：https://proxy.example/?url={url}");
     const handleInput = mkText(cfg.defaultHandle, "SI_LONG_NN09");
+    const xlInput = mkText(cfg.XLOOKUP_BASE_URL, "https://x-lookup.mynameistito.com");
+    const vxInput = mkText(cfg.VX_BASE_URL, "https://api.vxtwitter.com");
+    const persistentInput = h("input", { type: "checkbox" });
+    persistentInput.checked = cfg.persistentCache !== false;
     const errEl = h("div.sl-tw-set__err", { role: "alert" });
+    const clearBtn = h("button.btn.btn--ghost.btn--sm", {
+      type: "button",
+      onclick: () => {
+        try { api.clearCache(); } catch (_e) {}
+        followingState.profiles = {};
+        followingState.pending = {};
+        followingState.queue = [];
+        Promise.resolve()
+          .then(() => api.clearPersistentCache())
+          .then(() => new Promise((r) => setTimeout(r, 900)))
+          .then(() => api.clearPersistentCache())
+          .then(() => showToast("已清除本地永久缓存（我的关注与收藏列表保留）", "success"))
+          .catch(() => showToast("清除本地缓存失败，请稍后重试", "error"));
+      },
+    }, SL.icon("close", "ico--sm"), "清除本地永久缓存");
 
     const body = h("div.sl-tw-set__body", null,
       field("fxtwitter 主数据源（FX_BASE_URL）", fxInput, "默认 https://api.fxtwitter.com，可换成兼容 fxtwitter v2 的镜像/自建地址，末尾不要带 /。"),
-      field("备用公开源（XMD_BASE_URL）", xmdInput, "默认 https://mdfromx.com；主时间线异常时自动兜底，留空可关闭。"),
+      field("备用公开源 2（XMD_BASE_URL）", xmdInput, "默认 https://mdfromx.com；主时间线异常时自动兜底，留空可关闭。"),
+      field("备用公开源 3（XLOOKUP_BASE_URL）", xlInput, "默认 https://x-lookup.mynameistito.com；带缓存的中转源，留空可关闭。"),
+      field("备用公开源 4（VX_BASE_URL）", vxInput, "默认 https://api.vxtwitter.com；单帖与作者资料兜底，留空可关闭。"),
+      h("label.sl-tw-set__check", null,
+        persistentInput,
+        h("span", null, "永久缓存（默认开启）：作者头像、ID、名字、主页时间线和收藏读取结果永久保存在本机，除非手动清除"),
+      ),
+      h("div.sl-tw-set__row", null, clearBtn,
+        h("small", null, "清除后不会影响「我的关注列表」「我的收藏」里保存的名单与链接。")
+      ),
       h("div.sl-tw-set__grid", null,
         field("请求超时（毫秒）", timeoutInput, "默认 10000，即 10 秒。"),
         field("最大并发（1~2）", concurrencyInput, "默认 2，不会超过 2。"),
@@ -1580,6 +2067,8 @@
                 const cleanUrl = (v) => v.trim().replace(/\/+$/, "");
                 const fx = cleanUrl(fxInput.value);
                 const xmd = cleanUrl(xmdInput.value);
+                const xl = cleanUrl(xlInput.value);
+                const vx = cleanUrl(vxInput.value);
                 if (!fx) {
                   errEl.textContent = "fxtwitter 主数据源不能为空。";
                   fxInput.focus();
@@ -1593,6 +2082,16 @@
                 if (xmd && !/^https?:\/\//i.test(xmd)) {
                   errEl.textContent = "备用公开源地址需要以 http:// 或 https:// 开头，或者留空。";
                   xmdInput.focus();
+                  return;
+                }
+                if (xl && !/^https?:\/\//i.test(xl)) {
+                  errEl.textContent = "备用公开源 3 的地址需要以 http:// 或 https:// 开头，或者留空。";
+                  xlInput.focus();
+                  return;
+                }
+                if (vx && !/^https?:\/\//i.test(vx)) {
+                  errEl.textContent = "备用公开源 4 的地址需要以 http:// 或 https:// 开头，或者留空。";
+                  vxInput.focus();
                   return;
                 }
                 const imageProxy = imageProxyInput.value.trim();
@@ -1634,15 +2133,19 @@
                 api.saveUserConfig({
                   FX_BASE_URL: fx,
                   XMD_BASE_URL: xmd,
+                  XLOOKUP_BASE_URL: xl,
+                  VX_BASE_URL: vx,
                   timeoutMs: timeoutMs,
                   rateLimit: Object.assign({}, cfg.rateLimit, { concurrency: concurrency, minIntervalMs: minIntervalMs }),
                   imageProxy: imageProxy,
                   proxy: proxy,
                   defaultHandle: defaultHandle,
+                  persistentCache: !!persistentInput.checked,
                 });
                 handle.close();
                 updateSourceBadge("fxtwitter");
-                showToast("设置已保存，缓存已清空", "success");
+                refreshDefaultBadge();
+                showToast("设置已保存（永久缓存里的头像和时间线会保留）", "success");
                 if (current.raw) search(current.raw);
                 else renderIdle();
               },
@@ -1678,23 +2181,55 @@
       headActions
     );
     const sourceBadge = h("span.sl-tw__badge.sl-tw__badge--accent", null, "数据源：fxtwitter");
+    const defaultHandle = api.getConfig().defaultHandle || "SI_LONG_NN09";
+    const defaultLabel = h("span", null, "默认 @" + defaultHandle);
+    const defaultBtn = h("button.sl-tw__badge.sl-tw__badge--accent.sl-tw__default-btn", {
+      type: "button",
+      title: "回到 @" + defaultHandle + " 的主页时间线",
+      "aria-label": "回到 @" + defaultHandle + " 的主页时间线",
+      onclick: () => {
+        const hd = api.getConfig().defaultHandle || "SI_LONG_NN09";
+        toggleFollowing(false);
+        selectQuery("@" + hd);
+      },
+    }, SL.icon("users", "ico--sm"), defaultLabel);
     const followCfg = readFollowingConfig();
+    const followCount = h("span.sl-tw__follow-count", null, String(followCfg.authors.length));
     const followToggle = h("button.sl-tw__badge.sl-tw__follow-toggle", {
       type: "button",
       "aria-expanded": "false",
       title: "打开 " + followCfg.title,
-      onclick: () => toggleFollowing(),
+      dataset: { mode: "file" },
+      onclick: () => toggleFollowing(undefined, "file"),
     },
       SL.icon("users", "ico--sm"),
       h("span", null, followCfg.title),
-      h("span.sl-tw__follow-count", null, String(followCfg.authors.length))
+      followCount
     );
+    const myFollowCount = h("span.sl-tw__follow-count", null, String(readMyFollowing().length));
+    const myFollowToggle = h("button.sl-tw__badge.sl-tw__follow-toggle", {
+      type: "button",
+      "aria-expanded": "false",
+      title: "我的关注列表（本机保存）",
+      dataset: { mode: "mine" },
+      onclick: () => toggleFollowing(undefined, "mine"),
+    }, SL.icon("users", "ico--sm"), h("span", null, "我的关注列表"), myFollowCount);
+    const favBadgeCount = h("span.sl-tw__follow-count", null, String(readFavorites().length));
+    const favToggle = h("button.sl-tw__badge.sl-tw__follow-toggle", {
+      type: "button",
+      "aria-expanded": "false",
+      title: "我的收藏（本机保存）",
+      dataset: { mode: "fav" },
+      onclick: () => toggleFollowing(undefined, "fav"),
+    }, SL.icon("heart", "ico--sm"), h("span", null, "我的收藏"), favBadgeCount);
     const meta = h("div.sl-tw__meta", null,
       h("span.sl-tw__badge", null, SL.icon("lock", "ico--sm"), "只读"),
       h("span.sl-tw__badge", null, SL.icon("shield", "ico--sm"), "匿名"),
       sourceBadge,
-      h("span.sl-tw__badge", null, SL.icon("users", "ico--sm"), "默认 @" + (api.getConfig().defaultHandle || "SI_LONG_NN09")),
+      defaultBtn,
       followToggle,
+      myFollowToggle,
+      favToggle,
       h("span.sl-tw__hint", null, "支持：推文链接 / @ID / 作者名")
     );
     const followingPanel = h("section.sl-tw__following", { hidden: true, "aria-label": followCfg.title });
@@ -1708,13 +2243,24 @@
     // 避免 viewInfo 与说明文字粘在一起
     footer.replaceChildren(
       h("span", { class: "sl-tw__sub", style: "display:block;margin-bottom:2px" }, "内容版权归原作者所有 · 仅作匿名只读查看"),
-      document.createTextNode("数据来自 fxtwitter 公开接口及备用公开源；不发送 Cookie、不用官方 API Key、不绕过受保护内容。")
+      document.createTextNode("数据按顺序来自 fxtwitter → x-md → x-lookup → vxtwitter 公开接口；不发送 Cookie、不用官方 API Key、不绕过受保护内容。")
     );
     host.replaceChildren(root);
-    els = { root, body, sourceBadge, viewInfo: null, followingPanel, followToggle };
+    els = {
+      root, body, sourceBadge, viewInfo: null, followingPanel,
+      followToggle, myFollowToggle, favToggle, defaultBtn, defaultLabel,
+      followCount, myFollowCount, favCount: favBadgeCount,
+    };
     followingState.open = false;
     followingState.gridEl = null;
     followingState.cardRefs = {};
+    followingState.paused = true;
+    followingState.queue = [];
+    if (followingState.io) {
+      try { followingState.io.disconnect(); } catch (_e) {}
+      followingState.io = null;
+    }
+    syncFollowingButtons();
     mounted = true;
     renderIdle();
   }
@@ -1754,6 +2300,7 @@
     isMounted() { return mounted; },
     getCurrent() { return current; },
     _els: () => els,
+    _followingState: () => followingState,
   };
   SL.twitterUI = UI;
   SL.twitter = api;

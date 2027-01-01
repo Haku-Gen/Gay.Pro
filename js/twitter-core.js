@@ -17,12 +17,22 @@
    * 1. 配置层：所有可调参数集中在这里，禁止在其他地方硬编码镜像地址
    * ------------------------------------------------------------------- */
   const DEFAULT_CONFIG = Object.freeze({
+    // 固定来源顺序（1→N，不随机打乱；同一轮里按顺序一起发起请求）：
+    //   资料：1 fxtwitter → 2 x-md → 3 x-lookup → 4 vxtwitter
+    //   时间线：1 fxtwitter → 2 x-md → 3 x-lookup → 4 fxtwitter 媒体/文章
+    //   单帖：1 fxtwitter conversation → 2 fxtwitter status → 3 x-md → 4 x-lookup → 5 vxtwitter
     // fxtwitter 兼容的主接口，可改成自建/镜像域名（末尾不要带 /）
     FX_BASE_URL: "https://api.fxtwitter.com",
     // 可选的更多 fxtwitter 兼容镜像（按顺序尝试，默认空）
     FX_BACKUP_BASE_URLS: [],
     // 备用公开源（x-md 兼容接口），时间线异常时兜底
     XMD_BASE_URL: "https://mdfromx.com",
+    // 备用公开源（x-lookup：Cloudflare Worker，独立缓存），资料 / 时间线 / 单帖
+    XLOOKUP_BASE_URL: "https://x-lookup.mynameistito.com",
+    // 备用公开源（vxtwitter），资料 / 单帖
+    VX_BASE_URL: "https://api.vxtwitter.com",
+    // 永久缓存（默认开启）：头像、昵称、资料、时间线、单帖保存在本机 IndexedDB，除非手动清除否则一直保留
+    persistentCache: true,
     timeoutMs: 10000,
     downloadTimeoutMs: 60000,
     rateLimit: {
@@ -75,6 +85,9 @@
         .filter(Boolean);
     }
     if (typeof src.XMD_BASE_URL === "string") out.XMD_BASE_URL = src.XMD_BASE_URL.trim().replace(/\/+$/, "");
+    if (typeof src.XLOOKUP_BASE_URL === "string") out.XLOOKUP_BASE_URL = src.XLOOKUP_BASE_URL.trim().replace(/\/+$/, "");
+    if (typeof src.VX_BASE_URL === "string") out.VX_BASE_URL = src.VX_BASE_URL.trim().replace(/\/+$/, "");
+    if (src.persistentCache !== undefined) out.persistentCache = !!src.persistentCache;
     if (src.timeoutMs !== undefined) out.timeoutMs = Math.max(200, numOr(src.timeoutMs));
     if (src.downloadTimeoutMs !== undefined) out.downloadTimeoutMs = Math.max(1000, numOr(src.downloadTimeoutMs));
     if (src.defaultHandle !== undefined) out.defaultHandle = String(src.defaultHandle || "").replace(/^@+/, "").trim();
@@ -565,11 +578,93 @@
   };
 
   /* ---------------------------------------------------------------------
+   * 3.1 永久缓存（IndexedDB）：头像、昵称、资料、主页时间线、单帖
+   *     默认开启；除非用户手动清除，否则一直保留（不受 TTL / 24 小时过期限制）
+   * ------------------------------------------------------------------- */
+  const PERSIST_DB_NAME = "sl_twitter_cache_v1";
+  const PERSIST_STORE_NAME = "kv";
+
+  function createIndexedDBStore() {
+    let dbPromise = null;
+    function openDB() {
+      if (dbPromise) return dbPromise;
+      dbPromise = new Promise((resolve, reject) => {
+        let req;
+        try {
+          req = indexedDB.open(PERSIST_DB_NAME, 1);
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        req.onupgradeneeded = () => {
+          try {
+            const db = req.result;
+            if (db && !db.objectStoreNames.contains(PERSIST_STORE_NAME)) db.createObjectStore(PERSIST_STORE_NAME);
+          } catch (_e) {}
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error("indexedDB open failed"));
+        req.onblocked = () => reject(new Error("indexedDB blocked"));
+      }).catch((err) => {
+        dbPromise = null;
+        throw err;
+      });
+      return dbPromise;
+    }
+    function run(mode, action) {
+      return openDB().then((db) => new Promise((resolve, reject) => {
+        let tx;
+        try {
+          tx = db.transaction(PERSIST_STORE_NAME, mode);
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        let request;
+        try {
+          request = action(tx.objectStore(PERSIST_STORE_NAME));
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        tx.oncomplete = () => resolve(request ? request.result : undefined);
+        tx.onerror = () => reject(tx.error || new Error("indexedDB transaction failed"));
+        tx.onabort = () => reject(tx.error || new Error("indexedDB transaction aborted"));
+      }));
+    }
+    return {
+      get(key) {
+        return run("readonly", (store) => store.get(String(key))).then((v) => (v === undefined ? null : v));
+      },
+      set(key, value) {
+        return run("readwrite", (store) => store.put(value, String(key)));
+      },
+      delete(key) {
+        return run("readwrite", (store) => store.delete(String(key)));
+      },
+      clear() {
+        return run("readwrite", (store) => store.clear());
+      },
+    };
+  }
+
+  function resolvePersistentStore(options) {
+    const opt = options || {};
+    if (Object.prototype.hasOwnProperty.call(opt, "persistentStore")) return opt.persistentStore || null;
+    try {
+      if (typeof indexedDB !== "undefined") return createIndexedDBStore();
+    } catch (_e) {}
+    return null;
+  }
+
+  /* ---------------------------------------------------------------------
    * 4. 限速层：并发 <= 2，请求间隔 >= minIntervalMs
    * ------------------------------------------------------------------- */
   function Limiter(options) {
     const opt = options || {};
-    this.maxConcurrent = Math.max(1, Math.min(2, Math.round(numOr(opt.concurrency) || 2)));
+    // maxCap 默认 2（公开接口的保守限速）；关注列表专用限速器可单独放宽到 6
+    this.maxCap = Math.max(1, Math.round(numOr(opt.maxCap) || 2));
+    this.maxConcurrent = Math.max(1, Math.min(this.maxCap, Math.round(numOr(opt.concurrency) || 2)));
     this.minIntervalMs = Math.max(0, numOr(opt.minIntervalMs));
     this.now = opt.now || (() => Date.now());
     this.setTimer = opt.setTimeout || ((fn, ms) => setTimeout(fn, ms));
@@ -581,7 +676,7 @@
 
   Limiter.prototype.setLimits = function (rateLimit) {
     if (!rateLimit) return;
-    if (rateLimit.concurrency !== undefined) this.maxConcurrent = Math.max(1, Math.min(2, Math.round(numOr(rateLimit.concurrency) || 1)));
+    if (rateLimit.concurrency !== undefined) this.maxConcurrent = Math.max(1, Math.min(this.maxCap, Math.round(numOr(rateLimit.concurrency) || 1)));
     if (rateLimit.minIntervalMs !== undefined) this.minIntervalMs = Math.max(0, numOr(rateLimit.minIntervalMs));
     this._pump();
   };
@@ -709,6 +804,45 @@
       now,
       setTimeout: opt.setTimeout,
     });
+    // 关注列表的资料批量读取专用：并发最多 4、间隔 120ms，不挤占主接口的保守限速
+    const profileLimiter = new Limiter({
+      concurrency: 4,
+      minIntervalMs: 120,
+      maxCap: 6,
+      now,
+      setTimeout: opt.setTimeout,
+    });
+    // 永久缓存（IndexedDB）；Node 测试环境没有 indexedDB 时自动退回 null（只用内存 TTL 缓存）
+    const persistentStore = resolvePersistentStore(opt);
+    const persMemo = new Map();
+
+    function persistentAvailable() {
+      return !!(config.persistentCache && persistentStore);
+    }
+    async function persistentGet(key) {
+      if (!persistentAvailable()) return null;
+      if (persMemo.has(key)) return persMemo.get(key);
+      try {
+        const val = await persistentStore.get(key);
+        if (val) {
+          persMemo.set(key, val);
+          return val;
+        }
+      } catch (_e) {}
+      return null;
+    }
+    function persistentSet(key, value) {
+      if (!persistentAvailable() || value === undefined || value === null) return;
+      persMemo.set(key, value);
+      try {
+        Promise.resolve(persistentStore.set(key, value)).catch(() => {});
+      } catch (_e) {}
+    }
+    async function clearPersistentCache() {
+      persMemo.clear();
+      if (!persistentStore) return;
+      try { await persistentStore.clear(); } catch (_e) {}
+    }
     const debugStats = { requests: 0, cacheHits: 0, retries: 0, errors: 0 };
     const profileInflight = new Map();
 
@@ -808,6 +942,9 @@
           if (ro.bypassLimiter) {
             return await doFetch(url);
           }
+          if (ro.fast) {
+            return await profileLimiter.run(() => doFetch(url));
+          }
           return await limiter.run(() => doFetch(url));
         } catch (err) {
           debugStats.errors += 1;
@@ -851,7 +988,7 @@
       let lastErr = null;
       for (let attempt = 0; attempt <= retries; attempt += 1) {
         try {
-          return await tryBases(pathBuilder, { signal: ro.signal, retries: 0 });
+          return await tryBases(pathBuilder, { signal: ro.signal, retries: 0, fast: !!ro.fast });
         } catch (err) {
           if (err && err.code === "ABORTED") throw err;
           lastErr = err;
@@ -885,35 +1022,55 @@
         debugStats.cacheHits += 1;
         return cached;
       }
+      if (config.persistentCache && !ro.fresh) {
+        const saved = await persistentGet(key);
+        if (saved && saved.handle) {
+          debugStats.cacheHits += 1;
+          return saved;
+        }
+      }
       if (profileInflight.has(key)) return profileInflight.get(key);
       const p = (async () => {
-        let fxErr = null;
-        let xmdErr = null;
+        const errs = [];
         let abortedErr = null;
-        // 1) fxtwitter 主接口（偶发 404 时短暂重试一次）
+        const track = (err) => {
+          if (err && err.code === "ABORTED") abortedErr = err;
+          else if (err) errs.push(err);
+          return null;
+        };
+        // 固定顺序 1→4，一起发起（不随机）：1 fxtwitter → 2 x-md → 3 x-lookup → 4 vxtwitter
         const fxTask = readWithFlakyRetry((base) => `${base}/2/profile/${encodeHandle(h)}`, {
           signal: ro.signal,
           retries: ro.retries !== undefined ? ro.retries : Math.min(1, config.rateLimit.maxRetries),
+          fast: !!ro.fast,
         }, { retry404: true }).then((data) => {
           return normalizeUser(data.user || data.profile || data);
-        }).catch((err) => {
-          if (err && err.code === "ABORTED") abortedErr = err;
-          else fxErr = err;
-          return null;
-        });
-        // 2) 备用公开源 x-md 的资料接口（与主接口同时请求，谁先成功用谁，避免主接口抖动时关注列表长时间只有 @ID）
+        }).catch(track);
         const xmdTask = config.XMD_BASE_URL
           ? requestJson(`${config.XMD_BASE_URL}/api/v1/profiles/${encodeHandle(h)}?format=json&limit=1`, {
               signal: ro.signal,
               retries: Math.min(1, config.rateLimit.maxRetries),
-            }).then((data) => normalizeUser(data && (data.profile || data.user || data))).catch((err) => {
-              if (err && err.code === "ABORTED") abortedErr = err;
-              else xmdErr = err;
-              return null;
-            })
+              fast: !!ro.fast,
+            }).then((data) => normalizeUser(data && (data.profile || data.user || data))).catch(track)
+          : null;
+        const xlTask = config.XLOOKUP_BASE_URL
+          ? requestJson(`${config.XLOOKUP_BASE_URL}/${encodeHandle(h)}?format=json&limit=1`, {
+              signal: ro.signal,
+              retries: 0,
+              fast: !!ro.fast,
+            }).then((data) => normalizeUser(data && (data.user || data.profile || data))).catch(track)
+          : null;
+        const vxTask = config.VX_BASE_URL
+          ? requestJson(`${config.VX_BASE_URL}/${encodeHandle(h)}`, {
+              signal: ro.signal,
+              retries: 0,
+              fast: !!ro.fast,
+            }).then((data) => normalizeVxUser(data)).catch(track)
           : null;
         const tasks = [fxTask];
         if (xmdTask) tasks.push(xmdTask);
+        if (xlTask) tasks.push(xlTask);
+        if (vxTask) tasks.push(vxTask);
         const winner = await new Promise((resolve) => {
           let pending = tasks.length;
           tasks.forEach((task) => {
@@ -929,21 +1086,24 @@
         });
         if (winner) {
           cache.set(key, winner, config.cache.timelineTtlMs);
+          persistentSet(key, winner);
           return winner;
         }
         if (abortedErr || (ro.signal && ro.signal.aborted)) {
           throw abortedErr || new TwitterError(ERROR_TEXT.ABORTED, { code: "ABORTED" });
         }
-        // 3) 最后兜底：从该账号最新的公开媒体帖里取作者资料（头像、昵称等）
+        // 5) 最后兜底：从该账号最新的公开媒体帖里取作者资料（头像、昵称等）
         try {
           const mediaData = await readWithFlakyRetry((base) => `${base}/2/profile/${encodeHandle(h)}/media?count=1`, {
             signal: ro.signal,
             retries: Math.min(1, config.rateLimit.maxRetries),
+            fast: !!ro.fast,
           }, { retry404: true });
           const first = mediaData && Array.isArray(mediaData.results) && mediaData.results.length ? mediaData.results[0] : null;
           const author = normalizeUser(first && first.author);
           if (author && author.handle) {
             cache.set(key, author, config.cache.timelineTtlMs);
+            persistentSet(key, author);
             return author;
           }
         } catch (err) {
@@ -951,7 +1111,6 @@
         }
         const staleProfile = cache.getStale(key);
         if (staleProfile && staleProfile.handle) return staleProfile;
-        const errs = [fxErr, xmdErr].filter(Boolean);
         const non404 = errs.find((e) => !isNotFoundError(e));
         if (non404) throw non404;
         if (errs.length) throw errs[0];
@@ -960,6 +1119,111 @@
       profileInflight.set(key, p);
       p.then(() => profileInflight.delete(key), () => profileInflight.delete(key));
       return p;
+    }
+
+    /* ---------------- 备用公开源适配器（固定顺序，不随机） ---------------- */
+    function normalizeVxUser(v) {
+      if (!isObj(v) || !v.screen_name) return null;
+      return normalizeUser({
+        id: v.id !== undefined ? v.id : "",
+        screen_name: v.screen_name,
+        name: v.name || v.screen_name,
+        profile_image_url: v.profile_image_url || "",
+        description: v.description || "",
+        followers_count: v.followers_count,
+        friends_count: v.following_count,
+        statuses_count: v.tweet_count,
+        created_at: v.created_at || "",
+        location: v.location || "",
+        protected: v.protected,
+      });
+    }
+
+    function vxToRawStatus(v) {
+      if (!isObj(v) || (!v.tweetID && !v.text)) return null;
+      const items = [];
+      (Array.isArray(v.media_extended) ? v.media_extended : []).forEach((m) => {
+        if (!isObj(m)) return;
+        const kind = String(m.type || "").toLowerCase();
+        const size = isObj(m.size) ? m.size : {};
+        const item = {
+          type: kind === "image" ? "photo" : kind === "gif" ? "gif" : "video",
+          id: String(m.id_str || ""),
+          url: String(m.url || m.thumbnail_url || ""),
+          width: numOr(size.width),
+          height: numOr(size.height),
+          altText: String(m.altText || ""),
+        };
+        if (item.type !== "photo") {
+          item.thumbnail_url = String(m.thumbnail_url || "");
+          item.duration = numOr(m.duration_millis) ? numOr(m.duration_millis) / 1000 : 0;
+        }
+        items.push(item);
+      });
+      return {
+        type: "status",
+        id: String(v.tweetID || ""),
+        url: String(v.tweetURL || (v.user_screen_name ? `https://x.com/${v.user_screen_name}/status/${v.tweetID}` : "")),
+        text: String(v.text || ""),
+        author: {
+          screen_name: v.user_screen_name || "",
+          name: v.user_name || v.user_screen_name || "",
+          avatar_url: v.user_profile_image_url || "",
+        },
+        created_at: String(v.date || ""),
+        created_timestamp: numOr(v.date_epoch),
+        likes: numOr(v.likes),
+        reposts: numOr(v.retweets),
+        replies: numOr(v.replies),
+        quotes: numOr(v.quotes),
+        views: v.views !== undefined && v.views !== null ? v.views : undefined,
+        lang: String(v.lang || ""),
+        media: items.length ? { all: items } : null,
+        quote: v.qrt ? vxToRawStatus(v.qrt) : null,
+      };
+    }
+
+    async function fetchXLookupTimeline(h, ro, limit) {
+      const base = config.XLOOKUP_BASE_URL;
+      if (!base) return null;
+      const url = `${base}/${encodeHandle(h)}?format=json&limit=${Math.max(1, Math.min(50, Math.round(numOr(limit) || config.defaultLimit)))}`;
+      const data = await requestJson(url, { signal: ro.signal, retries: 0, fast: !!ro.fast });
+      const res = normalizeTimeline(data, "x-lookup", data && data.profile, h);
+      res.posts = filterTimelineByAuthor(res.posts, h);
+      if (!res.posts.length) return null;
+      res.notice = "主时间线接口暂时繁忙，已自动切换到备用公开源（x-lookup）";
+      return res;
+    }
+
+    async function fetchXLookupStatus(sid, ro) {
+      const base = config.XLOOKUP_BASE_URL;
+      if (!base) return null;
+      const q = new URLSearchParams({
+        url: `https://x.com/i/status/${sid}`,
+        format: "json",
+        full: "true",
+        thread: "full",
+        context: "full",
+        replies: "top",
+      }).toString();
+      const data = await requestJson(`${base}/api/convert?${q}`, { signal: ro.signal, retries: 0, fast: !!ro.fast });
+      const rawList = Array.isArray(data && data.posts) ? data.posts : [];
+      const posts = rawList.map((x) => normalizeStatus(x)).filter(Boolean);
+      if (!posts.length) return null;
+      const focal = posts.find((p) => p.id === sid) || posts[0];
+      if (!focal) return null;
+      const replies = posts.filter((p) => p !== focal && p.id !== focal.id);
+      return { id: focal.id || sid, status: focal, thread: [], replies: replies, cursor: "", source: "x-lookup" };
+    }
+
+    async function fetchVxStatus(sid, ro) {
+      const base = config.VX_BASE_URL;
+      if (!base) return null;
+      const data = await requestJson(`${base}/i/status/${encodeURIComponent(sid)}`, { signal: ro.signal, retries: 0, fast: !!ro.fast });
+      const status = normalizeStatus(vxToRawStatus(data));
+      if (!status) return null;
+      if (!status.id) status.id = String(sid);
+      return { id: status.id, status: status, thread: [], replies: [], cursor: "", source: "vxtwitter" };
     }
 
     function normalizeXmdPostData(data, id) {
@@ -987,15 +1251,26 @@
         debugStats.cacheHits += 1;
         return cached;
       }
+      if (config.persistentCache && !ro.fresh) {
+        const saved = await persistentGet(key);
+        if (saved && saved.status) {
+          debugStats.cacheHits += 1;
+          return saved;
+        }
+      }
       const errors = [];
+      const remember = (conv) => {
+        cache.set(key, conv, config.cache.statusTtlMs);
+        persistentSet(key, conv);
+        return conv;
+      };
       // 1) fxtwitter v2 conversation：一次拿到焦点帖 + 线程 + 回复
       try {
-        const data = await tryBases((base) => `${base}/2/conversation/${sid}?ranking_mode=likes`, { signal: ro.signal });
+        const data = await tryBases((base) => `${base}/2/conversation/${sid}?ranking_mode=likes`, { signal: ro.signal, fast: !!ro.fast });
         const conv = normalizeConversation(data, sid);
         if (conv && conv.status) {
           conv.source = "fxtwitter";
-          cache.set(key, conv, config.cache.statusTtlMs);
-          return conv;
+          return remember(conv);
         }
         throw new TwitterError(ERROR_TEXT.BAD_RESPONSE, { code: "BAD_RESPONSE" });
       } catch (err) {
@@ -1004,36 +1279,41 @@
       }
       // 2) fxtwitter v2 status（部分帖子 conversation 不可用）
       try {
-        const data = await tryBases((base) => `${base}/2/status/${sid}`, { signal: ro.signal, retries: Math.min(1, config.rateLimit.maxRetries) });
+        const data = await tryBases((base) => `${base}/2/status/${sid}`, { signal: ro.signal, retries: Math.min(1, config.rateLimit.maxRetries), fast: !!ro.fast });
         const conv = normalizeConversation(data, sid);
         if (conv && conv.status) {
           conv.source = "fxtwitter";
-          cache.set(key, conv, config.cache.statusTtlMs);
-          return conv;
+          return remember(conv);
         }
       } catch (err) {
         errors.push(err);
         if (err.code === "ABORTED") throw err;
       }
-      // 3) 备用公开源 x-md
-      const xmd = config.XMD_BASE_URL;
-      if (xmd) {
-        try {
-          const url = `${xmd}/api/v1/posts?` + new URLSearchParams({
-            url: `https://x.com/i/status/${sid}`,
-            format: "json",
-            full: "true",
-          }).toString();
-          const data = await requestJson(url, { signal: ro.signal, retries: 0 });
-          const conv = normalizeXmdPostData(data, sid);
-          if (conv) {
-            cache.set(key, conv, config.cache.statusTtlMs);
-            return conv;
-          }
-        } catch (err) {
-          errors.push(err);
-          if (err.code === "ABORTED") throw err;
+      // 3) 备用公开源：固定顺序 3 x-md → 4 x-lookup → 5 vxtwitter，三个一起发起
+      const backupDefs = [];
+      if (config.XMD_BASE_URL) {
+        backupDefs.push({
+          source: "x-md",
+          run: () => {
+            const url = `${config.XMD_BASE_URL}/api/v1/posts?` + new URLSearchParams({
+              url: `https://x.com/i/status/${sid}`,
+              format: "json",
+              full: "true",
+            }).toString();
+            return requestJson(url, { signal: ro.signal, retries: 0, fast: !!ro.fast }).then((data) => normalizeXmdPostData(data, sid));
+          },
+        });
+      }
+      backupDefs.push({ source: "x-lookup", run: () => fetchXLookupStatus(sid, ro) });
+      backupDefs.push({ source: "vxtwitter", run: () => fetchVxStatus(sid, ro) });
+      try {
+        const backup = await raceOrdered(backupDefs);
+        if (backup && backup.value && backup.value.status) {
+          return remember(backup.value);
         }
+      } catch (err) {
+        errors.push(err);
+        if (err.code === "ABORTED") throw err;
       }
       // 404 优先返回 not found
       const notFound = errors.find((e) => e && (e.status === 404 || e.code === "NOT_FOUND"));
@@ -1044,6 +1324,45 @@
       const h = normalizeHandle(handle).toLowerCase();
       if (!h) return posts || [];
       return (posts || []).filter((p) => p && p.author && normalizeHandle(p.author.handle).toLowerCase() === h);
+    }
+
+    // 固定顺序多源竞速：按数组顺序 1→N 依次发起（不随机打乱），谁先返回有效结果用谁
+    function raceOrdered(defs) {
+      return new Promise((resolve, reject) => {
+        let pending = defs.length;
+        let lastErr = null;
+        if (!pending) {
+          reject(new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" }));
+          return;
+        }
+        defs.forEach((def) => {
+          let p;
+          try {
+            p = Promise.resolve(def.run());
+          } catch (e) {
+            p = Promise.reject(e);
+          }
+          p.then(
+            (value) => {
+              if (value) {
+                resolve({ source: def.source, value: value });
+                return;
+              }
+              pending -= 1;
+              if (pending <= 0) reject(lastErr || new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" }));
+            },
+            (err) => {
+              lastErr = err || lastErr;
+              if (err && err.code === "ABORTED") {
+                reject(err);
+                return;
+              }
+              pending -= 1;
+              if (pending <= 0) reject(lastErr || new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" }));
+            }
+          );
+        });
+      });
     }
 
     function firstValid(promises) {
@@ -1178,8 +1497,20 @@
           debugStats.cacheHits += 1;
           return cached;
         }
+        const saved = await persistentGet(cacheKey);
+        if (saved && saved.posts && saved.posts.length) {
+          debugStats.cacheHits += 1;
+          return saved;
+        }
       }
       const staleTimeline = !cursor ? cache.getStale(cacheKey) : null;
+      const rememberTimeline = (res) => {
+        if (!cursor && res) {
+          cache.set(cacheKey, res, config.cache.timelineTtlMs);
+          persistentSet(cacheKey, res);
+        }
+        return res;
+      };
       const errors = [];
       let fxRes = null;
       let fxErr = null;
@@ -1237,6 +1568,26 @@
           )
         : null;
 
+      let xlNotFound = false;
+      let xlSettled = false;
+      let xlValue = null;
+      const xlPromise = config.XLOOKUP_BASE_URL
+        ? fetchXLookupTimeline(h, ro, limit).then(
+            (val) => {
+              xlSettled = true;
+              xlValue = val;
+              return val;
+            },
+            (err) => {
+              xlSettled = true;
+              if (err && err.code === "ABORTED") throw err;
+              if (isNotFoundError(err)) xlNotFound = true;
+              errors.push(err);
+              return null;
+            }
+          )
+        : null;
+
       const never = new Promise(() => {});
       const branches = [];
       // 主接口过滤后仍有 3 条以上本人帖子：可作为完整时间线直接使用
@@ -1245,13 +1596,15 @@
       if (xmdPromise) {
         branches.push(xmdPromise.then((val) => (val && val.posts && val.posts.length ? { kind: "xmd", value: val } : never)));
       }
+      if (xlPromise) {
+        branches.push(xlPromise.then((val) => (val && val.posts && val.posts.length ? { kind: "xl", value: val } : never)));
+      }
       // 主接口结束但结果不够/失败，进入兜底竞速
       branches.push(fxPromise.then((res) => ({ kind: "weak", value: res })));
 
       const first = await Promise.race(branches);
-      if (first.kind === "xmd") {
-        cache.set(cacheKey, first.value, config.cache.timelineTtlMs);
-        return first.value;
+      if (first.kind === "xmd" || first.kind === "xl") {
+        return rememberTimeline(first.value);
       }
       if (first.kind === "fx") {
         const res = first.value;
@@ -1260,8 +1613,7 @@
           res.notice = "主接口返回了混合推荐内容，已过滤为只显示该账号本人的公开帖子";
         }
         delete res.filtered;
-        cache.set(cacheKey, res, config.cache.timelineTtlMs);
-        return res;
+        return rememberTimeline(res);
       }
 
       const fxValue = first.value;
@@ -1318,8 +1670,7 @@
             return null;
           });
           if (mediaRes && mediaRes.posts && mediaRes.posts.length) {
-            cache.set(cacheKey, mediaRes, config.cache.timelineTtlMs);
-            return mediaRes;
+            return rememberTimeline(mediaRes);
           }
         }
         // 账号资料确认存在，只是公开时间线/媒体接口暂时没给数据：报“上游暂时不可用”，不要误报“账号不存在”
@@ -1334,12 +1685,11 @@
           if (err && err.code === "ABORTED") throw err;
         }
       }
-      if (xmdSettled) {
-        if (xmdValue && xmdValue.posts && xmdValue.posts.length) {
-          cache.set(cacheKey, xmdValue, config.cache.timelineTtlMs);
-          return xmdValue;
-        }
-        if (!hasFxPosts && xmdNotFound) {
+      if (xmdSettled && (!xlPromise || xlSettled)) {
+        // 固定顺序优先：x-md（2）在 x-lookup（3）前面
+        if (xmdValue && xmdValue.posts && xmdValue.posts.length) return rememberTimeline(xmdValue);
+        if (xlValue && xlValue.posts && xlValue.posts.length) return rememberTimeline(xlValue);
+        if (!hasFxPosts && xmdNotFound && (!xlPromise || xlNotFound)) {
           return await settleMissingAccount(true);
         }
       }
@@ -1352,6 +1702,7 @@
       });
       const racers = [];
       if (xmdPromise) racers.push(xmdPromise);
+      if (xlPromise) racers.push(xlPromise);
       racers.push(mediaPromise);
       let winner = null;
       try {
@@ -1360,8 +1711,7 @@
         if (err && err.code === "ABORTED") throw err;
       }
       if (winner) {
-        cache.set(cacheKey, winner, config.cache.timelineTtlMs);
-        return winner;
+        return rememberTimeline(winner);
       }
       if (hasFxPosts) {
         fxValue.partial = true;
@@ -1369,8 +1719,7 @@
           ? "主接口返回了混合推荐内容，已过滤为只显示该账号本人的公开帖子"
           : "当前公开时间线接口只返回了部分帖子，已尽量展示";
         delete fxValue.filtered;
-        cache.set(cacheKey, fxValue, config.cache.timelineTtlMs);
-        return fxValue;
+        return rememberTimeline(fxValue);
       }
       // 所有源都没拿到帖子时，用资料接口做最终确认：资料 404 才报账号不存在，否则报上游暂时不可用
       return await settleMissingAccount(false);
@@ -1425,6 +1774,15 @@
       setConfig,
       resetConfig,
       clearCache: () => cache.clear(),
+      clearPersistentCache,
+      rememberStatus: (conv) => {
+        if (!conv || !conv.status || !conv.status.id) return;
+        const k = "status:" + conv.status.id;
+        cache.set(k, conv, config.cache.statusTtlMs);
+        persistentSet(k, conv);
+      },
+      persistentCacheAvailable: () => !!persistentStore,
+      isPersistentCacheOn: () => !!config.persistentCache,
       fetchProfile,
       fetchStatus,
       fetchTimeline,
@@ -1435,6 +1793,7 @@
       _debug: debugStats,
       _cache: cache,
       _limiter: limiter,
+      _profileLimiter: profileLimiter,
     };
   }
 

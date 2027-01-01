@@ -1744,3 +1744,106 @@ body.sl-tw-lb-open {
     transition: none;
   }
 }
+
+/* 默认账号按钮 / 我的关注 / 我的收藏 / 永久缓存设置 */
+.sl-tw__default-btn {
+  cursor: pointer;
+  font-family: inherit;
+  border: 1px solid transparent;
+  transition: border-color 0.18s var(--ease, ease), filter 0.18s var(--ease, ease);
+}
+.sl-tw__default-btn:hover {
+  filter: brightness(1.06);
+  border-color: var(--accent);
+}
+.sl-tw__btn--follow.is-following,
+.sl-tw__btn--follow[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.sl-tw__btn--fav.is-fav {
+  border-color: color-mix(in srgb, var(--err) 45%, var(--line));
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+  color: var(--err);
+}
+.sl-tw__btn--fav.is-fav .ico {
+  fill: currentColor;
+}
+.sl-tw__follow-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+.sl-tw__favlist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.sl-tw__fav-slot {
+  min-width: 0;
+}
+.sl-tw__fav-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-m);
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+.sl-tw__fav-fail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+.sl-tw__fav-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 0;
+  color: var(--text-3);
+  font-size: 0.72rem;
+}
+.sl-tw-set__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-1);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.sl-tw-set__check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.sl-tw-set__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sl-tw-set__row small {
+  color: var(--text-3);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}

@@ -20,8 +20,17 @@ window.SL_TWITTER_CONFIG = {
   // 可选的更多 fxtwitter 兼容镜像，按顺序在主接口失败时尝试（默认空数组）
   FX_BACKUP_BASE_URLS: [],
 
-  // 备用公开源：主时间线接口返回混合推荐流 / 404 / 5xx 时兜底（留空 "" 可关闭）
+  // 备用公开源 2：主时间线接口返回混合推荐流 / 404 / 5xx 时兜底（留空 "" 可关闭）
   XMD_BASE_URL: "https://mdfromx.com",
+
+  // 备用公开源 3：带缓存的中转源，时间线与单帖兜底（留空 "" 可关闭）
+  XLOOKUP_BASE_URL: "https://x-lookup.mynameistito.com",
+
+  // 备用公开源 4：作者资料与单帖兜底（留空 "" 可关闭）
+  VX_BASE_URL: "https://api.vxtwitter.com",
+
+  // 永久缓存：作者头像 / 名字 / ID / 主页时间线 / 收藏读取结果永久存本机 IndexedDB，除非手动清除
+  persistentCache: true,
 
   /* ---------- 请求参数 ---------- */
   timeoutMs: 10000,        // 单次 API 请求超时（毫秒），默认 10 秒

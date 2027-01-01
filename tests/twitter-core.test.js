@@ -552,7 +552,7 @@ test("关注列表：从 twitter-following.js 只填 ID，查看器自动读取�
   assert.ok(html.indexOf('<script src="twitter-following.js') < html.indexOf('<script src="js/twitter-viewer.js'), "关注列表文件应在查看器脚本之前加载");
   assert.match(viewer, /function readFollowingConfig\(/);
   assert.match(viewer, /typeof entry === "string"/);
-  assert.match(viewer, /api\.fetchProfile\(entry\.handle\)/, "查看器应使用 ID 自动获取作者资料");
+  assert.match(viewer, /api\.fetchProfile\(entry\.handle,\s*\{/, "查看器应使用 ID 自动获取作者资料（带 fast/fresh 参数）");
   assert.match(viewer, /zh-CN-u-co-pinyin/);
   assert.match(viewer, /sortBtn\("default",\s*"默认"/);
   assert.match(viewer, /sortBtn\("asc",\s*"名字升序"/);
@@ -561,4 +561,245 @@ test("关注列表：从 twitter-following.js 只填 ID，查看器自动读取�
   assert.match(viewer, /sl-tw__follow-input/);
   assert.match(viewer, /selectQuery\("@" \+ entry\.handle\)/);
   assert.match(viewer, /sl-tw__follow-toggle/);
+});
+
+/* ------------------------------------------------------------------ */
+/* 多备用源（固定顺序 1→N）+ 永久缓存                                  */
+/* ------------------------------------------------------------------ */
+test("备用源：主接口与 x-md 都失败时自动用 x-lookup 时间线，来源标注 x-lookup", async () => {
+  const { api, calls } = makeAPI((url) => {
+    if (url.includes("/2/profile/jack/statuses")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({ error: "busy" }, 503);
+    if (url.includes("x-lookup.mynameistito.com/jack?")) {
+      return jsonResponse({ profile: profile("jack"), posts: [post(31, "jack"), post(32, "jack")], nextCursor: "c1" });
+    }
+    if (url.includes("/2/profile/jack")) return jsonResponse({ user: profile("jack") });
+    throw new Error("unexpected " + url);
+  });
+  const res = await api.fetchTimeline("jack");
+  assert.equal(res.source, "x-lookup");
+  assert.equal(res.posts.length, 2);
+  assert.equal(res.nextCursor, "c1");
+  assert.ok(calls.some((u) => u.includes("x-lookup.mynameistito.com/jack?format=json")));
+});
+
+test("备用源：资料按固定顺序 1 fxtwitter → 2 x-md → 3 x-lookup → 4 vxtwitter 一起请求", async () => {
+  const { api, calls } = makeAPI((url) => {
+    if (url.includes("/2/profile/order1")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com/api/v1/profiles/order1")) return jsonResponse({ error: "x" }, 503);
+    if (url.includes("x-lookup.mynameistito.com/order1")) return jsonResponse({ error: "x" }, 502);
+    if (url.includes("api.vxtwitter.com/order1")) {
+      return jsonResponse({ id: 42, screen_name: "order1", name: "Order One", profile_image_url: "https://pbs.twimg.com/a.jpg", followers_count: 9 });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const prof = await api.fetchProfile("order1", { retries: 0 });
+  assert.equal(prof.handle, "order1");
+  assert.equal(prof.name, "Order One");
+  assert.equal(prof.avatar, "https://pbs.twimg.com/a.jpg");
+  const idx = (part) => calls.findIndex((u) => u.includes(part));
+  assert.ok(idx("/2/profile/order1") >= 0, "应请求 1 fxtwitter");
+  assert.ok(idx("mdfromx.com") > idx("/2/profile/order1"), "2 x-md 应在 fxtwitter 之后发起");
+  assert.ok(idx("x-lookup") > idx("mdfromx.com"), "3 x-lookup 应在 x-md 之后发起");
+  assert.ok(idx("api.vxtwitter.com") > idx("x-lookup"), "4 vxtwitter 应在 x-lookup 之后发起");
+});
+
+test("备用源：vxtwitter 资料兜底（头像/昵称/ID 自动读取）", async () => {
+  const { api } = makeAPI((url) => {
+    if (url.includes("/2/profile/va")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({}, 503);
+    if (url.includes("x-lookup.mynameistito.com")) return jsonResponse({}, 502);
+    if (url.includes("api.vxtwitter.com/va")) {
+      return jsonResponse({ id: 42, screen_name: "va", name: "VA 作者", profile_image_url: "https://pbs.twimg.com/x.jpg", description: "bio", followers_count: 10, following_count: 2, tweet_count: 5 });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const p = await api.fetchProfile("va", { retries: 0 });
+  assert.equal(p.handle, "va");
+  assert.equal(p.name, "VA 作者");
+  assert.equal(p.avatar, "https://pbs.twimg.com/x.jpg");
+  assert.equal(p.followers, 10);
+  assert.equal(p.following, 2);
+});
+
+test("备用源：vxtwitter 单帖兜底并还原图片/视频", async () => {
+  const { api } = makeAPI((url) => {
+    if (url.includes("/2/conversation/") || url.includes("/2/status/")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({}, 503);
+    if (url.includes("x-lookup")) return jsonResponse({}, 502);
+    if (url.includes("api.vxtwitter.com/i/status/777")) {
+      return jsonResponse({
+        tweetID: "777",
+        tweetURL: "https://x.com/va/status/777",
+        text: "hello vx",
+        user_name: "VA 作者",
+        user_screen_name: "va",
+        user_profile_image_url: "https://pbs.twimg.com/va.jpg",
+        likes: 3,
+        retweets: 1,
+        replies: 2,
+        date: "Fri Dec 25 04:33:27 +0000 2026",
+        date_epoch: 1798173207,
+        lang: "zh",
+        media_extended: [
+          { type: "image", url: "https://pbs.twimg.com/media/a.jpg", thumbnail_url: "https://pbs.twimg.com/media/a.jpg", size: { width: 1200, height: 1600 } },
+          { type: "video", url: "https://video.twimg.com/v.mp4", thumbnail_url: "https://pbs.twimg.com/media/t.jpg", size: { width: 720, height: 1280 }, duration_millis: 12000 },
+        ],
+      });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const res = await api.fetchStatus("777");
+  assert.equal(res.source, "vxtwitter");
+  assert.equal(res.status.text, "hello vx");
+  assert.equal(res.status.author.handle, "va");
+  assert.equal(res.status.author.name, "VA 作者");
+  assert.equal(res.status.media.items.length, 2);
+  assert.equal(res.status.media.items[0].type, "photo");
+  assert.equal(res.status.media.items[0].width, 1200);
+  assert.equal(res.status.media.items[1].type, "video");
+  assert.equal(res.status.media.items[1].url, "https://video.twimg.com/v.mp4");
+  assert.equal(res.status.media.items[1].poster, "https://pbs.twimg.com/media/t.jpg");
+  assert.equal(res.status.media.items[1].isGif, false);
+});
+
+test("备用源：x-lookup 单帖兜底，返回焦点帖与回复", async () => {
+  const { api } = makeAPI((url) => {
+    if (url.includes("/2/conversation/") || url.includes("/2/status/")) return jsonResponse({ code: 500 }, 500);
+    if (url.includes("mdfromx.com")) return jsonResponse({}, 503);
+    if (url.includes("x-lookup") && url.includes("/api/convert")) {
+      return jsonResponse({ posts: [post(888, "jack"), post(889, "alice", { replying_to: "jack" })] });
+    }
+    throw new Error("unexpected " + url);
+  });
+  const res = await api.fetchStatus("888");
+  assert.equal(res.source, "x-lookup");
+  assert.equal(res.status.id, "888");
+  assert.equal(res.replies.length, 1);
+  assert.equal(res.replies[0].id, "889");
+});
+
+test("永久缓存：默认开启，资料/时间线/单帖写入本地持久缓存，重启后离线也能读", async () => {
+  const saved = new Map();
+  const persistentStore = {
+    get: async (k) => (saved.has(k) ? saved.get(k) : null),
+    set: async (k, v) => { saved.set(k, JSON.parse(JSON.stringify(v))); },
+    clear: async () => { saved.clear(); },
+  };
+  const handler = (url) => {
+    if (url.includes("/2/profile/persist1/statuses")) {
+      return jsonResponse({ results: [post(91, "persist1"), post(92, "persist1"), post(93, "persist1")] });
+    }
+    if (url.includes("/2/profile/persist1")) return jsonResponse({ user: profile("persist1") });
+    if (url.includes("/2/conversation/99")) return jsonResponse({ status: post(99, "persist1") });
+    throw new Error("unexpected " + url);
+  };
+  const api1 = makeAPI(handler, { api: { persistentStore } }).api;
+  const tl = await api1.fetchTimeline("persist1");
+  const pf = await api1.fetchProfile("persist1");
+  const st = await api1.fetchStatus("99");
+  assert.equal(tl.posts.length, 3);
+  assert.equal(pf.handle, "persist1");
+  assert.equal(st.status.id, "99");
+  assert.ok(saved.has("timeline:persist1"), "时间线应写入永久缓存");
+  assert.ok(saved.has("profile:persist1"), "资料应写入永久缓存");
+  assert.ok(saved.has("status:99"), "单帖应写入永久缓存");
+
+  // 模拟重启（新的 API 实例，内存 TTL 缓存为空）并且断网：仍能从本地永久缓存读到
+  const offline = () => { throw new Error("offline"); };
+  const api2 = makeAPI(offline, { api: { persistentStore } }).api;
+  const tl2 = await api2.fetchTimeline("persist1");
+  const pf2 = await api2.fetchProfile("persist1");
+  const st2 = await api2.fetchStatus("99");
+  assert.equal(tl2.posts.length, 3);
+  assert.equal(pf2.handle, "persist1");
+  assert.equal(st2.status.id, "99");
+  assert.equal(api2.isPersistentCacheOn(), true);
+
+  // 关掉永久缓存后不再读取本地持久缓存
+  api2.setConfig({ persistentCache: false });
+  await assert.rejects(() => api2.fetchTimeline("persist1"));
+  // 手动清除后，即使再打开也读不到
+  api2.setConfig({ persistentCache: true });
+  await api2.clearPersistentCache();
+  await assert.rejects(() => api2.fetchTimeline("persist1"));
+  assert.equal(saved.size, 0);
+});
+
+test("配置：新增 x-lookup / vxtwitter 备用源与永久缓存开关，来源顺序固定不随机", () => {
+  const cfg = Core.normalizeConfig({});
+  assert.equal(cfg.XLOOKUP_BASE_URL, "https://x-lookup.mynameistito.com");
+  assert.equal(cfg.VX_BASE_URL, "https://api.vxtwitter.com");
+  assert.equal(cfg.persistentCache, true);
+  const c2 = Core.normalizeConfig({ persistentCache: false, XLOOKUP_BASE_URL: "https://x.example.com/", VX_BASE_URL: "" });
+  assert.equal(c2.persistentCache, false);
+  assert.equal(c2.XLOOKUP_BASE_URL, "https://x.example.com");
+  assert.equal(c2.VX_BASE_URL, "");
+  const src = fs.readFileSync(path.join(ROOT, "js/twitter-core.js"), "utf8");
+  assert.doesNotMatch(src, /shuffle/i, "来源顺序不应随机打乱");
+});
+
+
+/* ------------------------------------------------------------------ */
+/* 关注列表按需加载 + 我的关注 + 我的收藏 + 永久缓存开关                 */
+/* ------------------------------------------------------------------ */
+test("关注列表：按需懒加载（可见才读）、最多 4 个并发、点击作者后暂停、返回列表继续", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /new IntersectionObserver\(/, "应使用 IntersectionObserver 只加载进入视野的作者");
+  assert.match(viewer, /rootMargin:\s*"240px 0px"/);
+  assert.match(viewer, /const FOLLOWING_CONCURRENCY = 4;/);
+  assert.match(viewer, /followingState\.active < FOLLOWING_CONCURRENCY/);
+  assert.match(viewer, /function pauseFollowingLoad\(/);
+  assert.match(viewer, /function resumeFollowingLoad\(/);
+  assert.match(viewer, /pauseFollowingLoad\(\);\s*\n\s*toggleFollowing\(false\);\s*\n\s*selectQuery\("@" \+ entry\.handle\)/);
+  assert.doesNotMatch(viewer, /function loadFollowingProfiles\(/, "不应再打开列表就全量拉全部作者");
+  assert.match(viewer, /api\.fetchProfile\(entry\.handle,\s*\{\s*fast:\s*true,\s*fresh:\s*fresh\s*\}\)/);
+  assert.match(viewer, /if \(open\) \{\s*\n\s*followingState\.paused = false;/);
+});
+
+test("默认账号按钮：点击回到自己的时间线，不是摆设", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /const defaultBtn = h\("button\.sl-tw__badge\.sl-tw__badge--accent\.sl-tw__default-btn"/);
+  assert.match(viewer, /const hd = api\.getConfig\(\)\.defaultHandle \|\| "SI_LONG_NN09";\s*\n\s*toggleFollowing\(false\);\s*\n\s*selectQuery\("@" \+ hd\);/);
+  assert.match(viewer, /function refreshDefaultBadge\(/);
+});
+
+test("我的关注列表：作者时间线页可关注/取消关注，保存在本机并出现在我的关注列表", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /const MY_FOLLOW_KEY = "twitter\.myFollowing\.v1";/);
+  assert.match(viewer, /function makeFollowButton\(/);
+  assert.match(viewer, /st\.handle \? makeFollowButton\(st\.handle\) : null/);
+  assert.match(viewer, /function toggleMyFollowing\(/);
+  assert.match(viewer, /h\("span", null, "我的关注列表"\), myFollowCount\)/);
+});
+
+test("我的收藏：帖子卡片爱心收藏、本地保存链接、打开列表自动读取", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /const FAVORITES_KEY = "twitter\.favorites\.v1";/);
+  assert.match(viewer, /function toggleFavorite\(status\)/);
+  assert.match(viewer, /sl-tw__btn--fav/);
+  assert.match(viewer, /const added = toggleFavorite\(status\);/);
+  assert.match(viewer, /api\.fetchStatus\(job\.fav\.id, \{ fast: true \}\)/);
+  assert.match(viewer, /function renderFavoritesGrid\(/);
+  assert.match(viewer, /h\("span", null, "我的收藏"\), favBadgeCount\)/);
+  assert.match(viewer, /function buildFavoriteCard\(/);
+});
+
+test("设置：永久缓存默认开启可关闭，可手动清除永久缓存", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  assert.match(viewer, /persistentInput\.checked = cfg\.persistentCache !== false;/);
+  assert.match(viewer, /永久缓存（默认开启）/);
+  assert.match(viewer, /persistentCache: !!persistentInput\.checked/);
+  assert.match(viewer, /api\.clearPersistentCache\(\)/);
+  assert.match(viewer, /清除本地永久缓存/);
+  assert.match(viewer, /XLOOKUP_BASE_URL: xl/);
+  assert.match(viewer, /VX_BASE_URL: vx/);
+  const css = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.css"), "utf8");
+  assert.match(css, /\.sl-tw-set__check/);
+  assert.match(css, /\.sl-tw__favlist/);
+  assert.match(css, /\.sl-tw__btn--fav\.is-fav/);
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.match(html, /twitter-core\.js\?v=20270102g/);
+  assert.match(html, /twitter-viewer\.js\?v=20270102g/);
+  assert.match(html, /twitter-viewer\.css\?v=20270102g/);
 });
