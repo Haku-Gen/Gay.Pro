@@ -18036,9 +18036,10 @@ html[data-theme=sakura] .btn--primary,html[data-theme=sakura] .hsearch__go{color
   }
   async function mountL2D(source) {
     toast("正在载入模型…");
-    await script("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js");
-    await script("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js");
-    await script("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js");
+    await script("./apps/live2d/libs/live2dcubismcore.min.js");
+    await script("./apps/live2d/libs/live2d.min.js");
+    await script("./apps/live2d/libs/pixi.min.js");
+    await script("./apps/live2d/libs/pixi-live2d-display.min.js");
     const model = await window.PIXI.live2d.Live2DModel.from(source);
     unmountL2D();
     const el = h("div.v9-l2d", null, h("button", { type: "button", "aria-label": "收起模型", onclick: () => (unmountL2D(), set("pets:l2d", null)) }, "×"));
