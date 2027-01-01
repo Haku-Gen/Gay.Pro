@@ -1855,7 +1855,7 @@
         if (action === "reader:open") { try { if (window.Android && Android.openReaderMode) { Android.openReaderMode(); return; } } catch (e) {} return; }
         if (action === "chatllm:open" || action === "localmodel:open" || action === "llamachat:open") {
           try { if (window.Android && Android.openChatLlm) { Android.openChatLlm(); return; } } catch (e) {}
-          window.location.href = "/llamachat/index.html";
+          window.location.href = "https://haku-gen.github.io/Gay.Pro/llamachat/index.html";
           return;
         }
         return orig.call(SL.actions, action, options);

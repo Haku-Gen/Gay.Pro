@@ -145,9 +145,10 @@ public final class HotRuntime {
                 sp.edit().remove("boot_pending_dex").apply();
             }
         }
-        currentUiVersion = sp.getLong("ui_version", 0L);
-        File ui = new File(sp.getString("ui_dir", ""));
-        if (ui.isDirectory() && new File(ui, "index.html").isFile()) activeUiDir = ui;
+        currentUiVersion = 0L;
+        // 网页热更只走在线站点（轻量版）与本地镜像文件（完整版），不再启用 ui.zip 网页快照。
+        // 旧版本残留的 hot/ui 目录不再作为 WebView 覆盖来源，activeUiDir 保持 null。
+        activeUiDir = null;
 
         File activeDex = new File(storedDexPath);
         DexClassLoader loaded = null;
@@ -556,11 +557,9 @@ public final class HotRuntime {
 
             boolean uiAvailable = false, dexAvailable = false;
             StringBuilder msg = new StringBuilder("发现新版本：");
-            JSONObject ui = p.optJSONObject("ui");
-            if (ui != null) {
-                long ver = ui.optLong("version", 0L);
-                if (ver > currentUiVersion) { uiAvailable = true; msg.append("网页资源 v").append(ver).append(" "); }
-            }
+            // 网页不再做 ui.zip 包热更：轻量版直接在线加载仓库站点，完整版按 mirror.json 文件清单同步。
+            // manifest 里的 ui 字段忽略，只处理原生模块 dex。
+            JSONObject ui = null;
             JSONObject dex = p.optJSONObject("dex");
             if (dex != null) {
                 long ver = dex.optLong("version", 0L);
@@ -604,20 +603,9 @@ public final class HotRuntime {
             SharedPreferences sp = prefs(ctx);
             boolean uiUpdated = false, dexUpdated = false;
             StringBuilder msg = new StringBuilder("已更新：");
-            JSONObject ui = p.optJSONObject("ui");
-            if (ui != null) {
-                long ver = ui.optLong("version", 0L);
-                if (ver > currentUiVersion) {
-                    File dir = applyUi(ctx, ui, ver);
-                    if (dir != null) {
-                        activeUiDir = dir;
-                        currentUiVersion = ver;
-                        sp.edit().putLong("ui_version", ver).putString("ui_dir", dir.getAbsolutePath()).apply();
-                        uiUpdated = true;
-                        msg.append("网页资源 v").append(ver).append(" ");
-                    }
-                }
-            }
+            // 网页不再下载/启用 ui.zip 网页快照：轻量版在线直连，完整版由本地镜像(mirror.json)接管。
+            // manifest 里的 ui 字段忽略，这里只应用原生模块 dex。
+            JSONObject ui = null;
             JSONObject dex = p.optJSONObject("dex");
             if (dex != null) {
                 long ver = dex.optLong("version", 0L);

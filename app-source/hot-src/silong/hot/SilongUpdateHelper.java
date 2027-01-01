@@ -289,11 +289,19 @@ public final class SilongUpdateHelper {
         row1.addView(mgr, lp2);
         card.addView(row1);
 
-        Button hotSync = btn(a, "同步刷新（网页 + 原生模块）", false);
+        boolean lightMode = true;
+        try { lightMode = !SilongEdition.isFullEdition(a); } catch (Throwable ignore) {}
+        Button hotSync = btn(a, lightMode ? "同步仓库网页" : "同步刷新（网页 + 原生模块）", false);
         hotSync.setTag("silong_hot_sync");
         hotSync.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                try { HotRuntime.checkNow(a, true); } catch (Throwable ignore) {}
+                try {
+                    if (SilongEdition.isFullEdition(a)) {
+                        HotRuntime.checkNow(a, true);
+                    } else {
+                        SilongEdition.checkLightVersion(a, true);
+                    }
+                } catch (Throwable ignore) {}
             }
         });
         LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(-1, -2);

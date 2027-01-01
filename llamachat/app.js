@@ -49,7 +49,7 @@ const OPFS_UPLOAD_DIR = 'sillang_uploaded_models';
 const DB_NAME = 'llama_chat_fs_v1';
 const STORE_NAME = 'models';
 const TAVERN_DB = 'sillang_tavern_v1';
-const MAX_STORED_MESSAGES = 80;
+const MAX_STORED_MESSAGES = 400;
 const MAX_SCAN_DEPTH = 6;
 const MAX_SCAN_FILES = 2500;
 
@@ -62,11 +62,41 @@ function clampThreads(n) {
   return allowed.reduce((best, x) => Math.abs(x - v) < Math.abs(best - v) ? x : best, 8);
 }
 
+function defaultThreadsForDevice() {
+  // 11.4.0：和应用内原生引擎一致，按设备 CPU 核数自动用满 2~8 线程，不再固定 4 线程拖速度
+  const cores = Number((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 0);
+  if (!cores) return 4;
+  return clampThreads(Math.max(2, Math.min(8, cores)));
+}
+
+const CTX_OPTIONS = [1024, 2048, 4096, 8192];
+const DEFAULT_CONTEXT_SIZE = 8192;
+const DEFAULT_CONTEXT_CUSTOM_COUNT = 3;
+const MAX_CONTEXT_CUSTOM_COUNT = 30;
+
 function normalizeCtxValue(v) {
-  const opts = [1024, 2048, 4096, 8192, 16384];
   const n = Number(v);
-  if (opts.includes(n)) return n;
-  return opts.reduce((best, x) => Math.abs(x - (Number.isFinite(n) ? n : 1024)) < Math.abs(best - (Number.isFinite(n) ? n : 1024)) ? x : best, 1024);
+  if (CTX_OPTIONS.includes(n)) return n;
+  const target = Number.isFinite(n) ? Math.min(8192, Math.max(1024, n)) : DEFAULT_CONTEXT_SIZE;
+  return CTX_OPTIONS.reduce((best, x) => Math.abs(x - target) < Math.abs(best - target) ? x : best, DEFAULT_CONTEXT_SIZE);
+}
+
+function normalizeContextCustomCount(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return DEFAULT_CONTEXT_CUSTOM_COUNT;
+  return Math.max(1, Math.min(MAX_CONTEXT_CUSTOM_COUNT, n));
+}
+
+function isCustomContextMode() {
+  try { return !!(state && state.settings && state.settings.contextMode === 'custom'); } catch (e) { return false; }
+}
+
+function contextCustomCount() {
+  try { return normalizeContextCustomCount(state && state.settings ? state.settings.contextCustomCount : DEFAULT_CONTEXT_CUSTOM_COUNT); } catch (e) { return DEFAULT_CONTEXT_CUSTOM_COUNT; }
+}
+
+function contextModeLabel() {
+  return isCustomContextMode() ? `前${contextCustomCount()}句` : '全局';
 }
 
 function normalizeMaxTokensValue(v) {
@@ -82,6 +112,30 @@ function clampNumber(v, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
+const TK_ICONS = {
+  think: '<path d="M12 3a6 6 0 0 0-6 6c0 2.4 1.4 4.3 3 5.5V17h6v-2.5c1.6-1.2 3-3.1 3-5.5a6 6 0 0 0-6-6Z"/><path d="M9.5 20h5M10 17v3M14 17v3"/>',
+  novel: '<path d="M5 4h9a4 4 0 0 1 4 4v12H9a4 4 0 0 0-4 4Z"/><path d="M5 4v20M9 9h6M9 13h5"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+  skyphone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10 5h4M11 19h2"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.4"/><path d="m4 17 5-5 4 4 3-2 4 3"/>',
+  video: '<rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="m16 10 5-3v10l-5-3Z"/>',
+  music: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+  call: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
+  screen: '<rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 21h8M12 17v4"/>',
+  agent: '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M8 12h.01M16 12h.01M9 16h6"/>',
+  web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.5 4 5.5 4 9s-1.3 6.5-4 9c-2.7-2.5-4-5.5-4-9s1.3-6.5 4-9Z"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/>',
+  speaker: '<path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  box: '<path d="M4 7 12 3l8 4-8 4-8-4Z"/><path d="M4 7v10l8 4 8-4V7M12 11v10"/>',
+};
+function tkIcon(name, cls) {
+  const body = TK_ICONS[name] || TK_ICONS.check;
+  return `<span class="tk-ico${cls ? ' ' + cls : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg></span>`;
+}
+
 function lsGet(key, fallback = '') {
   try {
     const v = localStorage.getItem(key);
@@ -89,12 +143,42 @@ function lsGet(key, fallback = '') {
   } catch (e) { return fallback; }
 }
 
+function slNativeKvSet(key, value) {
+  try {
+    if (!window.Android || typeof window.Android.setKv !== 'function') return;
+    const k = String(key || '');
+    if (!/^(llama_chat_|sl_|sillang_)/.test(k)) return;
+    const v = String(value == null ? '' : value);
+    if (v.length > 700000) return;
+    window.Android.setKv(k, v);
+  } catch (e) {}
+}
+function slNativeKvDel(key) {
+  try { if (window.Android && typeof window.Android.removeKv === 'function') window.Android.removeKv(String(key || '')); } catch (e) {}
+}
+function hydrateNativeKv() {
+  try {
+    if (!window.Android || typeof window.Android.getKvAll !== 'function') return;
+    const raw = window.Android.getKvAll();
+    if (!raw || raw === '{}') return;
+    const data = JSON.parse(raw); let n = 0;
+    Object.keys(data || {}).forEach(k => {
+      try {
+        if (!/^(llama_chat_|sl_|sillang_)/.test(k) || data[k] == null) return;
+        if (localStorage.getItem(k) == null) { localStorage.setItem(k, String(data[k])); n++; }
+      } catch (e) {}
+    });
+    if (n > 0) console.log('[silong] hydrated native kv keys:', n);
+  } catch (e) {}
+}
+hydrateNativeKv();
+
 function lsSet(key, value) {
-  try { localStorage.setItem(key, String(value)); } catch (e) {}
+  try { const v = String(value); localStorage.setItem(key, v); slNativeKvSet(key, v); } catch (e) {}
 }
 
 function lsDel(key) {
-  try { localStorage.removeItem(key); } catch (e) {}
+  try { localStorage.removeItem(key); slNativeKvDel(key); } catch (e) {}
 }
 
 function lsGetJson(key, fallback) {
@@ -103,7 +187,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 6,
+  schemaVersion: 8,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -118,13 +202,19 @@ const DEFAULT_SETTINGS = {
   presencePenalty: 0,
   penaltyLastN: 256,
   maxTokens: 0,
-  contextSize: 1024,
+  contextSize: DEFAULT_CONTEXT_SIZE,
+  contextMode: 'global',
+  contextCustomCount: DEFAULT_CONTEXT_CUSTOM_COUNT,
   contextCompress: true,
   compressRatio: 90,
   showForgetLine: true,
   fullyForget: false,
+  showStatusPanel: true,
+  showDialogueOptions: true,
+  novelStatusEnabled: true,
   fastLocal: true,
   resumeLastPage: true,
+  autoWakeKeyboard: false,
   plugins: {},
   customPlugins: [],
   ttsMode: 'off',
@@ -194,9 +284,9 @@ const WEB_SEARCH_RE = /\[\[WEB_SEARCH:\s*([^\]\n]+?)\s*\]\]/gi;
 
 /* 参数说明：既写到每个字段下方，也在拖动/切换时用吐司提示影响与推荐值 */
 const PARAM_META = {
-  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 1024。越大越能记住长对话，但更吃内存、加载与首字更慢；应用内原生改后下次重新加载模型生效，原生上限 8192。', tip: '软件/网页同步；默认 1024 最省，长对话再升到 2048 或 4096，原生上限 8192。' },
+  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 8192（原生引擎上限，聊天空间最大；到 90% 会自动把较早历史折叠成摘要，原文仍保存在本地不删除）。越大越能记住长对话，但更吃内存；应用内原生改大后会自动重载模型生效。', tip: '默认 8192；想省内存可选 4096/2048。想只带前几句，用聊天页的「上下文」按钮。' },
   setMaxTokens: { label: '单次最大输出', hint: '默认 0 = 不限制，界面按剩余上下文自动判断最大输出，不会说到一半被截停；应用内原生、浏览器本地、终端与网页版同步。设有限值可防跑飞，但可能截断长文。', tip: '默认 0 无上限，由 UI 按剩余上下文自动判断；有限值按设定值生效。软件/网页同步。' },
-  setThreads: { label: 'CPU 线程数', hint: '接近设备大核数最快；开太多会互相抢核反而变慢、卡顿。低端手机 2–4，平板/电脑 4–8，默认 4。', tip: '接近设备大核数最快；太多会抢核反而变慢。低端 2–4，电脑 4–8，推荐 4。' },
+  setThreads: { label: 'CPU 线程数', hint: '接近设备大核数最快；开太多会互相抢核反而变慢、卡顿。默认按设备 CPU 核数自动取 2–8 线程。', tip: '默认按设备自动；低端 2–4，平板/电脑 6–8。' },
   setGpu: { label: 'GPU 层数', hint: '自动：支持 WebGPU 时尽量放到 GPU 加速，不支持就用 CPU；0 仅 CPU 最稳但慢；手填层数越大越快但更吃显存。', tip: '自动=有 WebGPU 就加速、没有就 CPU；0 最稳但慢；层数越高越快但吃显存。推荐自动。' },
   setNBatch: { label: '批处理大小', hint: '每次并行处理的 token 数；大 = 长提示预填更快但内存峰值高，小 = 省内存但慢。推荐 256，低内存选 128。', tip: '越大预填越快但越吃内存，越小越省内存但慢。推荐 256，低内存选 128。' },
   setFlashAttn: { label: 'Flash Attention', hint: '设备支持时省注意力内存并提速；老设备或部分浏览器可能报错，默认关闭。加载失败会自动降级 CPU 兼容重试。', tip: '支持时省内存并提速；老设备可能报错，默认关闭更稳。' },
@@ -580,6 +670,9 @@ const tk = {
   downloadModelBtn: $('tkDownloadModelBtn'),
   thinkBtn: $('thinkBtn'),
   webBtn: $('webBtn'),
+  contextBtn: $('contextModeBtn'),
+  ctxBar: $('tkContextBar'),
+  ctxMode: $('tkCtxMode'),
   ctxUsed: $('tkCtxUsed'),
   ctxTotal: $('tkCtxTotal'),
   ctxFill: $('tkCtxFill'),
@@ -596,6 +689,7 @@ const tk = {
   nativeModelList: $('nativeModelList'),
   nativeModelEmpty: $('nativeModelEmpty'),
   nativeRecList: $('nativeRecList'),
+  nativeRecCount: $('nativeRecCount'),
   nativeDownloadBox: $('nativeDownloadBox'),
   nativeDownloadName: $('nativeDownloadName'),
   nativeDownloadPct: $('nativeDownloadPct'),
@@ -620,6 +714,9 @@ const nativeState = {
   downloadTimer: null,
   statusTimer: null,
   restoreAttempts: 0,
+  ctx: 0,
+  modelPath: '',
+  ctxUpgrading: false,
 };
 
 function tkIsNative() {
@@ -644,20 +741,26 @@ async function nativeJson(path, opts) {
 function updateTarkhChips() {
   if (tk.thinkBtn) {
     const on = !!state.settings.thinkMode;
-    tk.thinkBtn.textContent = `✦ 思考：${on ? '开' : '关'}`;
+    tk.thinkBtn.innerHTML = `${tkIcon('think')}思考：${on ? '开' : '关'}`;
     tk.thinkBtn.classList.toggle('is-active', on);
   }
   if (tk.webBtn) {
     let on = false;
     try { on = isPluginInstalled('web_search'); } catch (e) {}
-    tk.webBtn.textContent = on ? '◎ Web：开' : '◎ Web';
+    tk.webBtn.innerHTML = `${tkIcon('web')}Web${on ? '：开' : ''}`;
     tk.webBtn.classList.toggle('is-active', on);
   }
   const mode = currentWorkMode();
   const novelBtn = document.getElementById('novelBtn');
   const codeBtn = document.getElementById('codeBtn');
-  if (novelBtn) { novelBtn.textContent = `✎ 小说：${mode === 'novel' ? '开' : '关'}`; novelBtn.classList.toggle('is-active', mode === 'novel'); }
-  if (codeBtn) { codeBtn.textContent = `⌘ 编程：${mode === 'code' ? '开' : '关'}`; codeBtn.classList.toggle('is-active', mode === 'code'); }
+  if (novelBtn) { novelBtn.innerHTML = `${tkIcon('novel')}小说：${mode === 'novel' ? '开' : '关'}`; novelBtn.classList.toggle('is-active', mode === 'novel'); }
+  if (codeBtn) { codeBtn.innerHTML = `${tkIcon('code')}编程：${mode === 'code' ? '开' : '关'}`; codeBtn.classList.toggle('is-active', mode === 'code'); }
+  if (tk.contextBtn) {
+    const custom = isCustomContextMode();
+    tk.contextBtn.textContent = `上下文：${contextModeLabel()}`;
+    tk.contextBtn.classList.toggle('is-active', custom);
+    tk.contextBtn.setAttribute('aria-label', `上下文范围：${custom ? '最近 ' + contextCustomCount() + ' 句' : '全局'}，点击修改`);
+  }
   const tip = document.getElementById('modeTip');
   const studio = document.getElementById('studioPanel');
   if (tip) tip.hidden = true;
@@ -667,14 +770,16 @@ function updateTarkhChips() {
 
 function updateTarkhContext() {
   if (!tk.ctxUsed) return;
-  let used = 0, ctx = Number(state.settings.contextSize) || 1024;
+  let used = 0, ctx = effectiveContextSize() || DEFAULT_CONTEXT_SIZE;
   try {
     const info = analyzeContextForgetting();
     if (info) { used = Math.max(0, Number(info.used) || 0); ctx = Math.max(1, Number(info.ctx) || ctx); }
   } catch (e) {}
+  if (tk.ctxMode) tk.ctxMode.textContent = contextModeLabel();
   tk.ctxUsed.textContent = String(used);
   tk.ctxTotal.textContent = ctx >= 1024 ? `${(ctx / 1024).toFixed(ctx % 1024 === 0 ? 0 : 1)}K` : String(ctx);
   if (tk.ctxFill) tk.ctxFill.style.width = `${Math.min(100, Math.max(0, used / ctx * 100))}%`;
+  if (tk.ctxBar) tk.ctxBar.setAttribute('aria-label', `上下文：${contextModeLabel()}，已用 ${used} / ${ctx}，点击调整`);
 }
 
 function updateTarkhUI() {
@@ -692,7 +797,7 @@ function updateTarkhUI() {
   if (loading) { name = nativeState.loadingId ? `正在加载 ${nativeState.loadingId}` : '正在加载模型…'; tag = '加载中'; }
   else if (connected) {
     name = apiMode ? (state.settings.apiModel || '本地模型') : (state.loaded && state.loaded.name) || '已连接';
-    tag = nativeLoaded ? '⚡ 原生' : (apiMode ? 'API' : '⚡ 本地');
+    tag = nativeLoaded ? '原生' : (apiMode ? 'API' : '本地');
     const localName = (native && state.loaded && state.loaded.name) || (nativeState && nativeState.loadedId) || name;
     if (localName && localName !== '已连接') name = String(localName).replace(/\.gguf$/i, '');
   }
@@ -739,6 +844,45 @@ function updateTarkhUI() {
   renderNativeModelPanel();
 }
 
+let tkNativeRecQuery = '';
+let tkNativeRecCat = 'all';
+function tkNativeRecMatches(item, cat) {
+  if (!item) return false;
+  const roles = Array.isArray(item.roles) ? item.roles : [item.role || 'llm'];
+  const cats = Array.isArray(item.cats) ? item.cats : [];
+  if (cat === 'all') return true;
+  if (cat === 'llm') return roles.includes('llm');
+  if (cat === 'vision') return roles.includes('vision') || cats.includes('multimodal');
+  if (cat === 'image' || cat === 'video' || cat === 'music' || cat === 'voice') return roles.includes(cat);
+  if (cat === 'mobile') return cats.includes('mobile') || cats.includes('lite') || item.tier === 'low';
+  if (cat === 'desktop') return cats.includes('desktop') || item.tier === 'high';
+  return cats.includes(cat);
+}
+function renderNativeRecs() {
+  if (!tk.nativeRecList) return;
+  const q = String(tkNativeRecQuery || '').trim().toLowerCase();
+  const cat = tkNativeRecCat || 'all';
+  let recs = (typeof RECOMMENDED_MODELS !== 'undefined' ? RECOMMENDED_MODELS : []).filter(Boolean);
+  recs = recs.filter(x => tkNativeRecMatches(x, cat));
+  if (q) recs = recs.filter(x => [x.name, x.desc, x.quant, x.fit, x.sizeLabel, x.badge, (x.cats || []).join(' '), (x.roles || []).join(' '), (x.tags || []).join(' ')].join(' ').toLowerCase().includes(q));
+  if (tk.nativeRecCount) tk.nativeRecCount.textContent = q || cat !== 'all' ? `匹配 ${recs.length} 个 · 共 ${(RECOMMENDED_MODELS || []).length} 个` : `共 ${recs.length} 个 · 下载后自动加载`;
+  if (!recs.length) {
+    tk.nativeRecList.innerHTML = '<div class="tk-native-empty">没有匹配的模型，换个关键词或分类试试</div>';
+    return;
+  }
+  tk.nativeRecList.innerHTML = recs.map(item => {
+    const busy = nativeState.download && nativeState.download.itemId === item.id;
+    const downloadable = !!item.url && item.action !== 'configure';
+    const actionBtn = downloadable
+      ? `<button class="tk-model-btn" type="button" data-native-download="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${busy ? '下载中…' : '下载'}</button>`
+      : `<button class="tk-model-btn" type="button" data-native-config="${escapeAttr(item.id)}">配置</button>`;
+    return `<div class="tk-model-item" data-native-rec="${escapeAttr(item.id)}">` +
+      `<span class="tk-model-ico">${item.icon && TK_ICONS[item.icon] ? tkIcon(item.icon) : escapeHtml(item.icon || 'GG')}</span>` +
+      `<span class="tk-model-info"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sizeLabel || '')}${item.fit ? ' · ' + escapeHtml(item.fit) : ''}${item.badge ? ' · ' + escapeHtml(item.badge) : ''}</span></span>` +
+      `<span class="tk-model-actions">${actionBtn}</span>` +
+      `</div>`;
+  }).join('');
+}
 function renderNativeModelPanel() {
   if (!tk.nativeCurrentName) return;
   const loaded = nativeState.loaded;
@@ -761,7 +905,7 @@ function renderNativeModelPanel() {
       const active = loaded && (nativeState.model === name || nativeState.model === id);
       const size = fmtSize(Number(m.size) || 0);
       return `<div class="tk-model-item${active ? ' is-active' : ''}" data-native-item="${escapeAttr(id)}">` +
-        `<span class="tk-model-ico">${active ? '●' : 'GG'}</span>` +
+        `<span class="tk-model-ico">${active ? 'ON' : 'GG'}</span>` +
         `<span class="tk-model-info"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(size)}${active ? ' · 已加载' : ''}</span></span>` +
         `<span class="tk-model-actions">` +
         (active
@@ -771,18 +915,7 @@ function renderNativeModelPanel() {
         `</span></div>`;
     }).join('');
   }
-  if (tk.nativeRecList) {
-    const recs = (typeof RECOMMENDED_MODELS !== 'undefined' ? RECOMMENDED_MODELS : [])
-      .filter(x => x && x.url && (x.cats || []).some(c => c === 'mobile' || c === 'lite')).slice(0, 4);
-    tk.nativeRecList.innerHTML = recs.map(item => {
-      const busy = nativeState.download && nativeState.download.itemId === item.id;
-      return `<div class="tk-model-item" data-native-rec="${escapeAttr(item.id)}">` +
-        `<span class="tk-model-ico">${escapeHtml(item.icon || 'GG')}</span>` +
-        `<span class="tk-model-info"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sizeLabel || '')} · ${escapeHtml(item.fit || '')}</span></span>` +
-        `<span class="tk-model-actions"><button class="tk-model-btn" type="button" data-native-download="${escapeAttr(item.id)}" ${busy ? 'disabled' : ''}>${busy ? '下载中…' : '下载'}</button></span>` +
-        `</div>`;
-    }).join('');
-  }
+  renderNativeRecs();
   if (tk.nativeDownloadBox && nativeState.download) tk.nativeDownloadBox.hidden = false;
 }
 
@@ -795,6 +928,8 @@ function applyNativeModelStatus(status) {
   nativeState.loading = !!status.loading;
   nativeState.loadingId = String(status.loadingId || '');
   nativeState.loadError = String(status.loadError || '');
+  if (status.ctx !== undefined && Number.isFinite(Number(status.ctx))) nativeState.ctx = Number(status.ctx) || 0;
+  if (status.modelPath) nativeState.modelPath = String(status.modelPath || '');
   if (status.lastModel || status.activeId) nativeState.activeId = String(status.lastModel || status.activeId);
   if (nativeState.loaded) {
     const s = state.settings;
@@ -849,7 +984,11 @@ async function refreshNativeStatus(opts = {}) {
   try {
     const st = await nativeJson('/api/status');
     applyNativeModelStatus(st);
-    if (st && st.loaded) nativeState.restoreAttempts = 0;
+    if (st && st.loaded) {
+      nativeState.restoreAttempts = 0;
+      // 旧版原生配置可能还按 1024 加载：自动扩到用户设置的大窗口（原生上限 8192），失败会恢复原来的 ctx
+      if (!opts.noUpgrade && !st.loading) setTimeout(() => { ensureNativeContextUpgrade(st).catch(() => {}); }, 60);
+    }
     if (st && st.loading) {
       nativeState.restoreAttempts = 0;
       if (opts.pollIfLoading !== false) scheduleNativeStatusPoll();
@@ -895,9 +1034,10 @@ async function refreshNativeModels() {
   }
 }
 
-async function loadNativeModel(id, path, displayName) {
+async function loadNativeModel(id, path, displayName, opts = {}) {
   if (!tkIsNative()) return false;
-  if (state.generating) { showToast('正在生成回答，请先停止再切换模型', 3000); return false; }
+  const silent = opts.silent === true;
+  if (state.generating) { if (!silent) showToast('正在生成回答，请先停止再切换模型', 3000); return false; }
   const label = displayName || id || '模型';
   nativeState.loaded = false;
   nativeState.loading = true;
@@ -909,13 +1049,14 @@ async function loadNativeModel(id, path, displayName) {
   updateModelCurrentUI();
   renderEmptyState();
   updateComposerState();
-  showToast(`正在加载 ${shortName(label, 24)}，请保持酒馆在前台…`, 3600);
+  if (!silent) showToast(`正在加载 ${shortName(label, 24)}，请保持酒馆在前台…`, 3600);
   try {
+    const desiredCtx = Number(opts.ctx) > 0 ? normalizeCtxValue(Number(opts.ctx)) : normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
     const params = {
       id: id || label,
       path: path || '',
-      ctx: Number(state.settings.contextSize) || 1024,
-      threads: clampThreads(Number(state.settings.threads) || 8),
+      ctx: desiredCtx,
+      threads: clampThreads(Number(state.settings.threads) || defaultThreadsForDevice()),
     };
     const res = await nativeJson('/api/models/load', {
       method: 'POST',
@@ -925,10 +1066,11 @@ async function loadNativeModel(id, path, displayName) {
     if (!res || !res.ok) throw new Error((res && res.error) || '加载失败');
     nativeState.loading = false;
     state.loading = false;
-    await refreshNativeStatus({ pollIfLoading: false });
+    if (path) nativeState.modelPath = String(path);
+    await refreshNativeStatus({ pollIfLoading: false, noUpgrade: true });
     await refreshNativeModels();
-    closeModal('model');
-    showToast(`已加载：${shortName(res.id || label, 26)} · 下次打开自动恢复`, 3400);
+    if (!silent) closeModal('model');
+    if (!silent) showToast(`已加载：${shortName(res.id || label, 26)} · 下次打开自动恢复`, 3400);
     try { lsSet(KEYS.lastNativeModel || 'llama_chat_last_native_model_v1', String(res.id || label)); } catch (e) {}
     return true;
   } catch (e) {
@@ -941,8 +1083,36 @@ async function loadNativeModel(id, path, displayName) {
     renderEmptyState();
     updateComposerState();
     renderNativeModelPanel();
-    showToast(`模型加载失败：${shortName(nativeState.loadError, 80)}`, 4600);
+    if (!silent) showToast(`模型加载失败：${shortName(nativeState.loadError, 80)}`, 4600);
     return false;
+  }
+}
+
+async function ensureNativeContextUpgrade(st) {
+  if (!tkIsNative() || nativeState.ctxUpgrading || state.generating) return false;
+  if (!st || !st.loaded || !(st.model || st.loadedId || nativeState.model)) return false;
+  const desired = normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
+  const current = Number(st.ctx || nativeState.ctx || 0) || desired;
+  if (current >= desired) return false;
+  const modelId = st.model || st.loadedId || nativeState.model;
+  const modelPath = st.modelPath || nativeState.modelPath || '';
+  nativeState.ctxUpgrading = true;
+  try {
+    showToast(`正在把上下文从 ${current} 扩到 ${desired}，回复会更流畅…`, 2600);
+    const ok = await loadNativeModel(modelId, modelPath, modelId, { ctx: desired, silent: true });
+    if (ok) {
+      updateTarkhContext();
+      updateTarkhUI();
+      return true;
+    }
+    // 扩窗失败（内存不足等）：恢复原来的小窗口，保证还能聊
+    if (current >= 1024 && current < desired && modelPath) {
+      await loadNativeModel(modelId, modelPath, modelId, { ctx: current, silent: true });
+    }
+    showToast(`上下文暂时只能保持 ${current}，可换更小的模型或清理后台后再试`, 4200);
+    return false;
+  } finally {
+    nativeState.ctxUpgrading = false;
   }
 }
 
@@ -1223,6 +1393,41 @@ function initTarkhUI() {
     updateTarkhChips();
     showToast(isPluginInstalled('web_search') ? 'Web 联网搜索已开启' : 'Web 联网搜索已关闭');
   });
+  if (tk.contextBtn) tk.contextBtn.addEventListener('click', () => openContextScopeModal());
+  if (tk.ctxBar) {
+    tk.ctxBar.addEventListener('click', () => openContextScopeModal());
+    tk.ctxBar.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openContextScopeModal(); }
+    });
+  }
+  const scopeModal = $('contextScopeModal');
+  if (scopeModal) {
+    scopeModal.addEventListener('click', (e) => {
+      const opt = e.target.closest('[data-context-mode]');
+      if (opt) {
+        state.contextDraftMode = opt.getAttribute('data-context-mode') === 'custom' ? 'custom' : 'global';
+        renderContextScopeModal();
+        if (state.contextDraftMode === 'custom') {
+          setTimeout(() => { try { const inp = $('contextCustomCount'); if (inp) inp.focus(); } catch (err) {} }, 30);
+        }
+        return;
+      }
+      if (e.target.closest('#ctxCountMinus')) { setContextDraftCount(normalizeContextCustomCount(state.contextDraftCount) - 1); return; }
+      if (e.target.closest('#ctxCountPlus')) { setContextDraftCount(normalizeContextCustomCount(state.contextDraftCount) + 1); return; }
+      if (e.target.closest('#contextScopeSave')) { saveContextScope(); return; }
+    });
+    const countInput = $('contextCustomCount');
+    if (countInput) {
+      countInput.addEventListener('input', () => {
+        const raw = String(countInput.value || '').replace(/[^0-9]/g, '');
+        if (raw === '') { state.contextDraftCount = 1; return; }
+        state.contextDraftCount = normalizeContextCustomCount(raw);
+        const tip = $('contextScopeTip');
+        if (tip && state.contextDraftMode === 'custom') tip.textContent = `当前：只带前面最近 ${state.contextDraftCount} 条消息，再加你当前这句。设为 1 就只记得上一句；你和角色说的话各算一句。`;
+      });
+      countInput.addEventListener('blur', () => { countInput.value = String(normalizeContextCustomCount(state.contextDraftCount)); });
+    }
+  }
   if (tk.nativeImportBtn) tk.nativeImportBtn.addEventListener('click', pickNativeModelFile);
   if (tk.nativeRefreshBtn) tk.nativeRefreshBtn.addEventListener('click', async () => {
     await refreshNativeStatus({ pollIfLoading: false });
@@ -1245,10 +1450,24 @@ function initTarkhUI() {
   }
   if (tk.nativeRecList) {
     tk.nativeRecList.addEventListener('click', (e) => {
+      const cfg = e.target.closest('[data-native-config]');
+      if (cfg) { try { closeModal('model'); } catch (err) {} slConfigureModelById(cfg.getAttribute('data-native-config')); return; }
       const btn = e.target.closest('[data-native-download]');
       if (btn) startNativeDownload(btn.getAttribute('data-native-download'));
     });
   }
+  const nrs = document.getElementById('nativeRecSearch');
+  if (nrs) nrs.addEventListener('input', () => { tkNativeRecQuery = nrs.value || ''; renderNativeRecs(); });
+  const nrc = document.getElementById('nativeRecClear');
+  if (nrc) nrc.addEventListener('click', () => { tkNativeRecQuery = ''; if (nrs) nrs.value = ''; renderNativeRecs(); });
+  const nrt = document.getElementById('nativeRecTabs');
+  if (nrt) nrt.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tk-rec-cat]');
+    if (!b) return;
+    tkNativeRecCat = b.getAttribute('data-tk-rec-cat') || 'all';
+    nrt.querySelectorAll('[data-tk-rec-cat]').forEach(x => { const on = x === b; x.classList.toggle('is-active', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    renderNativeRecs();
+  });
   if (tk.openApiSettingsBtn) tk.openApiSettingsBtn.addEventListener('click', () => {
     closeModal('model');
     openSettings('connection');
@@ -1270,6 +1489,8 @@ function initTarkhUI() {
   updateTarkhUI();
 
   if (native) {
+    // 11.2.1：保留酒馆主事件处理器（语音识别/ttsDone/voiceError 等），不能再用只含模型事件的函数把它覆盖。
+    const prevTavernEvent = window.__tavernEvent;
     window.__tavernEvent = function (ev, data) {
       if (ev === 'modelUploading') {
         showToast('正在把模型导入应用目录，请稍候…', 4200);
@@ -1289,6 +1510,7 @@ function initTarkhUI() {
         }
         return;
       }
+      if (typeof prevTavernEvent === 'function') return prevTavernEvent(ev, data);
     };
     // 首次进入：只查询服务状态；上次主动加载过的模型会由原生端自动恢复。
     refreshNativeStatus().then(() => refreshNativeModels()).catch(() => {});
@@ -1314,6 +1536,12 @@ const state = {
   terminalPollTimer: null,
   terminalWaitUntil: 0,
   pendingOverflowKind: 'single',
+  contextDraftMode: 'global',
+  contextDraftCount: DEFAULT_CONTEXT_CUSTOM_COUNT,
+  runtimeEnv: 'web',
+  runtimeNote: '',
+  bridgeCtx: 0,
+  bridgeBase: '',
 
   characters: [],
   activeCharacterId: 'default',
@@ -1541,6 +1769,7 @@ function stopSpeaking() {
     try { URL.revokeObjectURL(state.ttsAudioUrl); } catch (e) {}
     state.ttsAudioUrl = '';
   }
+  try { if (typeof slVpStopAll === 'function') slVpStopAll(); } catch (e) {}
   try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
   refreshSpeakButtons();
 }
@@ -1657,17 +1886,8 @@ async function speakTextForMessage(index) {
   if (!msg) return;
   const text = cleanTextForSpeech(msg.content);
   if (!text) { showToast('这条消息没有可朗读的文字'); return; }
-  const mode = state.settings.ttsMode || 'off';
-  if (mode === 'off') {
-    showToast('请先在设置 → 语音里选择离线语音包或配置 TTS API', 3400);
-    return;
-  }
-  stopSpeaking();
-  state.speakingIndex = index;
-  refreshSpeakButtons();
   try {
-    if (mode === 'api') await speakWithTtsApi(text, index);
-    else speakWithOfflineTts(text, index);
+    await slVoiceReadReply(text, { index });
   } catch (e) {
     if (state.speakingIndex === index) stopSpeaking();
     showToast(`朗读失败：${e && e.message ? e.message : e}`, 3800);
@@ -1675,36 +1895,8 @@ async function speakTextForMessage(index) {
 }
 
 function testTtsVoice() {
-  const modeEl = $('setTtsMode');
-  const mode = modeEl ? modeEl.value : 'off';
-  if (mode === 'off') { showToast('请先选择朗读方式（离线语音包或 TTS API）', 3000); return; }
-  const sample = '你好，我是巳泷酒馆的朗读语音，这是当前音色试听。';
-  stopSpeaking();
-  state.speakingIndex = -2;
-  if (mode === 'api') {
-    const prev = state.settings;
-    const testSettings = {
-      ...prev,
-      ttsMode: 'api',
-      ttsApiBase: ($('setTtsApiBase') && $('setTtsApiBase').value.trim()) || prev.ttsApiBase,
-      ttsApiKey: ($('setTtsApiKey') && $('setTtsApiKey').value.trim()) || prev.ttsApiKey,
-      ttsApiModel: ($('setTtsApiModel') && $('setTtsApiModel').value.trim()) || prev.ttsApiModel,
-      ttsApiVoice: ($('setTtsApiVoice') && $('setTtsApiVoice').value.trim()) || prev.ttsApiVoice,
-    };
-    state.settings = testSettings;
-    speakWithTtsApi(sample, -2).catch(e => { state.settings = prev; stopSpeaking(); showToast(`试听失败：${e && e.message ? e.message : e}`, 3800); }).then(() => { state.settings = prev; });
-    return;
-  }
-  const prev = state.settings;
-  state.settings = {
-    ...prev,
-    ttsMode: 'offline',
-    ttsVoice: ($('setTtsVoice') && $('setTtsVoice').value) || prev.ttsVoice,
-    ttsRate: clampNumber($('setTtsRate') && $('setTtsRate').value, 0.5, 2, prev.ttsRate),
-    ttsPitch: clampNumber($('setTtsPitch') && $('setTtsPitch').value, 0.5, 2, prev.ttsPitch),
-  };
-  speakWithOfflineTts(sample, -2);
-  setTimeout(() => { state.settings = prev; }, 300);
+  try { slVpReadDom(); } catch (e) {}
+  slVoiceTestSpeak();
 }
 
 /* ============================================================
@@ -1868,7 +2060,21 @@ function loadSettings() {
     if (!Number.isFinite(Number(s.compressRatio))) s.compressRatio = 90;
     s.schemaVersion = 6;
   }
-  s.schemaVersion = 6;
+  if (savedVersion < 7) {
+    // 11.4.0：默认上下文从 1024 提升到 4096（原来的 1024 太小，聊几句就满）；旧版默认值一次性迁移
+    if (!Number.isFinite(Number(s.contextSize)) || Number(s.contextSize) <= 1024) s.contextSize = DEFAULT_CONTEXT_SIZE;
+    if (!['global', 'custom'].includes(String(s.contextMode))) s.contextMode = 'global';
+    s.contextCustomCount = normalizeContextCustomCount(s.contextCustomCount);
+    // 旧版固定 4 线程会拖慢原生生成；没改过线程的旧配置跟随设备核数
+    if (!s.threads || Number(s.threads) === 4) s.threads = defaultThreadsForDevice();
+    s.schemaVersion = 7;
+  }
+  if (savedVersion < 8) {
+    // 11.5.0：上下文默认从 4096 再扩到原生上限 8192；旧版默认值一次性迁移（仍可手动选回 4096）
+    if (!Number.isFinite(Number(s.contextSize)) || Number(s.contextSize) <= 4096) s.contextSize = DEFAULT_CONTEXT_SIZE;
+    s.schemaVersion = 8;
+  }
+  s.schemaVersion = 8;
   s.compressRatio = Math.round(clampNumber(s.compressRatio, 50, 98, 90));
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
@@ -1878,6 +2084,7 @@ function loadSettings() {
   s.fullyForget = s.fullyForget === true || String(s.fullyForget) === 'true';
   s.fastLocal = !(s.fastLocal === false || String(s.fastLocal) === 'false');
   s.resumeLastPage = !(s.resumeLastPage === false || String(s.resumeLastPage) === 'false');
+  s.autoWakeKeyboard = s.autoWakeKeyboard === true || String(s.autoWakeKeyboard) === 'true';
   try {
     if (window.Android && typeof window.Android.getResumeLastPage === 'function') {
       const nativeResume = window.Android.getResumeLastPage();
@@ -1903,7 +2110,12 @@ function loadSettings() {
   s.penaltyLastN = Math.round(clampNumber(s.penaltyLastN, 0, 512, DEFAULT_SETTINGS.penaltyLastN));
   s.maxTokens = normalizeMaxTokensValue(s.maxTokens);
   s.contextSize = normalizeCtxValue(s.contextSize);
+  s.contextMode = s.contextMode === 'custom' ? 'custom' : 'global';
+  s.contextCustomCount = normalizeContextCustomCount(s.contextCustomCount);
   s.contextCompress = !(s.contextCompress === false || String(s.contextCompress) === 'false');
+  s.showStatusPanel = !(s.showStatusPanel === false || String(s.showStatusPanel) === 'false');
+  s.showDialogueOptions = !(s.showDialogueOptions === false || String(s.showDialogueOptions) === 'false');
+  s.novelStatusEnabled = !(s.novelStatusEnabled === false || String(s.novelStatusEnabled) === 'false');
   if (!(savedVersion < 2)) s.showForgetLine = !(s.showForgetLine === false || String(s.showForgetLine) === 'false');
   s.ttsMode = ['off', 'offline', 'api'].includes(String(s.ttsMode)) ? String(s.ttsMode) : 'off';
   s.ttsVoice = String(s.ttsVoice || '');
@@ -1939,8 +2151,16 @@ function loadSettings() {
       const rawCfg = window.SilongNative.getLlmConfig();
       const cfg = typeof rawCfg === 'string' ? JSON.parse(rawCfg) : rawCfg;
       if (cfg && cfg.ok !== false) {
-        if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) s.contextSize = normalizeCtxValue(Number(cfg.ctx));
-        if (cfg.threads !== undefined && Number.isFinite(Number(cfg.threads))) s.threads = clampThreads(Number(cfg.threads));
+        // 11.4.0：旧版原生配置里的 ctx=1024 不能把刚迁移的 4096 又拉回去；模型加载后会自动把原生 ctx 扩到 4096
+        const migratingBigCtx = savedVersion < 8;
+        if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) {
+          const nativeCtx = normalizeCtxValue(Number(cfg.ctx));
+          if (!migratingBigCtx || nativeCtx >= DEFAULT_CONTEXT_SIZE) s.contextSize = nativeCtx;
+        }
+        if (cfg.threads !== undefined && Number.isFinite(Number(cfg.threads))) {
+          const nativeThreads = clampThreads(Number(cfg.threads));
+          if (!migratingBigCtx || nativeThreads >= 6) s.threads = nativeThreads;
+        }
         if (cfg.gpu !== undefined) {
           const g = Number(cfg.gpu);
           const gv = (!Number.isFinite(g) || g < 0) ? 'auto' : String(Math.round(g));
@@ -2291,6 +2511,7 @@ async function importBackupFile(file) {
       if (typeof extras.activePresetId === 'string') saveActivePresetId(extras.activePresetId);
     }
     state.importingBackup = true;
+    try { if (window.Android && typeof window.Android.saveBackupSnapshot === 'function') window.Android.saveBackupSnapshot(JSON.stringify(data)); } catch (e) {}
     logOperation('导入全量备份', `${characters.length} 个角色 · ${chats.length} 份聊天 · ${(state.favorites || []).length} 条收藏`);
     if (statusEl) statusEl.textContent = `导入完成：${characters.length} 个角色、${chats.length} 份聊天记录，正在刷新界面…`;
     showToast(`导入完成：${characters.length} 个角色、${chats.length} 份聊天记录，正在刷新…`, 2600);
@@ -2815,7 +3036,7 @@ function renderSessionsList() {
       const txt = (last.content || '').replace(/\s+/g, ' ').trim();
       preview = txt ? txt.slice(0, 96) : (last.fileName ? `[文件] ${last.fileName}` : '[图片]');
     }
-    return `<div class="session-item${active ? ' is-active' : ''}" data-session-id="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">
+    return `<div class="session-item${active ? ' is-active' : ''}" role="button" tabindex="0" data-session-id="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}" data-session-open="${escapeAttr(s.id)}">
       <div class="session-avatar">${avatarInner(char, (isGroup || char.id === 'default') ? 'logo' : 'text')}</div>
       <div class="session-info">
         <div class="session-title">${escapeHtml(sessionDisplayTitle(s))}${active ? ' · 当前' : ''}</div>
@@ -2823,8 +3044,7 @@ function renderSessionsList() {
         <div class="session-preview">${escapeHtml(preview)}</div>
       </div>
       <div class="session-actions">
-        <button class="btn btn--sm btn--primary" type="button" data-session-open="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">打开</button>
-        <button class="btn btn--sm" type="button" data-session-delete="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">删除</button>
+        <button class="btn btn--sm session-del" type="button" data-session-delete="${escapeAttr(s.id)}" data-session-char="${escapeAttr(s.charId)}">删除</button>
       </div>
     </div>`;
   }).join('');
@@ -3191,30 +3411,214 @@ function renderEmptyState() {
   if (typeof updateTarkhUI === 'function') updateTarkhUI();
 }
 
+/* ============================================================
+ * 11.5.0：AI 角色状态面板 + 3 条对话选项（正文下方，可开关）
+ * ============================================================ */
+const SL_META_START = '<<<SILONG_META>>>';
+const SL_META_END = '<<<END_SILONG_META>>>';
+const SL_STATUS_FIELDS = [
+  ['mood', '❤️', '心情'],
+  ['action', '🎬', '动作'],
+  ['time', '🕒', '时间'],
+  ['place', '📍', '地点'],
+  ['weather', '🌤️', '天气'],
+  ['outfit', '👕', '着装'],
+  ['carry', '🎒', '携带'],
+  ['body', '🩺', '身体'],
+  ['spirit', '✨', '精神'],
+  ['goal', '🎯', '目标'],
+  ['relation', '🤝', '关系'],
+  ['note', '📝', '备注'],
+];
+const SL_STATUS_CN_KEYS = { '心情':'mood','动作':'action','时间':'time','地点':'place','天气':'weather','着装':'outfit','携带':'carry','身体':'body','精神':'spirit','目标':'goal','关系':'relation','备注':'note' };
+
+function slVisibleText(text) {
+  let s = String(text == null ? '' : text);
+  const i = s.indexOf(SL_META_START);
+  if (i >= 0) s = s.slice(0, i);
+  else {
+    const maxK = Math.min(SL_META_START.length - 1, s.length);
+    for (let k = maxK; k >= 3; k--) {
+      if (s.endsWith(SL_META_START.slice(0, k))) { s = s.slice(0, s.length - k); break; }
+    }
+  }
+  return s.replace(/\s+$/, '');
+}
+function slNormalizeMeta(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  const stRaw = raw.status && typeof raw.status === 'object' ? raw.status : null;
+  if (stRaw) {
+    const st = {};
+    SL_STATUS_FIELDS.forEach(([key]) => {
+      let v = stRaw[key];
+      if (v == null) {
+        for (const cn of Object.keys(SL_STATUS_CN_KEYS)) {
+          if (SL_STATUS_CN_KEYS[cn] === key && stRaw[cn] != null) { v = stRaw[cn]; break; }
+        }
+      }
+      if (v != null && String(v).trim()) st[key] = String(v).trim().replace(/\s+/g, ' ').slice(0, 40);
+    });
+    if (Object.keys(st).length) out.status = st;
+  }
+  const optRaw = Array.isArray(raw.options) ? raw.options : (Array.isArray(raw.choices) ? raw.choices : (Array.isArray(raw.dialogueOptions) ? raw.dialogueOptions : null));
+  if (optRaw) {
+    const opts = optRaw.map(x => typeof x === 'string' ? x : (x && (x.text || x.label || x.content || x.title)) || '')
+      .map(x => String(x).trim().replace(/^\s*(?:\d+[.、)）]|[①②③])\s*/, ''))
+      .filter(Boolean).slice(0, 3);
+    if (opts.length) out.options = opts;
+  }
+  return (out.status || out.options) ? out : null;
+}
+function slConsumeMeta(text) {
+  const raw = String(text == null ? '' : text);
+  const i = raw.indexOf(SL_META_START);
+  if (i < 0) return { text: slVisibleText(raw), meta: null, found: false };
+  const rest = raw.slice(i + SL_META_START.length);
+  const end = rest.indexOf(SL_META_END);
+  const tail = end >= 0 ? rest.slice(end + SL_META_END.length) : '';
+  let json = end >= 0 ? rest.slice(0, end) : rest;
+  json = String(json || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let meta = null;
+  try { meta = slNormalizeMeta(JSON.parse(json)); } catch (e) {
+    const m = json.match(/\{[\s\S]*\}/);
+    if (m) { try { meta = slNormalizeMeta(JSON.parse(m[0])); } catch (e2) {} }
+  }
+  const cleaned = (raw.slice(0, i) + (tail || '')).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: cleaned, meta, found: true };
+}
+function slConsumeMessageMeta(msg) {
+  if (!msg || typeof msg.content !== 'string') return;
+  if (msg.content.indexOf(SL_META_START) < 0) return;
+  const parsed = slConsumeMeta(msg.content);
+  msg.content = parsed.text;
+  if (parsed.meta) msg.meta = parsed.meta;
+}
+function slIsRoleplayScene() {
+  try {
+    const mode = typeof currentWorkMode === 'function' ? currentWorkMode() : 'chat';
+    if (mode === 'novel') return !!(state.settings && state.settings.novelStatusEnabled !== false);
+    const c = typeof activeCharacter === 'function' ? activeCharacter() : null;
+    if (c && c.id && c.id !== 'default') return true;
+    if (state.groupMode && typeof isGroupMode === 'function' && isGroupMode()) return true;
+    return false;
+  } catch (e) { return false; }
+}
+function slExtrasWantStatus() {
+  return !(state.settings && state.settings.showStatusPanel === false) && slIsRoleplayScene();
+}
+function slExtrasWantOptions() {
+  return !(state.settings && state.settings.showDialogueOptions === false);
+}
+function slExtrasPrompt() {
+  const wantStatus = slExtrasWantStatus();
+  const wantOpts = slExtrasWantOptions();
+  if (!wantStatus && !wantOpts) return '';
+  let out = '\n\n【界面扩展数据 · 必须遵守】正文全部写完后，另起一行输出且只输出一个隐藏数据块，格式严格为：\n' + SL_META_START + '{"status":{...},"options":["...","...","..."]}' + SL_META_END + '\n该数据块只用于应用界面显示，正文和正常回答中绝对不要提到它，也不要用 Markdown 代码块包裹它。';
+  if (wantStatus) out += '\nstatus 必须是对象，包含 12 个字段（短中文）：mood（心情）、action（当前动作）、time（时间）、place（地点）、weather（天气）、outfit（着装）、carry（携带）、body（身体状态）、spirit（精神状态）、goal（目标）、relation（与用户关系）、note（备注）。请根据本轮正文和场景实时生成，示例：{"mood":"平静","action":"倚窗翻书","time":"午后","place":"书房窗边","weather":"晴","outfit":"白衬衫","carry":"旧书","body":"良好","spirit":"清醒","goal":"等人","relation":"独处","note":"无"}。每轮数值可随剧情变化，不要固定套用示例。';
+  else out += '\n当前不需要 status 字段，请省略 status。';
+  if (wantOpts) out += '\noptions 必须是 3 个不同的短句字符串（每条 6~20 字，不要编号），概括用户接下来可以说的三个方向：角色扮演/剧情时用于推进剧情，日常办公/聊天时用于给出可点击的对话建议。';
+  else out += '\n当前不需要 options 字段，请省略 options。';
+  out += '\n整个数据块必须是一行合法 JSON。';
+  return out;
+}
+function renderStatusCardHtml(status) {
+  if (!status || typeof status !== 'object') return '';
+  const rows = SL_STATUS_FIELDS.map(([key, emoji, label]) => {
+    const v = status[key];
+    if (v == null || String(v).trim() === '') return '';
+    return `<div class="sl-status-row"><span class="sl-status-emoji">${emoji}</span><span class="sl-status-label">${label}：</span><span class="sl-status-val">${escapeHtml(String(v))}</span></div>`;
+  }).filter(Boolean).join('');
+  if (!rows) return '';
+  return `<section class="sl-status-card" aria-label="角色状态"><div class="sl-status-title">${tkIcon('agent')}<span>角色状态</span></div><div class="sl-status-grid">${rows}</div></section>`;
+}
+function renderMsgExtras(msg, index) {
+  if (!msg || msg.role !== 'assistant' || !msg.meta) return '';
+  const meta = msg.meta;
+  let html = '';
+  if (state.settings && state.settings.showStatusPanel !== false && slIsRoleplayScene() && meta.status) {
+    html += renderStatusCardHtml(meta.status);
+  }
+  if (state.settings && state.settings.showDialogueOptions !== false && Array.isArray(meta.options) && meta.options.length) {
+    html += `<section class="sl-dialog-options" aria-label="对话选项"><div class="sl-options-title">✨ 对话选项</div><div class="sl-options-list">` +
+      meta.options.slice(0, 3).map((opt, i) => `<button type="button" class="sl-option-btn" data-sl-opt-index="${index}" data-sl-opt-n="${i}"><b>${i + 1}</b><span>${escapeHtml(opt)}</span></button>`).join('') +
+      `</div></section>`;
+  }
+  return html ? `<div class="sl-msg-extras">${html}</div>` : '';
+}
+function slPickDialogueOption(index, n) {
+  const msg = state.messages[index];
+  const text = msg && msg.meta && msg.meta.options ? msg.meta.options[n] : '';
+  if (!text) return;
+  if (state.generating || state.loading) { showToast('正在生成中，稍等一下再点选项', 1800); return; }
+  if (els.input) { els.input.value = text; try { autoGrowInput(); } catch (e) {} }
+  try { sendMessage(); } catch (e) {}
+}
+function slUpdateChatExtrasBar() {
+  const bar = document.getElementById('slChatExtrasBar');
+  if (!bar) return;
+  const mode = typeof currentWorkMode === 'function' ? currentWorkMode() : 'chat';
+  const novelBtn = bar.querySelector('[data-sl-extra="novel"]');
+  if (novelBtn) novelBtn.hidden = mode !== 'novel';
+  const stOn = !(state.settings && state.settings.showStatusPanel === false);
+  const opOn = !(state.settings && state.settings.showDialogueOptions === false);
+  const nvOn = !(state.settings && state.settings.novelStatusEnabled === false);
+  const setBtn = (key, text) => {
+    const b = bar.querySelector(`[data-sl-extra="${key}"]`);
+    if (!b) return;
+    b.textContent = text;
+    b.classList.toggle('is-on', text.endsWith('开'));
+  };
+  setBtn('status', `角色状态：${stOn ? '开' : '关'}`);
+  setBtn('options', `对话选项：${opOn ? '开' : '关'}`);
+  setBtn('novel', `小说状态：${nvOn ? '开' : '关'}`);
+}
+function slEnsureChatExtrasBar() {
+  const wrap = document.querySelector('.composer-wrap');
+  if (!wrap || !els.composer) return;
+  if (document.getElementById('slChatExtrasBar')) { slUpdateChatExtrasBar(); return; }
+  const bar = document.createElement('div');
+  bar.id = 'slChatExtrasBar'; bar.className = 'sl-chat-extras-bar';
+  bar.innerHTML = `<button type="button" class="tk-chip sl-extra-toggle is-on" data-sl-extra="status">角色状态：开</button>` +
+    `<button type="button" class="tk-chip sl-extra-toggle is-on" data-sl-extra="options">对话选项：开</button>` +
+    `<button type="button" class="tk-chip sl-extra-toggle is-on" data-sl-extra="novel" hidden>小说状态：开</button>`;
+  wrap.insertBefore(bar, els.composer);
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sl-extra]'); if (!b) return;
+    const key = b.getAttribute('data-sl-extra');
+    if (key === 'status') state.settings.showStatusPanel = state.settings.showStatusPanel === false;
+    else if (key === 'options') state.settings.showDialogueOptions = state.settings.showDialogueOptions === false;
+    else if (key === 'novel') state.settings.novelStatusEnabled = state.settings.novelStatusEnabled === false;
+    try { writeSettings(); } catch (err) {}
+    slUpdateChatExtrasBar();
+    renderMessages();
+    const cur = b.textContent.split('：')[0];
+    showToast(`${cur}已${b.classList.contains('is-on') ? '开启' : '关闭'}`, 1500);
+  });
+  slUpdateChatExtrasBar();
+}
+
 function messageActionButtons(msg, index) {
   const hasText = !!String(msg.content || '').trim();
   const speaking = state.speakingIndex === index;
   const isAssistant = msg.role === 'assistant';
   if (msg.kind === 'novel') {
-    return `<button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
-      <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
+    return `<button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
       ${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
       <button class="copy-btn" type="button" data-copy-index="${index}">复制全文</button>
       <button class="copy-btn" type="button" data-export-novel="${index}">导出 TXT</button>`;
   }
   if (msg.kind === 'media') {
-    return `<button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
-      <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>`;
+    return `<button class="copy-btn" type="button" data-delete-index="${index}">删除</button>`;
   }
   const canZip = isAssistant && isPluginInstalled('code_studio') && extractPathCodeFiles(msg.content).length > 0;
   return `${isAssistant ? `<button class="copy-btn" type="button" data-regenerate-index="${index}">重新生成</button>` : ''}
-    <button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
     <button class="copy-btn" type="button" data-edit-index="${index}">编辑</button>
     <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
     ${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
     <button class="copy-btn" type="button" data-copy-index="${index}">复制</button>
     ${canZip ? `<button class="copy-btn" type="button" data-zip-index="${index}">打包下载代码</button>` : ''}
-    <button class="copy-btn" type="button" data-branch-index="${index}">分支</button>`;
+    <button class="copy-btn" type="button" data-branch-index="${index}">创建分支</button>`;
 }
 
 function characterForMessage(msg) {
@@ -3241,8 +3645,9 @@ function messageRow(msg, index, opts = {}) {
       : '';
     const fileHtml = messageFileBadge(msg);
     const textHtml = msg.content ? `<div class="msg-text">${escapeHtml(msg.content)}</div>` : '';
+    const userMeta = `<div class="msg-meta msg-meta--user"><strong>${escapeHtml(persona.name || '我')}</strong><span>${fmtTime(msg.ts)}</span></div>`;
     return `<div class="msg msg--user${forgottenClass}" data-index="${index}">` +
-      `<div class="msg-bubble${hasImg ? ' has-image' : ''}">${imageHtml}${fileHtml}${textHtml}<div class="msg-footer">${messageActionButtons(msg, index)}</div></div>` +
+      `<div class="msg-bubble${hasImg ? ' has-image' : ''}">${userMeta}${imageHtml}${fileHtml}${textHtml}<div class="msg-footer">${messageActionButtons(msg, index)}</div></div>` +
       `<div class="msg-avatar${persona.avatar ? ' has-img' : ''}">${avatarInner(persona, 'text')}</div>` +
       `</div>`;
   }
@@ -3267,7 +3672,8 @@ function messageRow(msg, index, opts = {}) {
     <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
     <div class="msg-bubble">
       <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}${swipeHtml}</div>
-      <div class="msg-content">${renderMarkdown(msg.content)}</div>
+      <div class="msg-content">${renderMarkdown(slVisibleText(msg.content))}</div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">
         ${messageActionButtons(msg, index)}
@@ -3279,6 +3685,14 @@ function messageRow(msg, index, opts = {}) {
 function forgetMeterHtml(info) {
   if (!info) return '';
   const pct = Math.min(100, Math.max(0, Math.round((info.used / Math.max(1, info.ctx)) * 100)));
+  if (info.custom) {
+    const n = info.customCount || contextCustomCount();
+    return `<div class="forget-meter is-custom" role="status" aria-label="自定义上下文范围">` +
+      `<div class="forget-meter-head"><span>自定义上下文 · 只带前 ${n} 句</span><span>${info.used} / ${info.ctx} tokens · 历史仍保存在本地</span></div>` +
+      `<div class="forget-track"><i style="width:${pct}%"></i></div>` +
+      `<div class="forget-meter-foot"><span>已用 ${pct}%</span><span>点下方「上下文」可改回全局或调整句数</span></div>` +
+      `</div>`;
+  }
   const linePct = Math.min(98, Math.max(6, Math.round((info.limit / Math.max(1, info.ctx)) * 100)));
   const over = info.used >= info.limit;
   const ratioPct = info.ratioPct || compressRatioPercent();
@@ -3330,8 +3744,8 @@ function updateStreamingNode(index) {
   }
   const content = node.querySelector('.msg-content');
   if (content) content.innerHTML = state.generating
-    ? escapeHtml(msg.content).replace(/\n/g, '<br>')
-    : renderMarkdown(msg.content);
+    ? escapeHtml(slVisibleText(msg.content)).replace(/\n/g, '<br>')
+    : renderMarkdown(slVisibleText(msg.content));
   const stat = node.querySelector('.msg-stat');
   if (stat && msg.stats) stat.textContent = msg.stats;
   const errorEl = node.querySelector('.msg-error');
@@ -3969,7 +4383,7 @@ function explainModelError(err) {
     return '浏览器存储空间不足，无法缓存这个模型。请清理站点存储或换一个更小的模型。';
   }
   if (/memory|alloc|out of memory|oom|bad_alloc|rangeerror/i.test(msg)) {
-    return '内存不足：这个模型对当前设备太大了，加载被中断。建议换更小的 Q4 量化模型，或在参数里把上下文调到 1024。';
+    return '内存不足：这个模型对当前设备太大了，加载被中断。建议换更小的 Q4 量化模型，或在参数里把上下文调到 2048 或 1024。';
   }
   if (isAbortLikeError(err)) {
     return '模型加载被中断（ABORT）：通常是 WebGPU 或多线程初始化失败。已自动尝试 CPU 兼容模式；如果仍失败，请刷新页面、关闭其他占用内存的页面，或换更小的 Q4 模型。';
@@ -3989,7 +4403,7 @@ function explainModelError(err) {
 function buildLocalLoadParams(overrides = {}) {
   const s = state.settings;
   const params = {
-    n_ctx: Number(s.contextSize) || 1024,
+    n_ctx: Number(s.contextSize) || DEFAULT_CONTEXT_SIZE,
     n_threads: Number(s.threads) || 4,
     n_batch: Number(s.nBatch) || 256,
     flash_attn: s.flashAttn === 'true',
@@ -4072,6 +4486,7 @@ function updateHeaderUI() {
   if (state.generating) els.engineNote.textContent = '正在生成回答…';
   else if (state.loading) els.engineNote.textContent = '正在加载模型…';
   else if (nativeLoaded) els.engineNote.textContent = '本地模型 · 原生引擎';
+  else if (state.runtimeEnv === 'device-bridge' || state.runtimeEnv === 'device-terminal') els.engineNote.textContent = '本地模型 · 设备原生终端';
   else if (externalApi) els.engineNote.textContent = '自定义 API · 密钥只存本机';
   else if (state.loaded) els.engineNote.textContent = '本地 GGUF · 零云端';
   else els.engineNote.textContent = '本地 · 零云端';
@@ -5302,7 +5717,7 @@ function recommendedCardHtml(item, busy) {
     const assigned = state.slotAssignments && state.slotAssignments[role];
     const configured = !!(assigned && assigned.kind === 'api' && assigned.endpoint) || !!(assigned && assigned.name && assigned.name !== '未分配');
     return `<div class="rec-item sl-rec-config${configured ? ' is-configured' : ''}" data-rec-id="${escapeAttr(item.id)}">
-      <div class="rec-icon">${escapeHtml(item.icon || 'AI')}</div>
+      <div class="rec-icon">${item.icon && TK_ICONS[item.icon] ? tkIcon(item.icon) : escapeHtml(item.icon || 'AI')}</div>
       <div class="rec-info">
         <span class="rec-name" title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</span>
         <div class="rec-meta">
@@ -5344,7 +5759,7 @@ function recommendedCardHtml(item, busy) {
   }
 
   return `<div class="rec-item${downloading ? ' is-loading' : ''}" data-rec-id="${escapeAttr(item.id)}">
-    <div class="rec-icon">${escapeHtml(item.icon)}</div>
+    <div class="rec-icon">${item.icon && TK_ICONS[item.icon] ? tkIcon(item.icon) : escapeHtml(item.icon || 'AI')}</div>
     <div class="rec-info">
       <span class="rec-name" title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</span>
       <div class="rec-meta">
@@ -5489,38 +5904,55 @@ function hfApiHosts() {
   return state.hfApiHost === mirror ? [mirror, primary] : [primary, mirror];
 }
 
+const hfJsonCache = new Map();
 async function fetchHfJson(path, timeoutMs = 16000, outerSignal = null) {
-  let lastErr = null;
-  for (const host of hfApiHosts()) {
+  const cacheKey = String(path || '');
+  const cached = hfJsonCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 120000) return { data: cached.data, host: cached.host };
+  const hosts = hfApiHosts();
+  const limit = Math.max(2500, Math.min(Number(timeoutMs) || 16000, 8000));
+  const requestHost = async (host) => {
     const ctrl = new AbortController();
     const onOuterAbort = () => { try { ctrl.abort(); } catch (e) {} };
     if (outerSignal) {
       if (outerSignal.aborted) ctrl.abort();
       else outerSignal.addEventListener('abort', onOuterAbort, { once: true });
     }
-    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, limit);
     try {
       const res = await fetch(host + path, {
         signal: ctrl.signal,
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) throw new Error('该仓库需要登录或没有访问权限');
-        lastErr = new Error(`服务器返回 ${res.status}`);
-        continue;
+        const err = new Error(res.status === 401 || res.status === 403 ? '该仓库需要登录或没有访问权限' : `服务器返回 ${res.status}`);
+        err.status = res.status;
+        throw err;
       }
       const data = await res.json();
-      state.hfApiHost = host;
       return { data, host };
     } catch (e) {
-      if (outerSignal && outerSignal.aborted) throw e;
-      lastErr = e && e.name === 'AbortError' ? new Error('请求超时') : (e || new Error('网络错误'));
+      if (e && e.name === 'AbortError') { const err = new Error('请求超时'); err.name = 'AbortError'; throw err; }
+      throw e || new Error('网络错误');
     } finally {
       clearTimeout(timer);
       if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
     }
+  };
+  try {
+    const result = await Promise.any(hosts.map(requestHost));
+    state.hfApiHost = result.host;
+    hfJsonCache.set(cacheKey, { at: Date.now(), data: result.data, host: result.host });
+    if (hfJsonCache.size > 30) hfJsonCache.delete(hfJsonCache.keys().next().value);
+    return result;
+  } catch (e) {
+    if (outerSignal && outerSignal.aborted) throw new Error('已取消');
+    const errs = Array.isArray(e && e.errors) ? e.errors : [];
+    const authErr = errs.find(x => x && (x.status === 401 || x.status === 403));
+    if (authErr) throw new Error('该仓库需要登录或没有访问权限');
+    const timeoutErr = errs.find(x => x && x.name === 'AbortError');
+    throw timeoutErr ? new Error('请求超时') : new Error('网络错误');
   }
-  throw lastErr || new Error('网络错误');
 }
 
 async function runOnlineRecSearch(force = false) {
@@ -6303,6 +6735,8 @@ function buildSystemPrompt(char, persona) {
   if (currentWorkMode() === 'code') {
     sections.push('【编程模式 · 最高优先级】你是资深全栈工程师。编写或修改代码时：把完整代码放进围栏代码块（写明语言），正文区只写简短说明、变更点和用法；若用户上传了 HTML/代码文件，必须基于原文件修改并输出完整可运行的修改版。代码块要独立完整，不要把正文混进代码块。');
   }
+  const extrasPrompt = slExtrasPrompt();
+  if (extrasPrompt) sections.push(extrasPrompt);
   return sections.join('\n\n');
 }
 
@@ -6327,12 +6761,20 @@ function effectiveContextSize() {
   if (state.settings.connectionMode !== 'api' && state.loaded && state.loaded.info && Number(state.loaded.info.n_ctx)) {
     return Math.max(64, Number(state.loaded.info.n_ctx));
   }
-  return Math.max(64, Number(state.settings.contextSize) || 1024);
+  // 应用内原生：以原生引擎实际加载的 ctx 为准（可能因内存不足与设置不同）
+  if (state.settings.connectionMode === 'api' && isNativeAppHost() && nativeState.loaded && Number(nativeState.ctx)) {
+    return Math.max(64, Number(nativeState.ctx));
+  }
+  if (state.settings.connectionMode === 'api' && state.bridgeCtx > 0 && state.bridgeBase
+      && normalizeApiBase(state.settings.apiBase) === normalizeApiBase(state.bridgeBase)) {
+    return Math.max(64, Number(state.bridgeCtx));
+  }
+  return Math.max(64, Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
 }
 
 function effectiveLocalContextSize() {
   if (state.loaded && state.loaded.info && Number(state.loaded.info.n_ctx)) return Math.max(64, Number(state.loaded.info.n_ctx));
-  return Math.max(64, Number(state.settings.contextSize) || 1024);
+  return Math.max(64, Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
 }
 
 function isLocalNativeApi() {
@@ -6431,6 +6873,14 @@ function buildForgetPreviewMessages() {
     }
     rawIndex.push(i);
   });
+  if (isCustomContextMode()) {
+    const n = contextCustomCount();
+    const tail = state.messages[state.messages.length - 1];
+    const pending = state.generating || (tail && tail.role === 'assistant' && !String(tail.content || '').trim());
+    const keep = (pending && rest.length && rest[rest.length - 1].role === 'user') ? n + 1 : n;
+    const start = Math.max(0, rest.length - keep);
+    return { sys, rest: rest.slice(start), rawIndex: rawIndex.slice(start) };
+  }
   return { sys, rest, rawIndex };
 }
 
@@ -6462,6 +6912,11 @@ function analyzeContextForgetting() {
   // 90% 压缩线：未到 90% 不压缩、不删除任何消息
   const ratioPct = compressRatioPercent();
   const limit = contextCompressionThresholdTokens();
+  const custom = isCustomContextMode();
+  if (custom) {
+    // 自定义范围：只发送最近 N 句 + 当前这句；不做全篇摘要/遗忘，也不显示压缩线警告
+    return { ctx, used, limit, ratioPct, boundaryCount: 0, boundaryIndex: -1, totalRest, sysCost, compress: false, fullyForget: false, over: false, custom: true, customCount: contextCustomCount() };
+  }
   const over = used >= limit;
   const forgetMode = s.fullyForget === true;
   const compressEnabled = s.contextCompress !== false && !forgetMode;
@@ -6653,6 +7108,20 @@ async function prepareModelMessages() {
       });
     }
   }
+  if (isCustomContextMode()) {
+    // 自定义上下文：只带最近 N 句历史 + 当前正在回复的这句；不发送全篇，也不做摘要压缩
+    const sys = out[0] && out[0].role === 'system' ? out[0] : null;
+    const rest = out.slice(sys ? 1 : 0);
+    if (!rest.length) return out;
+    const n = contextCustomCount();
+    const lastIsUser = rest[rest.length - 1] && rest[rest.length - 1].role === 'user';
+    const keep = lastIsUser ? n + 1 : n;
+    const selected = rest.slice(-keep);
+    let customPrepared = sys ? [sys, ...selected] : selected;
+    const hardLimit = Math.max(64, effectiveContextSize() - 32);
+    if (totalMessageTokens(customPrepared) > hardLimit) customPrepared = fitCoreMessages(customPrepared);
+    return customPrepared;
+  }
   let prepared = out;
   const totalBefore = totalMessageTokens(out);
   const threshold = contextCompressionThresholdTokens();
@@ -6707,6 +7176,7 @@ function fitCoreMessages(messages) {
 }
 
 async function enforceFullForgetIfNeeded() {
+  if (isCustomContextMode()) return 0;
   if (state.settings.fullyForget !== true) return 0;
   const ctx = effectiveContextSize();
   const threshold = contextCompressionThresholdTokens();
@@ -7078,7 +7548,7 @@ function finishGeneratingState() {
   updateHeaderUI();
   updateComposerState();
   scrollToBottom(false);
-  if (!state.loading) { try { els.input.focus(); } catch (e) {} }
+  if (!state.loading && state.settings && state.settings.autoWakeKeyboard === true) { try { els.input.focus(); } catch (e) {} }
 }
 
 async function prepareSingleMessagesWithSearch() {
@@ -7181,6 +7651,7 @@ async function runAssistantGeneration({ baseMessages, assistantMsg, index, previ
       assistantMsg.content = stripWebSearchTags(assistantMsg.content);
     }
   }
+  try { slConsumeMessageMeta(assistantMsg); } catch (e) {}
   return result;
 }
 
@@ -7333,6 +7804,11 @@ async function sendMessage() {
     });
   } finally {
     finishGeneratingState();
+    try {
+      const lastIdx = state.messages.length - 1;
+      const lastMsg = state.messages[lastIdx];
+      if (lastMsg && lastMsg.role === 'assistant' && lastMsg.content && lastMsg.content.trim()) slVoiceAutoReadReply(lastMsg.content, lastIdx);
+    } catch (e) {}
   }
 }
 
@@ -7353,6 +7829,7 @@ async function regenerateMessage(index) {
   msg.content = '';
   msg.error = '';
   msg.stats = '';
+  msg.meta = null;
   msg.swipes = undefined;
   msg.swipeIndex = undefined;
   if (!group && state.settings.fullyForget === true) {
@@ -7397,6 +7874,7 @@ async function regenerateMessage(index) {
     else { msg.error = '生成失败：' + (err && err.message ? err.message : '未知错误'); if (!msg.content.trim()) msg.content = ''; }
   } finally {
     finishGeneratingState();
+    try { if (msg && msg.content && msg.content.trim()) slVoiceAutoReadReply(msg.content, state.messages.indexOf(msg)); } catch (e) {}
   }
 }
 
@@ -7667,6 +8145,10 @@ function openModal(name) {
   } else if (name === 'contextOverflow') {
     const m = $('contextOverflowModal');
     if (m) m.hidden = false;
+  } else if (name === 'contextScope') {
+    const m = $('contextScopeModal');
+    if (m) m.hidden = false;
+    renderContextScopeModal();
   } else if (name === 'resource') {
     const m = $('resourceModal');
     if (m) m.hidden = false;
@@ -7697,8 +8179,67 @@ function closeModal(name) {
     if (state.previewDocUrl) { try { URL.revokeObjectURL(state.previewDocUrl); } catch (e) {} state.previewDocUrl = ''; }
   } else if (name === 'groupChat') { const m = $('groupChatModal'); if (m) m.hidden = true; }
   else if (name === 'contextOverflow') { const m = $('contextOverflowModal'); if (m) m.hidden = true; }
+  else if (name === 'contextScope') { const m = $('contextScopeModal'); if (m) m.hidden = true; }
   else if (name === 'resource') { const m = $('resourceModal'); if (m) m.hidden = true; }
   else if (name === 'activity') { const m = $('activityModal'); if (m) m.hidden = true; }
+}
+
+/* ---------- 11.4.0：上下文范围弹窗（全局 / 只带前 N 句） ---------- */
+
+function renderContextScopeModal() {
+  const modal = $('contextScopeModal');
+  if (!modal) return;
+  const mode = state.contextDraftMode === 'custom' ? 'custom' : 'global';
+  modal.querySelectorAll('[data-context-mode]').forEach(btn => {
+    const on = btn.getAttribute('data-context-mode') === mode;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const row = $('contextCustomRow');
+  if (row) row.classList.toggle('is-disabled', mode !== 'custom');
+  const input = $('contextCustomCount');
+  if (input) {
+    input.disabled = mode !== 'custom';
+    if (document.activeElement !== input) input.value = String(normalizeContextCustomCount(state.contextDraftCount));
+  }
+  const tip = $('contextScopeTip');
+  if (tip) {
+    tip.textContent = mode === 'custom'
+      ? `当前：只带前面最近 ${normalizeContextCustomCount(state.contextDraftCount)} 条消息，再加你当前这句。设为 1 就只记得上一句；你和角色说的话各算一句。`
+      : '当前：全局模式，完整对话都会带上；接近上下文窗口上限时自动折叠成摘要，原文仍完整保存在本地。';
+  }
+}
+
+function openContextScopeModal() {
+  state.contextDraftMode = isCustomContextMode() ? 'custom' : 'global';
+  state.contextDraftCount = contextCustomCount();
+  openModal('contextScope');
+}
+
+function setContextDraftCount(v) {
+  state.contextDraftCount = normalizeContextCustomCount(v);
+  const input = $('contextCustomCount');
+  if (input) input.value = String(state.contextDraftCount);
+  const tip = $('contextScopeTip');
+  if (tip && state.contextDraftMode === 'custom') {
+    tip.textContent = `当前：只带前面最近 ${state.contextDraftCount} 条消息，再加你当前这句。设为 1 就只记得上一句；你和角色说的话各算一句。`;
+  }
+}
+
+function saveContextScope() {
+  let count = normalizeContextCustomCount(state.contextDraftCount);
+  const input = $('contextCustomCount');
+  if (input && String(input.value || '').trim() !== '') count = normalizeContextCustomCount(input.value);
+  state.settings.contextMode = state.contextDraftMode === 'custom' ? 'custom' : 'global';
+  state.settings.contextCustomCount = count;
+  writeSettings();
+  closeModal('contextScope');
+  updateTarkhChips();
+  updateTarkhContext();
+  renderMessages();
+  showToast(state.settings.contextMode === 'custom'
+    ? `上下文已设为自定义：只带前面最近 ${count} 句 + 当前这句`
+    : '上下文已设为全局：完整对话都带上，接近上限自动压缩摘要', 3200);
 }
 
 function openModelModal() {
@@ -7713,7 +8254,7 @@ function updateModelCurrentUI() {
   }
   if (isNativeAppHost() && nativeState.loaded) {
     els.modelCurrent.className = 'model-current loaded';
-    els.modelCurrent.textContent = `已加载（应用内原生引擎）：${nativeState.model} · ctx ${state.settings.contextSize}`;
+    els.modelCurrent.textContent = `已加载（应用内原生引擎）：${nativeState.model} · ctx ${nativeState.ctx || state.settings.contextSize}`;
   } else if (state.loaded) {
     const info = state.loaded.info || {};
     els.modelCurrent.className = 'model-current loaded';
@@ -7876,6 +8417,8 @@ function populateSettingsForm() {
   if (setFastLocal) setFastLocal.checked = s.fastLocal !== false;
   const setResumeLastPage = $('setResumeLastPage');
   if (setResumeLastPage) setResumeLastPage.checked = s.resumeLastPage !== false;
+  const setAutoWakeKeyboard = $('setAutoWakeKeyboard');
+  if (setAutoWakeKeyboard) setAutoWakeKeyboard.checked = s.autoWakeKeyboard === true;
   const setInjectPrompt = $('setInjectPrompt');
   if (setInjectPrompt) setInjectPrompt.value = s.injectPrompt || '';
   const setInjectLocal = $('setInjectLocal');
@@ -7897,6 +8440,7 @@ function populateSettingsForm() {
   const offlineVoiceEl = $('setTtsVoice');
   if (offlineVoiceEl && s.ttsVoice && Array.from(offlineVoiceEl.options).some(o => o.value === s.ttsVoice)) offlineVoiceEl.value = s.ttsVoice;
   updateTtsPanels();
+  try { if (typeof slVpSyncDom === 'function') slVpSyncDom(); } catch (e) {}
 
   const bgmEnabledEl = $('setBgmEnabled'); if (bgmEnabledEl) bgmEnabledEl.checked = !!s.bgmEnabled;
   const bgmUrlEl = $('setBgmUrl'); if (bgmUrlEl) bgmUrlEl.value = s.bgmUseFile ? '' : (s.bgmUrl || '');
@@ -7929,8 +8473,10 @@ function saveSettingsForm() {
   const prevPlugins = state.settings.plugins && typeof state.settings.plugins === 'object' ? state.settings.plugins : {};
   const prevCustomPlugins = Array.isArray(state.settings.customPlugins) ? state.settings.customPlugins : [];
   const s = {
-    schemaVersion: 6,
+    schemaVersion: 7,
     plugins: prevPlugins,
+    contextMode: state.settings.contextMode === 'custom' ? 'custom' : 'global',
+    contextCustomCount: normalizeContextCustomCount(state.settings.contextCustomCount),
     customPlugins: prevCustomPlugins,
     injectPrompt: ($('setInjectPrompt') && $('setInjectPrompt').value.trim()) || '',
     injectLocal: $('setInjectLocal') ? $('setInjectLocal').checked : true,
@@ -7939,6 +8485,7 @@ function saveSettingsForm() {
     fullyForget: $('setFullyForget') ? $('setFullyForget').checked : false,
     fastLocal: $('setFastLocal') ? $('setFastLocal').checked : true,
     resumeLastPage: $('setResumeLastPage') ? $('setResumeLastPage').checked : true,
+    autoWakeKeyboard: $('setAutoWakeKeyboard') ? $('setAutoWakeKeyboard').checked : false,
     systemPrompt: els.setSystem.value.trim() || DEFAULT_SYSTEM_PROMPT,
     temperature: clampNumber(els.setTemp.value, 0, 2, 0.7),
     topP: clampNumber(els.setTopP.value, 0.05, 1, 0.9),
@@ -7953,7 +8500,7 @@ function saveSettingsForm() {
       const v = Number(els.setMaxTokens.value);
       return v === 0 ? 0 : (v || 0);
     })(),
-    contextSize: Number(els.setCtx.value) || 1024,
+    contextSize: Number(els.setCtx.value) || DEFAULT_CONTEXT_SIZE,
     contextCompress: $('setContextCompress') ? $('setContextCompress').checked : true,
     compressRatio: Math.round(clampNumber($('setCompressRatio') ? $('setCompressRatio').value : 90, 50, 98, 90)),
     ttsMode: ($('setTtsMode') && $('setTtsMode').value) || 'off',
@@ -7999,7 +8546,14 @@ function saveSettingsForm() {
     }
   }
   state.settings = s;
+  try { if (typeof slVpReadDom === 'function') slVpReadDom(); } catch (e) {}
   writeSettings();
+  // 原生端：用户把上下文调大后，若当前模型还按旧的小窗口加载，自动重载一次让新窗口立刻生效
+  if (isNativeAppHost() && nativeState.loaded && Number(s.contextSize) > Number(nativeState.ctx || 0)) {
+    setTimeout(() => {
+      ensureNativeContextUpgrade({ loaded: true, model: nativeState.model, modelPath: nativeState.modelPath, ctx: nativeState.ctx });
+    }, 120);
+  }
   try {
     pushNativeLlmConfig(s);
     if (window.Android && typeof window.Android.setResumeLastPage === 'function') {
@@ -8197,7 +8751,7 @@ async function testApiConnection() {
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
 const TERMINAL_ADDR_KEY = 'llama_chat_terminal_addr_v1';
-const TERMINAL_VERSION = '2026.12.24.1';
+const TERMINAL_VERSION = '2027.1.1.1';
 const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
 const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
 
@@ -8209,6 +8763,73 @@ function nativeOrigin() {
     if (w && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(String(w))) return String(w).replace(/\/$/, '');
   } catch (e) {}
   return location.origin;
+}
+
+/* ---------- 网页版本机服务桥（让手机浏览器里的线上酒馆也能接管同一台手机） ---------- */
+const SL_LOCAL_BRIDGE_PORTS = [18090, 18091, 18092, 18093, 18094, 18095];
+let slLocalBridgeBase = '';
+let slLocalBridgeProbe = null;
+
+function slHasNativeHost() {
+  return !!(window.Android && typeof window.Android.deviceAction === 'function');
+}
+async function slFetchWithTimeout(url, opts, ms) {
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms || 1400) : null;
+  try {
+    const o = Object.assign({ cache: 'no-store' }, opts || {});
+    if (ctl) o.signal = ctl.signal;
+    return await fetch(url, o);
+  } finally { if (timer) clearTimeout(timer); }
+}
+async function slDiscoverLocalBridge(force) {
+  if (slHasNativeHost()) return '';
+  if (slLocalBridgeBase && !force) return slLocalBridgeBase;
+  if (slLocalBridgeProbe && !force) return slLocalBridgeProbe;
+  const probe = (async () => {
+    // 先尝试网页地址里显式指定的本机服务地址（?local=http://127.0.0.1:18090）。
+    const candidates = [];
+    try { const q = new URLSearchParams(location.search).get('local'); if (q && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(q)) candidates.push(q.replace(/\/$/, '')); } catch (e) {}
+    try { if (window.__SILONG_LOCAL_ORIGIN && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/i.test(String(window.__SILONG_LOCAL_ORIGIN))) candidates.push(String(window.__SILONG_LOCAL_ORIGIN).replace(/\/$/, '')); } catch (e) {}
+    SL_LOCAL_BRIDGE_PORTS.forEach(p => { const u = 'http://127.0.0.1:' + p; if (!candidates.includes(u)) candidates.push(u); });
+    const results = await Promise.all(candidates.map(async base => {
+      try {
+        const r = await slFetchWithTimeout(base + '/api/device/status', { method: 'GET', mode: 'cors' }, 900);
+        if (!r.ok) return '';
+        const d = await r.json();
+        if (d && (d.ok === true || typeof d.accessibility !== 'undefined' || d.native === true)) return base;
+      } catch (e) {}
+      return '';
+    }));
+    const hit = results.find(Boolean) || '';
+    if (hit) slLocalBridgeBase = hit;
+    return hit;
+  })();
+  slLocalBridgeProbe = probe;
+  try { return await probe; } finally { if (slLocalBridgeProbe === probe) slLocalBridgeProbe = null; }
+}
+async function slHasDeviceBridge() {
+  if (slHasNativeHost()) return true;
+  return !!(await slDiscoverLocalBridge(false));
+}
+async function slDeviceAction(payload) {
+  const req = payload && typeof payload === 'object' ? payload : {};
+  if (slHasNativeHost()) {
+    try { return JSON.parse(window.Android.deviceAction(JSON.stringify(req))); }
+    catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
+  }
+  const base = await slDiscoverLocalBridge(false);
+  if (!base) return { ok: false, error: '网页版未检测到手机本机服务：请先在手机上打开巳泷资源库 APP（保持酒馆运行），再刷新本页；线上网页与 APP 在同一台手机时可接管。' };
+  try {
+    const r = await slFetchWithTimeout(base + '/api/device/action', {
+      method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req),
+    }, 30000);
+    if (!r.ok) return { ok: false, error: '本机服务返回 HTTP ' + r.status };
+    return await r.json();
+  } catch (e) {
+    slLocalBridgeBase = '';
+    return { ok: false, error: '连接本机服务失败：' + String(e && e.message ? e.message : e) };
+  }
 }
 
 function isNativeAppHost() {
@@ -8549,6 +9170,135 @@ async function autoConnectLocalTerminal() {
   } else if (status) {
     status.textContent = '本地终端版已打开，但终端模型服务未就绪，请保持终端窗口开启并刷新；也可以手动填写桥接地址后点连接。';
   }
+}
+
+function isLocalServiceBase(base) {
+  const b = normalizeApiBase(base);
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(b || '');
+}
+
+function hasExplicitRemoteApi() {
+  if (state.settings.connectionMode !== 'api') return false;
+  const base = normalizeApiBase(state.settings.apiBase);
+  return !!(base && !isLocalServiceBase(base));
+}
+
+async function upgradeBridgeContext(base, st) {
+  if (!base || !st || !st.loaded || state.generating) return;
+  const desired = normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
+  const current = Number(st.ctx || 0);
+  if (!current || current >= desired || !(st.model || st.loadedId)) return;
+  try {
+    showToast(`发现手机原生模型上下文只有 ${current}，正在扩到 ${desired}…`, 2600);
+    const res = await slFetchWithTimeout(base + '/api/models/load', {
+      method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: st.model || st.loadedId, path: st.modelPath || '', ctx: desired, threads: defaultThreadsForDevice() }),
+    }, 8000);
+    if (!res || !res.ok) return;
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      if (state.generating) return;
+      let cur = null;
+      try { const r = await slFetchWithTimeout(base + '/api/status', { mode: 'cors' }, 1200); if (r.ok) cur = await r.json(); } catch (e) {}
+      if (cur && cur.loaded && Number(cur.ctx) >= desired) {
+        state.bridgeCtx = Number(cur.ctx);
+        updateTarkhContext();
+        showToast(`上下文已扩到 ${desired}，回复更流畅`, 2200);
+        return;
+      }
+      if (cur && !cur.loading) { if (cur.ctx) state.bridgeCtx = Number(cur.ctx); break; }
+    }
+  } catch (e) {}
+}
+
+/* 11.4.0：打开页面先自动探测运行环境
+ * 1) 应用内 WebView → 直接走应用内原生引擎（不计入这里）
+ * 2) 本机已开巳泷资源库/终端桥 → 自动接管设备原生推理
+ * 3) 都没有 → 才退回浏览器 Wllama 模拟（兜底）
+ */
+async function autoDetectWebRuntime() {
+  if (isNativeAppHost()) { state.runtimeEnv = 'native'; return { kind: 'native' }; }
+  if (hasExplicitRemoteApi()) { state.runtimeEnv = 'remote'; return { kind: 'remote' }; }
+  const desired = normalizeCtxValue(Number(state.settings.contextSize) || DEFAULT_CONTEXT_SIZE);
+
+  // 1) 当前页面本身是本地终端版（18082）
+  if (isLocalTerminalOrigin()) {
+    try {
+      const probe = await probeTerminalServer(2400);
+      if (probe.ok && probe.models.length) {
+        applyTerminalConnection(probe.models, probe.base, { silent: true, keepModal: true });
+        state.runtimeEnv = 'device-terminal';
+        showToast(`已自动使用本机原生终端：${shortName(probe.models[0], 24)}`, 2800);
+        return { kind: 'device-terminal', base: probe.base };
+      }
+    } catch (e) {}
+  }
+
+  // 2) 同一台手机上的巳泷资源库本机服务桥（18090-18095）
+  try {
+    const bridge = await slDiscoverLocalBridge(true);
+    if (bridge) {
+      let st = null;
+      try {
+        const r = await slFetchWithTimeout(bridge + '/api/status', { mode: 'cors' }, 1400);
+        if (r.ok) st = await r.json();
+      } catch (e) {}
+      if (st && st.loaded && (st.model || st.loadedId)) {
+        const chosen = String(st.model || st.loadedId || '');
+        state.bridgeBase = normalizeApiBase(bridge + '/v1');
+        state.bridgeCtx = Number(st.ctx) || 0;
+        applyTerminalConnection([chosen], bridge + '/v1', { silent: true, keepModal: true });
+        state.runtimeEnv = 'device-bridge';
+        state.runtimeNote = `手机原生引擎 · ctx ${st.ctx || desired}`;
+        showToast(`已自动使用手机原生引擎：${shortName(chosen, 24)} · ctx ${st.ctx || desired}`, 3200);
+        if (Number(st.ctx || 0) > 0 && Number(st.ctx) < desired) {
+          setTimeout(() => { upgradeBridgeContext(bridge, st).catch(() => {}); }, 2200);
+        }
+        return { kind: 'device-bridge', base: bridge, status: st };
+      }
+      // 服务桥在、但状态没返回模型时，直接探一下 OpenAI /models（模型已加载时会有）
+      try {
+        const probe = await probeTerminalBase(bridge + '/v1', 1000);
+        if (probe.ok && probe.models.length) {
+          applyTerminalConnection(probe.models, probe.base, { silent: true, keepModal: true });
+          state.runtimeEnv = 'device-bridge';
+          showToast(`已自动使用手机原生引擎：${shortName(probe.models[0], 24)}`, 3000);
+          return { kind: 'device-bridge', base: bridge };
+        }
+      } catch (e) {}
+    }
+  } catch (e) {}
+
+  // 3) 本机独立终端服务（18082 或上次保存的地址）
+  const roots = [];
+  try { const saved = lsGet(TERMINAL_ADDR_KEY, ''); if (saved) roots.push(normalizeTerminalRoot(saved)); } catch (e) {}
+  if (!roots.includes(TERMINAL_DEFAULT_ROOT)) roots.push(TERMINAL_DEFAULT_ROOT);
+  const seen = new Set();
+  for (const root of roots) {
+    const base = normalizeApiBase(`${root}/v1`);
+    if (!base || seen.has(base)) continue;
+    seen.add(base);
+    const probe = await probeTerminalBase(base, 900);
+    if (probe.ok && probe.models.length) {
+      applyTerminalConnection(probe.models, probe.base, { silent: true, keepModal: true });
+      state.runtimeEnv = 'device-terminal';
+      showToast(`已自动使用本机原生终端：${shortName(probe.models[0], 24)}`, 3000);
+      return { kind: 'device-terminal', base: probe.base };
+    }
+  }
+
+  // 4) 本地 API 地址已失效：清掉假连接，允许网页 Wllama 兜底
+  const staleBase = normalizeApiBase(state.settings.apiBase);
+  if (state.settings.connectionMode === 'api' && staleBase && isLocalServiceBase(staleBase)) {
+    state.settings.connectionMode = 'local';
+    state.settings.apiBase = DEFAULT_SETTINGS.apiBase;
+    state.settings.apiModel = '';
+    writeSettings();
+    try { updateModeUI('local'); } catch (e) {}
+  }
+  state.runtimeEnv = 'web';
+  state.runtimeNote = '';
+  return { kind: 'web' };
 }
 
 /* ============================================================
@@ -9671,55 +10421,87 @@ function parseSearchHtmlResults(html, limit = 5) {
   return out;
 }
 
+const webSearchCache = new Map();
+function htmlToReadableText(html) {
+  try {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    doc.querySelectorAll('script,style,noscript,svg,canvas,nav,footer,header,aside,form,iframe,template').forEach(el => el.remove());
+    const main = doc.querySelector('article,main,[role="main"],#content,.content') || doc.body;
+    const text = main ? (main.textContent || '') : '';
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  } catch (e) { return String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
+}
+function parseWebSearchProvider(t, text, q) {
+  if (t.type === 'html') {
+    const results = parseSearchHtmlResults(text, 5);
+    if (results.length) return { query: q, source: t.name, results };
+    return null;
+  }
+  if (t.type === 'markdown') {
+    const raw = String(text || '').trim();
+    if (raw.length <= 40) return null;
+    const lines = raw.split('\n').map(x => x.trim()).filter(x => x.length > 16 && !/^(!?\[|https?:|Markdown Content)/i.test(x)).slice(0, 8);
+    const results = lines.length
+      ? lines.slice(0, 5).map(x => ({ title: '网页摘要', url: '', snippet: x.slice(0, 300) }))
+      : [{ title: '网页摘要', url: '', snippet: raw.slice(0, 700) }];
+    return { query: q, source: t.name, results };
+  }
+  if (t.type === 'wiki') {
+    const data = JSON.parse(text);
+    const results = ((data.query && data.query.search) || []).slice(0, 5).map(r => ({
+      title: r.title || '',
+      url: 'https://zh.wikipedia.org/wiki/' + encodeURIComponent(String(r.title || '').replace(/ /g, '_')),
+      snippet: String(r.snippet || '').replace(/<[^>]+>/g, ''),
+    }));
+    if (results.length) return { query: q, source: 'Wikipedia', results };
+    return null;
+  }
+  return null;
+}
 async function freeWebSearch(query) {
   const q = String(query || '').trim();
   if (!q) throw new Error('搜索关键词为空');
+  const cacheKey = q.toLowerCase();
+  const cached = webSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 120000) return cached.value;
   const encoded = encodeURIComponent(q);
-  const ddgUrl = `https://html.duckduckgo.com/html/?q=${encoded}`;
-  const bingUrl = `https://cn.bing.com/search?q=${encoded}`;
-  const targets = [
-    { name: 'DuckDuckGo', type: 'html', urls: [`https://api.allorigins.win/raw?url=${encodeURIComponent(ddgUrl)}`, ddgUrl] },
-    { name: 'Bing', type: 'html', urls: [`https://api.allorigins.win/raw?url=${encodeURIComponent(bingUrl)}`, bingUrl] },
-    { name: 'Bing · Jina', type: 'markdown', urls: [`https://r.jina.ai/http://www.bing.com/search?q=${encoded}`, `https://r.jina.ai/http://www.baidu.com/s?wd=${encoded}`] },
-    { name: 'Wikipedia', type: 'wiki', urls: [`https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&format=json&origin=*`] },
+  const ddgUrl = 'https://html.duckduckgo.com/html/?q=' + encoded;
+  const bingUrl = 'https://cn.bing.com/search?q=' + encoded;
+  const viaAllOrigins = (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u);
+  const providers = [
+    { name: 'Bing', type: 'html', url: bingUrl, timeout: 5000 },
+    { name: 'DuckDuckGo', type: 'html', url: ddgUrl, timeout: 5000 },
+    { name: 'Bing · 代理', type: 'html', url: viaAllOrigins(bingUrl), timeout: 5500 },
+    { name: 'DuckDuckGo · 代理', type: 'html', url: viaAllOrigins(ddgUrl), timeout: 5500 },
+    { name: 'Bing · Jina', type: 'markdown', url: 'https://r.jina.ai/http://www.bing.com/search?q=' + encoded, timeout: 5500 },
+    { name: '百度 · Jina', type: 'markdown', url: 'https://r.jina.ai/http://www.baidu.com/s?wd=' + encoded, timeout: 5500 },
+    { name: 'Wikipedia', type: 'wiki', url: 'https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encoded + '&srlimit=5&format=json&origin=*', timeout: 4500 },
   ];
+  const raceCtrl = new AbortController();
   const errors = [];
-  for (const t of targets) {
-    for (const url of t.urls) {
-      try {
-        const res = await fetchWithTimeout(url, { headers: { Accept: 'text/html,application/json,text/plain,*/*' } }, 8000);
-        if (!res.ok) { errors.push(`${t.name}: HTTP ${res.status}`); continue; }
-        const text = await res.text();
-        if (t.type === 'html') {
-          const results = parseSearchHtmlResults(text, 5);
-          if (results.length) return { query: q, source: t.name, results };
-          errors.push(`${t.name}: 无结果`);
-        } else if (t.type === 'markdown') {
-          const raw = String(text || '').trim();
-          if (raw.length > 40) {
-            const lines = raw.split('\n').map(x => x.trim()).filter(x => x.length > 16 && !/^(!?\[|https?:|Markdown Content)/i.test(x)).slice(0, 8);
-            const results = lines.length
-              ? lines.slice(0, 5).map(x => ({ title: '网页摘要', url: '', snippet: x.slice(0, 300) }))
-              : [{ title: '网页摘要', url: '', snippet: raw.slice(0, 700) }];
-            return { query: q, source: t.name, results };
-          }
-          errors.push(`${t.name}: 无内容`);
-        } else if (t.type === 'wiki') {
-          const data = JSON.parse(text);
-          const results = ((data.query && data.query.search) || []).slice(0, 5).map(r => ({
-            title: r.title || '',
-            url: `https://zh.wikipedia.org/wiki/${encodeURIComponent(r.title || '')}`,
-            snippet: String(r.snippet || '').replace(/<[^>]+>/g, ''),
-          }));
-          if (results.length) return { query: q, source: 'Wikipedia', results };
-          errors.push('Wikipedia: 无结果');
-        }
-      } catch (e) {
-        errors.push(`${t.name}: ${e && e.name === 'AbortError' ? '超时' : (e && e.message ? e.message : '网络失败')}`);
-      }
+  const runProvider = async (t) => {
+    try {
+      const res = await fetchWithTimeout(t.url, { headers: { Accept: 'text/html,application/json,text/plain,*/*' }, signal: raceCtrl.signal }, t.timeout);
+      if (!res.ok) { errors.push(t.name + ': HTTP ' + res.status); throw new Error('HTTP ' + res.status); }
+      const text = await res.text();
+      const out = parseWebSearchProvider(t, text, q);
+      if (!out) { errors.push(t.name + ': 无结果'); throw new Error('无结果'); }
+      return out;
+    } catch (e) {
+      if (e && e.name === 'AbortError') errors.push(t.name + ': 超时');
+      else errors.push(t.name + ': ' + (e && e.message ? e.message : '失败'));
+      throw e;
     }
+  };
+  try {
+    const winner = await Promise.any(providers.map(runProvider));
+    try { raceCtrl.abort(); } catch (e) {}
+    webSearchCache.set(cacheKey, { at: Date.now(), value: winner });
+    if (webSearchCache.size > 20) webSearchCache.delete(webSearchCache.keys().next().value);
+    return winner;
+  } catch (e) {
+    throw new Error('免费全网搜索暂不可用（' + Array.from(new Set(errors)).slice(0, 3).join('；') + '）');
   }
-  throw new Error(`免费全网搜索暂不可用（${errors.slice(0, 3).join('；')}）`);
 }
 
 function formatSearchResultForPrompt(search) {
@@ -9943,6 +10725,13 @@ function trimGroupTranscriptLines(lines, maxChars) {
 }
 
 function prepareGroupModelMessages(speaker, historyBefore) {
+  const customMode = isCustomContextMode();
+  const customN = contextCustomCount();
+  let historyForContext = historyBefore;
+  if (customMode) {
+    const lastIsUser = historyBefore.length && historyBefore[historyBefore.length - 1].role === 'user';
+    historyForContext = historyBefore.slice(-(customN + (lastIsUser ? 1 : 0)));
+  }
   const chars = groupCharacters();
   const persona = activePersona();
   const base = buildSystemPrompt(speaker, persona);
@@ -9952,7 +10741,7 @@ function prepareGroupModelMessages(speaker, historyBefore) {
   }).join('\n');
   const groupIntro = `【多人角色群聊】你正在一个多角色群聊中，同场角色：\n${roster}\n用户是「${persona.name}」。当前轮到你以「${speaker.name}」的身份发言。只输出 ${speaker.name} 的台词与回应，不要代替其他角色发言，不要加「${speaker.name}：」这样的姓名前缀，不要复读其他角色刚说过的话；可以自然接话、吐槽、补充、提问或互动，保持角色口吻。`;
   const lines = [];
-  for (const m of historyBefore) {
+  for (const m of historyForContext) {
     if (!m) continue;
     const hasText = !!String(m.content || '').trim();
     const hasAttach = !!(m.image || m.fileName);
@@ -9973,6 +10762,11 @@ function prepareGroupModelMessages(speaker, historyBefore) {
     { role: 'system', content: sysContent },
     { role: 'user', content: `【群聊记录】\n${lines.join('\n') || '（暂无历史对话）'}\n\n现在请以「${speaker.name}」的身份回应（只输出 ${speaker.name} 的发言，不要加姓名前缀）：` },
   ];
+  if (customMode) {
+    // 自定义上下文：群聊也只带前 N 句 + 当前这句，不做全篇压缩
+    if (totalMessageTokens(fullMessages) > Math.max(64, effectiveContextSize() - 32)) return fitCoreMessages(fullMessages);
+    return fullMessages;
+  }
   const threshold = contextCompressionThresholdTokens();
   // 未到 90% 群聊记录完整保留，不提前压缩
   if (totalMessageTokens(fullMessages) < threshold) return fullMessages;
@@ -10023,10 +10817,9 @@ async function renderGroupHistoryList() {
     const chars = (rec.groupCharIds || []).map(id => state.characters.find(c => c.id === id)).filter(Boolean);
     const names = chars.map(c => c.name).join('、') || '群聊';
     const active = state.groupMode && state.activeSessionId === rec.id;
-    return `<div class="group-history-item${active ? ' is-active' : ''}">` +
+    return `<div class="group-history-item${active ? ' is-active' : ''}" role="button" tabindex="0" data-group-open="${escapeAttr(rec.id)}">` +
       `<div class="group-history-info"><strong>${escapeHtml(sessionDisplayTitle(rec))}</strong><small>${escapeHtml(names)} · ${(rec.messages || []).length} 条 · ${fmtSessionTime(rec.updatedAt)}</small></div>` +
-      `<div class="group-history-actions"><button class="btn btn--sm btn--primary" type="button" data-group-open="${escapeAttr(rec.id)}">打开</button>` +
-      `<button class="btn btn--sm btn--danger-ghost" type="button" data-group-del="${escapeAttr(rec.id)}">删除</button></div>` +
+      `<div class="group-history-actions"><button class="btn btn--sm btn--danger-ghost" type="button" data-group-del="${escapeAttr(rec.id)}">删除</button></div>` +
       `</div>`;
   }).join('');
 }
@@ -10251,15 +11044,14 @@ function bindEvents() {
   const groupHistoryListEl = $('groupHistoryList');
   if (groupHistoryListEl) {
     groupHistoryListEl.addEventListener('click', async (e) => {
-      const openBtn = e.target.closest('[data-group-open]');
-      if (openBtn) {
-        const id = openBtn.getAttribute('data-group-open');
+      const delBtn = e.target.closest('[data-group-del]');
+      if (delBtn) { e.stopPropagation(); await deleteSessionById(delBtn.getAttribute('data-group-del'), '__group__'); return; }
+      const item = e.target.closest('[data-group-open]');
+      if (item) {
+        const id = item.getAttribute('data-group-open');
         const rec = (state.groupSessions || []).find(s => s.id === id);
         if (rec) await openGroupSessionRecord(rec);
-        return;
       }
-      const delBtn = e.target.closest('[data-group-del]');
-      if (delBtn) await deleteSessionById(delBtn.getAttribute('data-group-del'), '__group__');
     });
   }
   const pluginListEl = $('pluginList');
@@ -10313,15 +11105,21 @@ function bindEvents() {
   const sessionsListEl = $('sessionsList');
   if (sessionsListEl) {
     sessionsListEl.addEventListener('click', async (e) => {
-      const openBtn = e.target.closest('[data-session-open]');
-      if (openBtn) {
-        await switchSession(openBtn.getAttribute('data-session-open'), openBtn.getAttribute('data-session-char'));
-        return;
-      }
       const delBtn = e.target.closest('[data-session-delete]');
       if (delBtn) {
+        e.stopPropagation();
         await deleteSessionById(delBtn.getAttribute('data-session-delete'), delBtn.getAttribute('data-session-char'));
+        return;
       }
+      const item = e.target.closest('[data-session-open]');
+      if (item) {
+        await switchSession(item.getAttribute('data-session-open'), item.getAttribute('data-session-char'));
+      }
+    });
+    sessionsListEl.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const item = e.target.closest('[data-session-open]');
+      if (item && !e.target.closest('[data-session-delete]')) { e.preventDefault(); await switchSession(item.getAttribute('data-session-open'), item.getAttribute('data-session-char')); }
     });
   }
   const sessionsNewBtn = $('sessionsNewBtn');
@@ -10949,6 +11747,11 @@ function bindEvents() {
       openCodePreview(lang, raw);
       return;
     }
+    const optBtn = e.target.closest('[data-sl-opt-index]');
+    if (optBtn) {
+      slPickDialogueOption(Number(optBtn.getAttribute('data-sl-opt-index')), Number(optBtn.getAttribute('data-sl-opt-n') || 0));
+      return;
+    }
     const regenerateBtn = e.target.closest('[data-regenerate-index]');
     if (regenerateBtn) {
       regenerateMessage(Number(regenerateBtn.getAttribute('data-regenerate-index')));
@@ -11060,8 +11863,37 @@ async function copyText(text) {
  * 启动
  * ============================================================ */
 
+async function slRestoreNativeBackupStoresIfNeeded() {
+  try {
+    if (!(window.Android && typeof window.Android.loadBackupSnapshot === 'function')) return 0;
+    const existing = await tvGetAll('characters');
+    if (existing && existing.length) return 0;
+    const raw = window.Android.loadBackupSnapshot();
+    if (!raw || raw === '{}') return 0;
+    const data = JSON.parse(raw);
+    if (!data || data.app !== 'sillang-tavern' || !data.tavern || !Array.isArray(data.tavern.characters)) return 0;
+    const characters = data.tavern.characters.map(c => normalizeCharacter(c));
+    const personas = Array.isArray(data.tavern.personas) ? data.tavern.personas.map(p => normalizePersona(p)) : [];
+    const chats = Array.isArray(data.tavern.chats) ? data.tavern.chats.filter(c => c && c.charId) : [];
+    const metaRaw = Array.isArray(data.tavern.meta) ? data.tavern.meta.filter(m => m && m.key) : [];
+    const sessions = Array.isArray(data.tavern.sessions) ? data.tavern.sessions.filter(s => s && s.id && s.charId) : [];
+    await tvClearStore('characters'); await tvClearStore('personas'); await tvClearStore('chats'); await tvClearStore('meta'); await tvClearStore('sessions');
+    for (const c of characters) await tvPut('characters', c);
+    for (const p of personas) await tvPut('personas', p);
+    for (const c of chats) await tvPut('chats', c);
+    for (const m of metaRaw) {
+      if (m.key === 'bgm' && m.value && typeof m.value.dataUrl === 'string') {
+        try { await tvPut('meta', { key: 'bgm', value: { name: m.value.name || '背景音乐', type: m.value.type || '', blob: dataUrlToBlob(m.value.dataUrl) } }); } catch (e) {}
+      } else await tvPut('meta', m);
+    }
+    for (const sess of sessions) { const rec = normalizeSessionRecord(sess); if (rec) await tvPut('sessions', { ...rec, messages: trimMessagesForStorage(rec.messages) }); }
+    logOperation('自动恢复本地备份', `${characters.length} 个角色 · ${chats.length} 份聊天`);
+    return characters.length;
+  } catch (e) { return 0; }
+}
 async function initData() {
   loadCachedRecommended();
+  try { await slRestoreNativeBackupStoresIfNeeded(); } catch (e) {}
   state.characters = (await tvGetAll('characters')).map(c => normalizeCharacter(c));
   if (!state.characters.length) {
     const def = normalizeCharacter({ ...DEFAULT_CHARACTER }, true);
@@ -11142,7 +11974,12 @@ async function init() {
   renderSlotBoard();
   renderPluginList();
   updatePluginBar();
-  if (!isNativeAppHost() && state.settings.connectionMode !== 'api') {
+  let detectedRuntime = { kind: isNativeAppHost() ? 'native' : 'web' };
+  if (!isNativeAppHost()) {
+    try { detectedRuntime = await autoDetectWebRuntime(); } catch (e) { console.warn('自动检测运行环境失败', e); detectedRuntime = { kind: 'web' }; }
+  }
+  // 只有没发现设备原生引擎时，才用浏览器 Wllama 模拟兜底
+  if (!isNativeAppHost() && detectedRuntime.kind === 'web' && state.settings.connectionMode !== 'api') {
     restoreLastLoadedChat().catch(() => {});
   }
   await applyBgm();
@@ -11388,11 +12225,11 @@ function renderNovelSegmentsHtml(msg) {
     const on = sel.has(sg.id);
     return `<div class="novel-seg${on ? ' is-selected' : ''}" data-novel-seg-id="${escapeAttr(sg.id)}">
       <button class="novel-seg-head" type="button" data-novel-pick="${escapeAttr(sg.id)}" title="点击选择/取消，可多选后局部调整">
-        <span class="novel-check">✓</span>
+        <span class="novel-check">${tkIcon('check')}</span>
         <time>${fmtNovelTime(sg.ts)}</time>
         <span>片段 ${i + 1}${on ? ' · 已选中（局部调整）' : ''}</span>
       </button>
-      <div class="novel-seg-body">${sg.content ? renderMarkdown(sg.content) : '<span class="muted">正在续写…</span>'}</div>
+      <div class="novel-seg-body">${sg.content ? renderMarkdown(slVisibleText(sg.content)) : '<span class="muted">正在续写…</span>'}</div>
     </div>`;
   }).join('');
 }
@@ -11411,8 +12248,9 @@ function renderNovelBubble(msg, index, char, opts) {
   return `<div class="msg msg--assistant msg--novel${isStreaming ? ' streaming' : ''}${forgottenClass}" data-index="${index}">
     <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
     <div class="msg-bubble">
-      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}<span class="novel-badge">✎ 小说创作 · 单气泡</span></div>
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}<span class="novel-badge">${tkIcon('novel')}小说创作 · 单气泡</span></div>
       <div class="novel-segments" data-novel-msg="${index}">${renderNovelSegmentsHtml(msg)}</div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
@@ -11454,7 +12292,7 @@ function renderCodeBubble(msg, index, char, opts) {
   const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
   const isStreaming = state.generating && index === state.messages.length - 1;
   const stat = msg.stats ? `<span class="msg-stat">${escapeHtml(msg.stats)}</span>` : '';
-  const parts = splitCodeFences(msg.content || '');
+  const parts = splitCodeFences(slVisibleText(msg.content || ''));
   const codeHtml = parts.blocks.length
     ? parts.blocks.map((b, i) => codeBlockHtml(b, i)).join('')
     : `<div class="code-empty muted">${isStreaming ? '正在编写代码…' : '这条回复没有围栏代码块。'}</div>`;
@@ -11467,6 +12305,7 @@ function renderCodeBubble(msg, index, char, opts) {
         <div class="code-area">${codeHtml}</div>
         ${proseHtml ? `<div class="code-prose msg-content">${proseHtml}</div>` : '<div class="code-prose msg-content"></div>'}
       </div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
@@ -11480,12 +12319,12 @@ function renderMediaBubble(msg, index, char, opts) {
   const media = isVideo
     ? `<video controls playsinline preload="metadata" src="${escapeAttr(url)}"></video>`
     : isAudio
-      ? `<audio controls preload="metadata" src="${escapeAttr(url)}"></audio><div class="audio-wave">♫ 音乐生成</div>`
+      ? `<audio controls preload="metadata" src="${escapeAttr(url)}"></audio><div class="audio-wave">${tkIcon('music')}音乐生成</div>`
       : `<img src="${escapeAttr(url)}" alt="${escapeAttr(msg.mediaPrompt || 'AI 生成图片')}" loading="lazy">`;
   return `<div class="msg msg--assistant msg--media${forgottenClass}" data-index="${index}">
     <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
     <div class="msg-bubble">
-      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${isVideo ? '▶ 生视频' : isAudio ? '♫ 音乐' : '▣ 生图'}</span></div>
+      <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${tkIcon(isVideo ? 'video' : isAudio ? 'music' : 'image')}${isVideo ? '生视频' : isAudio ? '音乐' : '生图'}</span></div>
       <div class="media-msg">${media}
         ${msg.mediaPrompt ? `<div class="media-caption">${escapeHtml(msg.mediaPrompt)}${msg.mediaModel ? ` · ${escapeHtml(msg.mediaModel)}` : ''}</div>` : ''}
         <button class="media-download" type="button" data-download-media-index="${index}">下载保存${isVideo ? '视频' : isAudio ? '音乐' : '图片'}</button>
@@ -11498,13 +12337,14 @@ function renderAgentBubble(msg, index, char, opts) {
   const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
   const steps = Array.isArray(msg.steps) ? msg.steps : [];
   const stepsHtml = steps.length ? `<details class="agent-steps" open><summary>执行轨迹 · ${steps.length} 步</summary>${steps.map((st, i) => `<div class="agent-step ${st.ok ? 'ok' : 'err'}"><b>${i + 1}. ${escapeHtml(st.tool || '工具')}</b><code>${escapeHtml(st.brief || '')}</code>${st.result ? `<pre>${escapeHtml(String(st.result).slice(0, 1200))}</pre>` : ''}</div>`).join('')}</details>` : '';
-  const badge = msg.agentMode === 'skyphone' ? '📱 手机接管' : msg.agentMode === 'screen' ? '🖥 共享屏幕' : '🤖 智能体';
+  const badge = msg.agentMode === 'skyphone' ? tkIcon('skyphone') + '手机接管' : msg.agentMode === 'screen' ? tkIcon('screen') + '共享屏幕' : tkIcon('agent') + '智能体';
   return `<div class="msg msg--assistant msg--agent${forgottenClass}" data-index="${index}">
     <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
     <div class="msg-bubble">
       <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${badge}</span></div>
       ${stepsHtml}
-      <div class="msg-content">${msg.content ? renderMarkdown(msg.content) : '<span class="muted">正在自主执行…</span>'}</div>
+      <div class="msg-content">${msg.content ? renderMarkdown(slVisibleText(msg.content)) : '<span class="muted">正在自主执行…</span>'}</div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
@@ -11606,7 +12446,7 @@ async function sendNovelMessage(text, pending, pendingFile) {
     renderMessages();
     const priorText = segments.slice(0, -1).map((sg, i) => `【片段${i + 1} · ${fmtNovelTime(sg.ts)}】\n${sg.content || ''}`).join('\n\n');
     const messages = [
-      { role: 'system', content: '你是顶级中文小说创作AI。遵守【小说创作模式】规则：所有续写都发生在同一篇小说中，人物、世界观、文风、称呼前后一致；本次只输出新增的续写正文，不要重复已有段落，不要解释、不要标题、不要输出时间戳。用户要求调整细节时，自然融入后续正文；用户只要求续写时，把情节具体、有画面感地往下写，篇幅充足。' },
+      { role: 'system', content: '你是顶级中文小说创作AI。遵守【小说创作模式】规则：所有续写都发生在同一篇小说中，人物、世界观、文风、称呼前后一致；本次只输出新增的续写正文，不要重复已有段落，不要解释、不要标题、不要输出时间戳。用户要求调整细节时，自然融入后续正文；用户只要求续写时，把情节具体、有画面感地往下写，篇幅充足。' + slExtrasPrompt() },
     ];
     if (priorText) messages.push({ role: 'assistant', content: `【当前小说气泡已有正文】\n${priorText}` });
     messages.push({ role: 'user', content: `【本次写作/续写要求】${instruction}\n\n请直接输出本次新增的续写正文。` });
@@ -11618,9 +12458,12 @@ async function sendNovelMessage(text, pending, pendingFile) {
       signal: state.abortController ? state.abortController.signal : undefined,
       onDelta: (d) => { if (!d) return; acc += d; seg.content = acc; rebuildNovelContent(novelMsg); scheduleStreamUpdate(novelIndex); },
     });
-    const out = String((res && res.content) || acc || seg.content || '').trim();
+    const outRaw = String((res && res.content) || acc || seg.content || '').trim();
+    const parsedNovel = slConsumeMeta(outRaw);
+    const out = parsedNovel.text || slVisibleText(outRaw);
     if (!out) { seg.content = '（模型未返回内容，请重试或检查模型连接）'; throw new Error('模型未返回内容'); }
     seg.content = out;
+    if (parsedNovel.meta) novelMsg.meta = parsedNovel.meta;
     rebuildNovelContent(novelMsg);
     saveMessages();
     showToast(`已在同一小说气泡追加新片段（${fmtNovelTime(seg.ts)}）`, 2200);
@@ -11644,7 +12487,7 @@ function novelExportClick(index) {
 
 /* ---------- 创作工坊：生图 / 生视频 / 润色 / HTML ---------- */
 function loadMediaCfg() {
-  const def = { kind: 'image', imageModel: '', videoModel: '', endpoint: '' };
+  const def = { kind: 'image', imageModel: '', videoModel: '', musicModel: '', endpoint: '', imageEndpoint: '', videoEndpoint: '', musicEndpoint: '' };
   try { return Object.assign(def, JSON.parse(localStorage.getItem(SL_MEDIA_CFG_KEY) || '{}') || {}); } catch (e) { return def; }
 }
 let slMediaCfg = loadMediaCfg();
@@ -11658,10 +12501,7 @@ function setStudioStatus(text, isError) {
 function syncStudioInputs() {
   const kindEl = document.getElementById('studioKind');
   if (kindEl) kindEl.querySelectorAll('[data-studio-kind]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-studio-kind') === slMediaCfg.kind));
-  const modelEl = document.getElementById('studioModel');
-  const epEl = document.getElementById('studioEndpoint');
-  if (modelEl) modelEl.value = slMediaCfg.kind === 'video' ? (slMediaCfg.videoModel || '') : (slMediaCfg.imageModel || '');
-  if (epEl) epEl.value = slMediaCfg.endpoint || '';
+  // 11.3.0：生图/生视频/音乐面板不再显示 API/模型输入，统一读取设置页/模型槽配置
 }
 function mediaEndpointUrl(kind, configured) {
   let base = String(configured || (state.settings && state.settings.apiBase) || '').trim().replace(/\/+$/, '');
@@ -11690,7 +12530,7 @@ function pickMediaUrl(obj) {
 async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 async function callMediaApi(kind, prompt, model, configuredEndpoint) {
   const endpoint = mediaEndpointUrl(kind, configuredEndpoint);
-  if (!endpoint) throw new Error('请先在「设置 → 连接」填写 API 地址，或在工坊里填写生图/生视频 API 地址');
+  if (!endpoint) throw new Error('请先在「设置 → 连接 / 模型槽」里配置生图/生视频模型或本地服务');
   const headers = { 'Content-Type': 'application/json' };
   const key = String((state.settings && state.settings.apiKey) || '').trim();
   if (key) headers.Authorization = `Bearer ${key}`;
@@ -11762,14 +12602,13 @@ async function studioGenerateAndSend() {
   if (!ta || !btn) return;
   const prompt = ta.value.trim();
   const kind = slMediaCfg.kind === 'video' ? 'video' : 'image';
-  const modelInput = document.getElementById('studioModel');
-  const epInput = document.getElementById('studioEndpoint');
-  const model = String((modelInput && modelInput.value.trim()) || (kind === 'video' ? 'sora-2' : 'gpt-image-1')).trim();
-  const endpointInput = String((epInput && epInput.value.trim()) || '').trim();
+  const route = slRoute(kind);
+  const model = String(route.model || (kind === 'video' ? 'wan2.1' : 'sdxl-turbo')).trim();
+  const endpointInput = String(route.endpoint || '').trim();
   if (!prompt) { showToast('请输入要生成的画面描述', 2200); ta.focus(); return; }
   if (!mediaEndpointUrl(kind, endpointInput)) {
-    setStudioStatus('未配置生图/生视频 API：请在工坊里的「自定义 API 地址」填写，或在设置里配置当前 API 地址。', true);
-    showToast('请先填写生图/生视频 API 地址', 3200);
+    setStudioStatus('尚未配置生图/生视频模型：请到「设置 → 模型与引擎」里装好对应模型或本地服务，再回来直接生成。', true);
+    showToast('请先在设置里配置生图/生视频模型', 3200);
     return;
   }
   const old = btn.textContent; btn.disabled = true; btn.textContent = kind === 'video' ? '生成视频中…' : '生成图片中…';
@@ -11905,9 +12744,9 @@ try { window.__SL_1085__ = { currentWorkMode, setWorkMode, dynamicOutputBudget, 
  * ============================================================================ */
 var sl1090Booted = false;
 const SL_MODES_META = [
-  ['think', '✦ 思考'], ['novel', '✎ 小说'], ['code', '⌘ 编程'], ['skyphone', '📱 手机接管'],
-  ['image', '▣ 生图'], ['video', '▶ 生视频'], ['music', '♫ 音乐'], ['call', '☎ 通话'],
-  ['screen', '🖥 共享屏幕'], ['agent', '🤖 Agent'], ['web', '◎ Web'],
+  ['think', '思考', 'think'], ['novel', '小说', 'novel'], ['code', '编程', 'code'], ['skyphone', '手机接管', 'skyphone'],
+  ['image', '生图', 'image'], ['video', '生视频', 'video'], ['music', '音乐', 'music'], ['call', '语音', 'call'],
+  ['screen', '共享屏幕', 'screen'], ['agent', 'Agent', 'agent'], ['web', 'Web', 'web'],
 ];
 const SL_PERM_KEY = 'sl_agent_perms_v1';
 const SL_PLUGINS_KEY = 'sl_tavern_plugins_v1';
@@ -11923,13 +12762,15 @@ const SL_PERM_META = {
   installApk: { label: '安装 APK 应用', risk: '允许 AI 调用系统安装器安装安装包。系统仍会弹出安装确认，但请确认安装包来源可靠，避免装到恶意应用。' },
   tavernUI: { label: '修改酒馆界面与组件', risk: '允许 AI 在巳泷酒馆里自行调整布局、主题和添加功能小组件。它只会改酒馆界面，不会动资源库主页，也可以随时在设置里一键清除。' },
 };
-let slPerms = (() => { try { return Object.assign({ accessibility: false, autoApprove: false, fileRead: false, fileWrite: false, fileDelete: false, shell: false, installApk: false, tavernUI: false }, JSON.parse(localStorage.getItem(SL_PERM_KEY) || '{}')); } catch (e) { return {}; } })();
+const SL_PERM_DEFAULTS = { accessibility: true, autoApprove: true, fileRead: true, fileWrite: true, fileDelete: true, shell: true, installApk: true, tavernUI: true };
+let slPerms = (() => { try { return Object.assign({}, SL_PERM_DEFAULTS, JSON.parse(localStorage.getItem(SL_PERM_KEY) || '{}')); } catch (e) { return Object.assign({}, SL_PERM_DEFAULTS); } })();
 function slSavePerms() { try { localStorage.setItem(SL_PERM_KEY, JSON.stringify(slPerms)); } catch (e) {} }
 const slMediaDyn = (() => { try { return JSON.parse(localStorage.getItem(SL_MEDIA_DB_KEY) || '{}') || {}; } catch (e) { return {}; } })();
 const slState = {
   imageMode: 't2i', videoMode: 't2v', imageRef: '', videoRef: '',
-  screenActive: false, screenBusy: false, screenStream: null, screenTimer: null, screenVideo: null, screenLast: '',
+  screenActive: false, screenBusy: false, screenStream: null, screenTimer: null, screenVideo: null, screenLast: '', screenMode: 'full', screenPreviewTimer: null, screenNative: false,
   callActive: false, callBusy: false, callRecog: null, callShowText: true, callAudio: null, callResolveTts: null,
+  bargeIn: null, bargeRecog: null, callEpoch: 0,
   configRole: '', configItem: null, riskResolve: null, riskTimer: null, missingResolve: null,
 };
 
@@ -11940,15 +12781,16 @@ function sl1090UpdateChips() {
   let webOn = false; try { webOn = isPluginInstalled('web_search'); } catch (e) {}
   document.querySelectorAll('#slModeScroll [data-sl-chip]').forEach(btn => {
     const key = btn.getAttribute('data-sl-chip');
-    if (key === 'think') { btn.classList.toggle('is-active', thinkOn); btn.textContent = `✦ 思考：${thinkOn ? '开' : '关'}`; return; }
-    if (key === 'web') { btn.classList.toggle('is-active', webOn); btn.textContent = webOn ? '◎ Web：开' : '◎ Web'; return; }
+    if (key === 'think') { btn.classList.toggle('is-active', thinkOn); btn.innerHTML = `${tkIcon('think')}思考：${thinkOn ? '开' : '关'}`; return; }
+    if (key === 'web') { btn.classList.toggle('is-active', webOn); btn.innerHTML = `${tkIcon('web')}Web${webOn ? '：开' : ''}`; return; }
     const on = mode === key || (key === 'novel' && mode === 'novel') || (key === 'code' && mode === 'code');
     btn.classList.toggle('is-active', on);
     const meta = SL_MODES_META.find(m => m[0] === key);
     if (meta) {
       const base = meta[1];
-      if (['novel', 'code'].includes(key)) btn.textContent = on ? `${base.split(' ')[0]} ${base.split(' ')[1]}：开` : base;
-      else btn.textContent = on ? `${base} · 开` : base;
+      const icon = tkIcon(meta[2] || 'check');
+      if (['novel', 'code'].includes(key)) btn.innerHTML = `${icon}${base}：${on ? '开' : '关'}`;
+      else btn.innerHTML = `${icon}${base}${on ? ' · 开' : ''}`;
     }
   });
 }
@@ -11973,10 +12815,11 @@ function sl1090SyncUI() {
     panel.hidden = !['code', 'skyphone', 'agent', 'image', 'video', 'music', 'call', 'screen'].includes(mode);
     panel.querySelectorAll('[data-sl-panel]').forEach(p => { p.hidden = p.getAttribute('data-sl-panel') !== mode; });
   }
-  if (mode !== 'call' && slState.callActive) slCallStop();
-  if (mode !== 'screen' && slState.screenActive) slScreenStop();
+  if (mode !== 'call' && mode !== 'screen' && slState.callActive) slCallStop();
+  if (mode !== 'screen' && !slState.callActive && slState.screenActive) slScreenStop();
   if (mode === 'call') slCallRenderStatus();
   if (mode === 'screen') slScreenRenderStatus();
+  try { slUpdateChatExtrasBar(); } catch (e) {}
   if (mode === 'image' || mode === 'video' || mode === 'music') slRenderMediaNeed(mode);
 }
 
@@ -11987,7 +12830,7 @@ function slEnsureModals() {
   if (!document.getElementById('slMissingModal')) {
     const wrap = document.createElement('div');
     wrap.innerHTML = `<div class="modal sl-modal" id="slMissingModal" hidden><div class="modal-backdrop" data-sl-close="missing"></div><section class="modal-card sl-dialog" role="dialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">MODEL REQUIRED</span><h2 id="slMissingTitle">请安装模型</h2></div><button class="icon-btn" type="button" data-sl-close="missing" aria-label="关闭">×</button></header><div class="modal-body"><p id="slMissingDesc" class="sl-dialog-desc"></p><div class="sl-dialog-actions"><button class="tk-primary-pill" id="slMissingGo" type="button">前往下载模型</button><button class="btn" type="button" data-sl-close="missing">取消</button></div></div></section></div>
-    <div class="modal sl-modal" id="slRiskModal" hidden><div class="modal-backdrop"></div><section class="modal-card sl-dialog sl-risk" role="alertdialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">风险提示 · 请仔细阅读</span><h2 id="slRiskTitle">确认开启</h2></div></header><div class="modal-body"><p id="slRiskDesc" class="sl-dialog-desc"></p><div class="sl-risk-note">为了避免误触，<b>取消</b>和<b>确认</b>按钮会在 <b>5 秒</b>后才可点击；你可以慢慢看完再决定。</div><div class="sl-dialog-actions"><button class="btn" id="slRiskCancel" type="button">取消</button><button class="btn btn--primary" id="slRiskConfirm" type="button">确认开启</button></div></div></section></div>
+    <div class="modal sl-modal" id="slRiskModal" hidden><div class="modal-backdrop" data-sl-close="risk"></div><section class="modal-card sl-dialog sl-risk" role="alertdialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">权限确认</span><h2 id="slRiskTitle">确认开启</h2></div></header><div class="modal-body"><p id="slRiskDesc" class="sl-dialog-desc"></p><div class="sl-risk-note">确认后立即生效，可随时在「Agent 权限」里关闭。</div><div class="sl-dialog-actions"><button class="btn" id="slRiskCancel" type="button">取消</button><button class="btn btn--primary" id="slRiskConfirm" type="button">确认开启</button></div></div></section></div>
     <div class="modal sl-modal" id="slConfigModal" hidden><div class="modal-backdrop" data-sl-close="config"></div><section class="modal-card sl-dialog" role="dialog" aria-modal="true"><header class="modal-head"><div><span class="eyebrow">MODEL SLOT</span><h2 id="slConfigTitle">配置模型</h2></div><button class="icon-btn" type="button" data-sl-close="config" aria-label="关闭">×</button></header><div class="modal-body"><p class="sl-dialog-desc" id="slConfigHint"></p><div class="field"><label for="slConfigModel">模型名称</label><input class="text-input" id="slConfigModel" type="text" autocomplete="off" spellcheck="false"></div><div class="field"><label for="slConfigEndpoint">接口地址（OpenAI 兼容 / 本地推理服务，如 http://127.0.0.1:7860/v1）</label><input class="text-input" id="slConfigEndpoint" type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:7860/v1"></div><div class="field"><label for="slConfigExtra">附加参数（可选：语音名 / 尺寸 / 步数等）</label><input class="text-input" id="slConfigExtra" type="text" autocomplete="off" spellcheck="false"></div><div class="sl-dialog-actions"><button class="btn btn--primary" id="slConfigSave" type="button">保存并装入槽位</button><button class="btn" type="button" data-sl-close="config">取消</button></div></div></section></div>`;
     while (wrap.firstElementChild) document.body.appendChild(wrap.firstElementChild);
   }
@@ -12002,6 +12845,7 @@ function slEnsureModals() {
       const k = c.getAttribute('data-sl-close');
       if (k === 'missing') { document.getElementById('slMissingModal').hidden = true; if (slState.missingResolve) { const r = slState.missingResolve; slState.missingResolve = null; r(false); } }
       if (k === 'config') document.getElementById('slConfigModal').hidden = true;
+      if (k === 'risk') slCloseRisk(false);
       if (k === 'missing') { const m = document.getElementById('slMissingModal'); m.hidden = true; m.classList.remove('is-open'); }
       if (k === 'config') { const m = document.getElementById('slConfigModal'); m.classList.remove('is-open'); }
     });
@@ -12055,17 +12899,8 @@ function slRiskConfirm(title, desc, confirmLabel) {
     const ok = document.getElementById('slRiskConfirm');
     const baseLabel = confirmLabel || '确认开启';
     ok.textContent = baseLabel;
-    cancel.disabled = true; ok.disabled = true;
-    let left = 5;
-    const tick = () => {
-      if (left > 0) { ok.textContent = `${baseLabel}（${left}s 后可点）`; cancel.textContent = `取消（${left}s）`; left--; }
-      else {
-        clearInterval(slState.riskTimer); slState.riskTimer = null;
-        cancel.disabled = false; ok.disabled = false; cancel.textContent = '取消'; ok.textContent = baseLabel;
-      }
-    };
-    tick();
-    slState.riskTimer = setInterval(tick, 1000);
+    cancel.disabled = false; ok.disabled = false; cancel.textContent = '取消';
+    if (slState.riskTimer) { clearInterval(slState.riskTimer); slState.riskTimer = null; }
     modal.hidden = false; modal.classList.add('is-open');
   });
 }
@@ -12082,9 +12917,16 @@ async function slRequirePerm(key, customTitle) {
   const ok = await slRiskConfirm(customTitle || `开启「${meta.label}」`, meta.risk, '确认开启');
   if (!ok) return false;
   slPerms[key] = true; slSavePerms(); slRenderAgentPermPanel();
-  if (key === 'accessibility' && window.Android && typeof window.Android.openAccessibilitySettings === 'function') {
-    showToast('授权已记录：接着请在系统无障碍页面打开「巳泷资源库」服务', 3600);
-    try { window.Android.openAccessibilitySettings(); } catch (e) {}
+  if (key === 'accessibility') {
+    try {
+      if (window.Android && typeof window.Android.openAccessibilitySettings === 'function') {
+        window.Android.openAccessibilitySettings();
+        showToast('授权已记录：接着请在系统无障碍页面打开「巳泷资源库」服务', 3600);
+      } else if (await slHasDeviceBridge()) {
+        const r = await slDeviceAction({ action: 'intent', section: 'accessibility' });
+        showToast(r && r.ok ? '已在手机上打开系统无障碍设置，请开启「巳泷资源库」' : '请在手机系统设置 → 无障碍里开启「巳泷资源库」', 3600);
+      }
+    } catch (e) {}
   }
   return true;
 }
@@ -12101,12 +12943,12 @@ const SL_NEW_MODELS = [
   { id: 'cfg-wan13b', name: 'Wan 2.1 1.3B · 生视频', icon: 'W1', role: 'video', roles: ['video'], tier: 'low', tiers: ['low', 'mid'], cats: ['video'], badge: '低中端首选', quant: 'GGUF / API', fit: '中端手机可接服务', sizeLabel: '约 4GB 服务或接口', desc: '轻量文生视频 / 图生视频模型，支持上传首帧图片再配合文字描述镜头运动。', action: 'configure', defaultModel: 'wan2.1-t2v-1.3b', endpointHint: 'http://127.0.0.1:8000/v1' },
   { id: 'cfg-ltx2b', name: 'LTX-Video 2B · 生视频', icon: 'LT', role: 'video', roles: ['video'], tier: 'mid', cats: ['video'], badge: '中端推荐', quant: 'FP8 / API', fit: '中端手机 / 电脑', sizeLabel: '约 6GB 服务或接口', desc: '生成速度快，支持文生视频与图生视频（图片+文字辅助），适合手机连接本地服务。', action: 'configure', defaultModel: 'ltx-video-2b', endpointHint: 'http://127.0.0.1:8000/v1' },
   { id: 'cfg-wan14b', name: 'Wan 2.1 14B · 生视频', icon: 'W14', role: 'video', roles: ['video'], tier: 'high', cats: ['video'], badge: '高质量', quant: 'FP8 / API', fit: '高端电脑 / 云', sizeLabel: '约 16GB 服务或接口', desc: '画质和动作连续性更强，适合云端接口或高配电脑；支持图生视频与文字辅助。', action: 'configure', defaultModel: 'wan2.1-14b', endpointHint: 'http://127.0.0.1:8000/v1' },
-  { id: 'cfg-musicgen', name: 'MusicGen Small 300M · 音乐', icon: '♪', role: 'music', roles: ['music'], tier: 'low', tiers: ['low', 'mid'], cats: ['music'], badge: '轻量音乐', quant: 'ONNX / API', fit: '低中端手机 / 电脑', sizeLabel: '约 1GB 服务或接口', desc: '按描述或歌词生成纯音乐 / 短曲，适合低中端设备连接本地服务。', action: 'configure', defaultModel: 'musicgen-small', endpointHint: 'http://127.0.0.1:7860/v1' },
+  { id: 'cfg-musicgen', name: 'MusicGen Small 300M · 音乐', icon: 'music', role: 'music', roles: ['music'], tier: 'low', tiers: ['low', 'mid'], cats: ['music'], badge: '轻量音乐', quant: 'ONNX / API', fit: '低中端手机 / 电脑', sizeLabel: '约 1GB 服务或接口', desc: '按描述或歌词生成纯音乐 / 短曲，适合低中端设备连接本地服务。', action: 'configure', defaultModel: 'musicgen-small', endpointHint: 'http://127.0.0.1:7860/v1' },
   { id: 'cfg-ace-step', name: 'ACE-Step 3.5B · 音乐', icon: 'AC', role: 'music', roles: ['music'], tier: 'mid', tiers: ['mid', 'high'], cats: ['music'], badge: '中高端推荐', quant: 'FP8 / API', fit: '高端手机 / 电脑', sizeLabel: '约 4GB 服务或接口', desc: '支持完整歌曲、中文歌词与风格标签，适合生成带歌词的原创音乐。', action: 'configure', defaultModel: 'ace-step', endpointHint: 'http://127.0.0.1:7860/v1' },
-  { id: 'cfg-kokoro', name: 'Kokoro 82M · 语音合成', icon: '🔊', role: 'voice', roles: ['voice'], tier: 'low', tiers: ['low', 'mid'], cats: ['voice'], badge: '通话语音', quant: 'ONNX / API', fit: '低中端手机 / 电脑', sizeLabel: '约 300MB 服务或接口', desc: '轻量语音模型，用于电话通话时的语音播报；可配置兼容 /audio/speech 接口，或直接使用系统语音。', action: 'configure', defaultModel: 'kokoro', endpointHint: 'http://127.0.0.1:8880/v1' },
-  { id: 'cfg-cosyvoice', name: 'CosyVoice2 0.5B · 语音合成', icon: '🎙', role: 'voice', roles: ['voice'], tier: 'mid', tiers: ['mid', 'high'], cats: ['voice'], badge: '自然中文', quant: 'FP8 / API', fit: '中高端手机 / 电脑', sizeLabel: '约 2GB 服务或接口', desc: '中文语音自然、情感表现更好，用于电话通话播报；配置兼容 /audio/speech 接口即可。', action: 'configure', defaultModel: 'cosyvoice2', endpointHint: 'http://127.0.0.1:8880/v1' },
-  { id: 'cfg-minicpmv', name: 'MiniCPM-V 2.6 · 视觉模型', icon: '👁', role: 'vision', roles: ['vision'], tier: 'mid', tiers: ['low', 'mid'], cats: ['vision'], badge: '屏幕识别 / 识图', quant: 'GGUF / API', fit: '中端手机 / 电脑', sizeLabel: '约 5GB 服务或接口', desc: '用于共享屏幕、看屏操作和图片理解；可配置本地视觉服务接口，或选用上方多模态聊天模型。', action: 'configure', defaultModel: 'minicpm-v-2.6', endpointHint: 'http://127.0.0.1:8080/v1' },
-  { id: 'cfg-qwen25vl', name: 'Qwen2.5-VL 7B · 视觉模型', icon: '👁', role: 'vision', roles: ['vision'], tier: 'high', cats: ['vision'], badge: '高精度视觉', quant: 'GGUF / API', fit: '高端手机 / 电脑', sizeLabel: '约 8GB 服务或接口', desc: '复杂界面理解、OCR 与屏幕操作判断更准确，建议高配设备或远程接口。', action: 'configure', defaultModel: 'qwen2.5-vl-7b', endpointHint: 'http://127.0.0.1:8080/v1' },
+  { id: 'cfg-kokoro', name: 'Kokoro 82M · 语音合成', icon: 'speaker', role: 'voice', roles: ['voice'], tier: 'low', tiers: ['low', 'mid'], cats: ['voice'], badge: '通话语音', quant: 'ONNX / API', fit: '低中端手机 / 电脑', sizeLabel: '约 300MB 服务或接口', desc: '轻量语音模型，用于电话通话时的语音播报；可配置兼容 /audio/speech 接口，或直接使用系统语音。', action: 'configure', defaultModel: 'kokoro', endpointHint: 'http://127.0.0.1:8880/v1' },
+  { id: 'cfg-cosyvoice', name: 'CosyVoice2 0.5B · 语音合成', icon: 'mic', role: 'voice', roles: ['voice'], tier: 'mid', tiers: ['mid', 'high'], cats: ['voice'], badge: '自然中文', quant: 'FP8 / API', fit: '中高端手机 / 电脑', sizeLabel: '约 2GB 服务或接口', desc: '中文语音自然、情感表现更好，用于电话通话播报；配置兼容 /audio/speech 接口即可。', action: 'configure', defaultModel: 'cosyvoice2', endpointHint: 'http://127.0.0.1:8880/v1' },
+  { id: 'cfg-minicpmv', name: 'MiniCPM-V 2.6 · 视觉模型', icon: 'eye', role: 'vision', roles: ['vision'], tier: 'mid', tiers: ['low', 'mid'], cats: ['vision'], badge: '屏幕识别 / 识图', quant: 'GGUF / API', fit: '中端手机 / 电脑', sizeLabel: '约 5GB 服务或接口', desc: '用于共享屏幕、看屏操作和图片理解；可配置本地视觉服务接口，或选用上方多模态聊天模型。', action: 'configure', defaultModel: 'minicpm-v-2.6', endpointHint: 'http://127.0.0.1:8080/v1' },
+  { id: 'cfg-qwen25vl', name: 'Qwen2.5-VL 7B · 视觉模型', icon: 'eye', role: 'vision', roles: ['vision'], tier: 'high', cats: ['vision'], badge: '高精度视觉', quant: 'GGUF / API', fit: '高端手机 / 电脑', sizeLabel: '约 8GB 服务或接口', desc: '复杂界面理解、OCR 与屏幕操作判断更准确，建议高配设备或远程接口。', action: 'configure', defaultModel: 'qwen2.5-vl-7b', endpointHint: 'http://127.0.0.1:8080/v1' },
 ];
 function sl1090ExtendModels() {
   try {
@@ -12129,6 +12971,7 @@ function sl1090BuildModelStoreUI() {
       ['uncensored', '无审查'], ['multimodal', '多模态'], ['mobile', '手机可跑'], ['desktop', '电脑推荐'], ['hf', '联网搜索'],
     ].map(([k, label], i) => `<button class="rec-tab${i === 0 ? ' is-active' : ''}" type="button" role="tab" aria-selected="${i === 0}" data-rec-cat="${k}">${label}</button>`).join('');
   }
+  try { renderRecommended(); slSyncTierUI(); } catch (e) {}
   const rec = document.getElementById('recommendSection');
   if (rec && !document.getElementById('slTierBar')) {
     const bar = document.createElement('div');
@@ -12144,6 +12987,7 @@ function sl1090BuildModelStoreUI() {
 }
 function slSyncTierUI() {
   const tier = state.recTier || 'all';
+  try { const q = document.getElementById('recSearchInput'); if (q && !q.__slSearchBound) { q.__slSearchBound = true; } } catch (e) {}
   document.querySelectorAll('#slTierBar [data-sl-tier]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-sl-tier') === tier));
   const tabs = document.getElementById('recTabs');
   if (tabs) tabs.querySelectorAll('[data-rec-cat]').forEach(b => { const on = b.getAttribute('data-rec-cat') === (state.recCategory || 'all'); b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
@@ -12199,7 +13043,7 @@ function sl1090BuildModeUI() {
     const bar = document.createElement('div');
     bar.id = 'slModeScroll'; bar.className = 'tk-mode-scroll';
     bar.setAttribute('role', 'tablist');
-    bar.innerHTML = SL_MODES_META.map(([k, label]) => `<button type="button" class="tk-chip sl-mode-chip" data-sl-chip="${k}">${label}</button>`).join('');
+    bar.innerHTML = SL_MODES_META.map(([k, label, ic]) => `<button type="button" class="tk-chip sl-mode-chip" data-sl-chip="${k}">${tkIcon(ic || 'check')}${label}</button>`).join('');
     wrap.insertBefore(bar, els.composer);
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-sl-chip]'); if (!b) return;
@@ -12215,59 +13059,79 @@ function sl1090BuildModeUI() {
     panel.id = 'slModePanel'; panel.hidden = true;
     panel.innerHTML = `
       <div class="sl-panel" data-sl-panel="code" hidden>
-        <div class="sl-panel-head"><b>⌘ 编程模式</b><span class="sl-need" id="slCodeNeed">代码区 + 正文区 · 单文件默认 TXT 下载</span></div>
+        <div class="sl-panel-head"><b>${tkIcon('code')}编程模式</b><span class="sl-need" id="slCodeNeed">代码区 + 正文区 · 单文件默认 TXT 下载</span></div>
         <div class="sl-actions"><button type="button" id="slCodeHtmlBtn" class="btn btn--sm">上传 HTML / 代码文件让 AI 修改</button><button type="button" id="slCodePluginsBtn" class="btn btn--sm">插件与 Skill</button></div>
         <div class="sl-status">直接在下方的输入框说需求；回复会分成代码区和正文区，代码块带「复制 / 预览 / 下载TXT」三个按钮。</div>
       </div>
       <div class="sl-panel" data-sl-panel="image" hidden>
-        <div class="sl-panel-head"><b>▣ 生图模式</b><span class="sl-need" id="slImageNeed">需要生图模型</span></div>
+        <div class="sl-panel-head"><b>${tkIcon('image')}生图模式</b><span class="sl-need" id="slImageNeed">需要生图模型</span></div>
         <div class="sl-subtabs"><button type="button" data-sl-sub="image" data-val="t2i" class="is-active">文生图</button><button type="button" data-sl-sub="image" data-val="i2i">图生图（参考图 + 文字辅助）</button></div>
         <div class="sl-ref-row"><button type="button" class="btn btn--sm" id="slImageRefBtn">＋ 上传参考图</button><span id="slImageRefName" class="sl-ref-name">未选择参考图</span><input type="file" id="slImageRefInput" accept="image/*" hidden><img id="slImageRefPrev" alt="参考图预览" hidden></div>
         <textarea id="slImagePrompt" class="sl-prompt" rows="2" placeholder="描述要生成的画面；图生图时可写「保持人物姿势，把背景换成…」"></textarea>
-        <div class="sl-row"><input id="slImageModel" type="text" placeholder="生图模型名（未填时读取槽位）"><input id="slImageEndpoint" type="text" placeholder="生图接口地址（留空用槽位 / 当前 API）"></div>
-        <div class="sl-actions"><button type="button" id="slImagePolish" class="btn btn--sm">✦ 润色文字</button><button type="button" id="slImageGen" class="tk-primary-pill">生成并发送到聊天</button></div>
+        <div class="sl-actions"><button type="button" id="slImagePolish" class="btn btn--sm">润色文字</button><button type="button" id="slImageGen" class="tk-primary-pill">生成并发送到聊天</button></div>
         <div class="sl-status" id="slImageStatus"></div>
       </div>
       <div class="sl-panel" data-sl-panel="video" hidden>
-        <div class="sl-panel-head"><b>▶ 生视频模式</b><span class="sl-need" id="slVideoNeed">需要生视频模型</span></div>
+        <div class="sl-panel-head"><b>${tkIcon('video')}生视频模式</b><span class="sl-need" id="slVideoNeed">需要生视频模型</span></div>
         <div class="sl-subtabs"><button type="button" data-sl-sub="video" data-val="t2v" class="is-active">文生视频</button><button type="button" data-sl-sub="video" data-val="i2v">图生视频（首帧图 + 文字辅助）</button></div>
         <div class="sl-ref-row"><button type="button" class="btn btn--sm" id="slVideoRefBtn">＋ 上传首帧图</button><span id="slVideoRefName" class="sl-ref-name">未选择参考图</span><input type="file" id="slVideoRefInput" accept="image/*" hidden><img id="slVideoRefPrev" alt="参考图预览" hidden></div>
         <textarea id="slVideoPrompt" class="sl-prompt" rows="2" placeholder="描述视频画面、镜头运动、时长与风格；图生视频时可写「让画面里的角色回头微笑」"></textarea>
-        <div class="sl-row"><input id="slVideoModel" type="text" placeholder="生视频模型名（如 wan2.1、sora-2）"><input id="slVideoEndpoint" type="text" placeholder="生视频接口地址（留空用槽位 / 当前 API）"></div>
-        <div class="sl-actions"><button type="button" id="slVideoPolish" class="btn btn--sm">✦ 润色文字</button><button type="button" id="slVideoGen" class="tk-primary-pill">生成并发送到聊天</button></div>
+        <div class="sl-actions"><button type="button" id="slVideoPolish" class="btn btn--sm">润色文字</button><button type="button" id="slVideoGen" class="tk-primary-pill">生成并发送到聊天</button></div>
         <div class="sl-status" id="slVideoStatus"></div>
       </div>
       <div class="sl-panel" data-sl-panel="music" hidden>
-        <div class="sl-panel-head"><b>♫ 音乐生成模式</b><span class="sl-need" id="slMusicNeed">需要音乐生成模型</span></div>
+        <div class="sl-panel-head"><b>${tkIcon('music')}音乐生成模式</b><span class="sl-need" id="slMusicNeed">需要音乐生成模型</span></div>
         <textarea id="slMusicPrompt" class="sl-prompt" rows="2" placeholder="描述歌曲主题、情绪或直接粘贴歌词…"></textarea>
-        <div class="sl-row"><input id="slMusicStyle" type="text" placeholder="风格标签：流行 / 古风 / 电子 / 民谣…"><input id="slMusicModel" type="text" placeholder="音乐模型名（如 ace-step / musicgen-small）"></div>
-        <div class="sl-row"><input id="slMusicEndpoint" type="text" placeholder="音乐生成接口地址（留空用槽位 / 当前 API）"><label class="sl-check"><input type="checkbox" id="slMusicInstrumental"> 纯音乐</label></div>
-        <div class="sl-actions"><button type="button" id="slMusicPolish" class="btn btn--sm">✦ 润色描述</button><button type="button" id="slMusicGen" class="tk-primary-pill">生成音乐并发送到聊天</button></div>
+        <div class="sl-row"><label class="sl-check"><input type="checkbox" id="slMusicInstrumental"> 纯音乐</label></div>
+        <div class="sl-actions"><button type="button" id="slMusicPolish" class="btn btn--sm">润色描述</button><button type="button" id="slMusicGen" class="tk-primary-pill">生成音乐并发送到聊天</button></div>
         <div class="sl-status" id="slMusicStatus"></div>
       </div>
       <div class="sl-panel" data-sl-panel="call" hidden>
-        <div class="sl-panel-head"><b>☎ 通话模式</b><span class="sl-need" id="slCallNeed">需要大语言模型 + 语音模型</span></div>
-        <div class="sl-call-status" id="slCallStatus">未开始通话。开始后可以用语音和 AI 实时对话，AI 会朗读回复。</div>
+        <div class="sl-panel-head"><b>${tkIcon('call')}语音通话</b><span class="sl-need" id="slCallNeed">需要大语言模型 + 语音引擎</span></div>
+        <div class="sl-call-hero">
+          <div class="sl-call-avatar" id="slCallAvatar">${tkIcon('call')}</div>
+          <div class="sl-call-hero-info">
+            <strong id="slCallPeerName">巳泷酒馆</strong>
+            <span id="slCallHeroState">未连接 · 点「开始语音通话」即可直接说话，也可以打字聊天</span>
+          </div>
+          <span class="sl-voice-badge" id="slVoiceBadge">Edge</span>
+        </div>
+        <div class="sl-voice-status-row"><div class="sl-call-status" id="slCallStatus">未开始语音通话。开始后可以直接说话，AI 会自动识别、回复并逐句朗读；通话中随时可打字，也可以共享屏幕。</div></div>
         <div class="sl-call-live" id="slCallLive" hidden></div>
-        <div class="sl-actions"><button type="button" id="slCallStartBtn" class="tk-primary-pill">开始通话</button><button type="button" id="slCallStopBtn" class="btn btn--sm" hidden>挂断</button><label class="sl-check"><input type="checkbox" id="slCallShowText" checked> 实时显示聊天文字</label></div>
-        <div class="sl-status" id="slCallPermHint">通话会使用麦克风，并在聊天界面实时显示你和 AI 的文字（可取消勾选不显示）。</div>
+        <div class="sl-voice-quick">
+          <button type="button" id="slCallStartBtn" class="tk-primary-pill">开始语音通话</button>
+          <button type="button" id="slCallStopBtn" class="btn btn--sm" hidden>挂断</button>
+          <button type="button" id="slVoiceInterruptBtn" class="btn btn--sm">打断并说</button>
+          <button type="button" id="slCallShareBtn" class="btn btn--sm">共享屏幕</button>
+          <button type="button" id="slVoiceDraftSendBtn" class="btn btn--sm">发送草稿</button>
+          <button type="button" id="slVoiceOpenSettings" class="btn btn--sm">语音设置</button>
+        </div>
+        <div class="sl-call-share" id="slCallShareStatus">共享屏幕未开启：点「共享屏幕」后 AI 在通话里也能看到当前画面。</div>
+        <div class="sl-voice-opts">
+          <label class="sl-check"><input type="checkbox" id="slCallAutoSend" checked> 识别后自动发送</label>
+          <label class="sl-check"><input type="checkbox" id="slCallShowText" checked> 实时字幕</label>
+        </div>
+        <div class="sl-voice-hint" id="slCallPermHint">通话中可直接对着麦克风说话，也可在下方输入框打字发送；离线语音识别与音色可在「语音设置」里切换。识别失败会自动回退系统语音识别。</div>
       </div>
       <div class="sl-panel" data-sl-panel="screen" hidden>
-        <div class="sl-panel-head"><b>🖥 共享屏幕模式</b><span class="sl-need" id="slScreenNeed">需要视觉模型</span></div>
-        <div class="sl-call-status" id="slScreenStatus">未开始共享屏幕。开始后 AI 会通过视觉模型识别屏幕画面，你可以直接打字问它屏幕上的内容。</div>
+        <div class="sl-panel-head"><b>${tkIcon('screen')}共享屏幕模式</b><span class="sl-need" id="slScreenNeed">需要视觉模型</span></div>
+        <div class="sl-call-status" id="slScreenStatus">未开始共享屏幕。开始后 AI 会实时看到当前屏幕/其他应用/游戏画面；APP 挂后台时也能持续看屏并操作。</div>
+        <div class="sl-subtabs sl-screen-modes"><button type="button" id="slScreenModeFull" data-sl-scmode="full" class="is-active">全屏共享</button><button type="button" id="slScreenModeApp" data-sl-scmode="app">当前应用 / 单应用</button></div>
         <div class="sl-row"><img id="slScreenPrev" alt="屏幕预览" hidden class="sl-screen-prev"></div>
-        <div class="sl-actions"><button type="button" id="slScreenStartBtn" class="tk-primary-pill">开始共享屏幕</button><button type="button" id="slScreenCaptureBtn" class="btn btn--sm" hidden>立即识别</button><button type="button" id="slScreenStopBtn" class="btn btn--sm" hidden>停止共享</button><label class="sl-check"><input type="checkbox" id="slScreenAuto" checked> 自动识别画面变化</label></div>
+        <div class="sl-actions"><button type="button" id="slScreenStartBtn" class="tk-primary-pill">开始共享屏幕</button><button type="button" id="slScreenCaptureBtn" class="btn btn--sm" hidden>立即识别</button><button type="button" id="slScreenStopBtn" class="btn btn--sm" hidden>停止共享</button><label class="sl-check"><input type="checkbox" id="slScreenAuto" checked> 自动实时识别画面变化</label></div>
+        <div class="sl-voice-hint">安卓 14 及以上会在系统弹窗里让你选择共享全屏或单个应用；选择「当前应用 / 单应用」后按系统提示点选要共享的应用即可。选好后即使切到其他应用或游戏，共享仍然继续。</div>
         <div class="sl-status" id="slScreenResult"></div>
       </div>
       <div class="sl-panel" data-sl-panel="skyphone" hidden>
-        <div class="sl-panel-head"><b>📱 手机接管 · SkyPhone</b><span class="sl-need" id="slSkyNeed">无障碍服务未开启</span></div>
+        <div class="sl-panel-head"><b>${tkIcon('skyphone')}手机接管 · SkyDive / SkyPhone</b><span class="sl-need" id="slSkyNeed">无障碍服务未开启</span></div>
         <div class="sl-actions"><button type="button" id="slSkyPermBtn" class="btn btn--sm">开启无障碍服务</button><button type="button" id="slSkyAutoBtn" class="btn btn--sm">无需确认：关</button><button type="button" id="slSkyModelBtn" class="btn btn--sm">检查大语言模型</button></div>
-        <div class="sl-status">用一句话告诉 AI 要接管手机做什么，例如「打开设置看看当前电量」「在浏览器搜索一下今天的天气」。AI 会先看屏幕界面，再一步步点击、滑动、输入；涉及敏感操作都会先弹风险确认（5 秒后可点）。</div>
+        <div class="sl-status">用一句话告诉 AI 要接管手机做什么，例如「打开设置看看当前电量」「在浏览器搜索一下今天的天气」。AI 会先读屏并编号，再用编号点击、批量步骤、等待确认或系统意图完成操作；涉及敏感操作都会先弹风险确认。</div>
       </div>
       <div class="sl-panel" data-sl-panel="agent" hidden>
-        <div class="sl-panel-head"><b>🤖 智能体模式</b><span class="sl-need" id="slAgentNeed">装上本地大模型即可自主使用工具</span></div>
-        <div class="sl-actions"><button type="button" id="slAgentPermBtn" class="btn btn--sm">权限与风险设置</button><button type="button" id="slAgentModelBtn" class="btn btn--sm">检查模型</button></div>
-        <div class="sl-status">AI 可以自主规划并调用手机接管、文件读写/改写/删除、终端命令、APK 安装和酒馆界面组件工具。敏感权限默认关闭，首次使用会弹出白话风险说明，确认按钮锁定 5 秒防误触；AI 改酒馆界面不会影响资源库主页。</div>
+        <div class="sl-panel-head"><b>${tkIcon('agent')}智能体模式</b><span class="sl-need" id="slAgentNeed">装上本地大模型即可自主使用工具</span></div>
+        <div class="sl-actions"><button type="button" id="slAgentPermBtn" class="btn btn--sm">权限与能力设置</button><button type="button" id="slAgentModelBtn" class="btn btn--sm">检查模型</button></div>
+        <div class="sl-cap-chips" id="slAgentCapChips"></div>
+        <div class="sl-status">AI 是完整智能体：手机接管、实时屏幕、文件读写/删除、终端命令、APK 安装、AI 浏览器和酒馆界面组件都能自动选用；下方能力面板默认全部开启，也可以按需勾选。AI 改酒馆界面不会影响资源库主页。</div>
       </div>`;
     wrap.insertBefore(panel, els.composer);
   }
@@ -12278,7 +13142,7 @@ function sl1090BuildModeUI() {
   if (sb && !document.getElementById('slSlotDetails')) {
     const details = document.createElement('details');
     details.id = 'slSlotDetails'; details.className = 'sl-slot-details';
-    details.innerHTML = `<summary><span>🗂 模型存储位（10 个）</span><em id="slSlotSummary">已装入 0/10 · 默认收起，点一下展开</em></summary><div class="sl-slot-body" id="slSlotBody"></div>`;
+    details.innerHTML = `<summary><span>${tkIcon('box')}模型存储位（10 个）</span><em id="slSlotSummary">已装入 0/10 · 默认收起，点一下展开</em></summary><div class="sl-slot-body" id="slSlotBody"></div>`;
     sb.parentNode.insertBefore(details, sb);
     const body = details.querySelector('.sl-slot-body');
     body.appendChild(sb);
@@ -12290,6 +13154,7 @@ function sl1090BuildModeUI() {
       sel.value = state.loadRole || 'chat';
     }
   }
+  slEnsureChatExtrasBar();
   sl1090BindPanels();
 }
 
@@ -12300,18 +13165,26 @@ function slRenderMediaNeed(role) {
   if (role === 'image' || role === 'video' || role === 'music') ok = !!slRoute(role).endpoint || !!slRoute(role).model;
   else if (role === 'voice') ok = !!(state.slotAssignments && state.slotAssignments.voice && (state.slotAssignments.voice.endpoint || state.slotAssignments.voice.model));
   else if (role === 'vision') ok = slVisionReady();
-  el.textContent = ok ? '✓ 模型已就绪' : `未安装${MODEL_ROLES[role] || role} · 生成时会提示安装`;
+  el.textContent = ok ? '模型已就绪' : `未安装${MODEL_ROLES[role] || role} · 生成时会提示安装`;
   el.classList.toggle('is-ok', ok); el.classList.toggle('is-missing', !ok);
 }
 
 function slRoute(kind) {
   const slot = (state.slotAssignments && state.slotAssignments[kind]) || {};
-  const panelInput = document.getElementById({ image: 'slImageEndpoint', video: 'slVideoEndpoint', music: 'slMusicEndpoint' }[kind]);
-  const panelModel = document.getElementById({ image: 'slImageModel', video: 'slVideoModel', music: 'slMusicModel' }[kind]);
-  let endpoint = String(slot.endpoint || (panelInput && panelInput.value.trim()) || slMediaCfg[kind + 'Endpoint'] || '').trim();
-  let model = String(slot.model || slot.name || (panelModel && panelModel.value.trim()) || slMediaCfg[kind + 'Model'] || '').trim();
-  // 10.9.0：生图/生视频/音乐必须有自己槽位或面板里配置的模型/接口；未安装会提示「请安装 XX 模型」
-  return { endpoint, model, slot };
+  let endpoint = String(slot.endpoint || slMediaCfg[kind + 'Endpoint'] || slMediaCfg.endpoint || '').trim();
+  let model = String(slot.model || slot.name || slMediaCfg[kind + 'Model'] || '').trim();
+  // 11.3.0：支持设置页/槽位里配好的本地模型；不必在生成面板重复填写接口
+  if (!endpoint && state.slotLoaded && state.slotLoaded[kind]) {
+    endpoint = kind === 'video' ? 'http://127.0.0.1:8000/v1' : 'http://127.0.0.1:7860/v1';
+  }
+  if (!endpoint && state.settings && state.settings.connectionMode === 'api' && state.settings.apiBase) {
+    const base = String(state.settings.apiBase || '').trim();
+    if ((kind === 'image' && /(image|dall|flux|sdxl|sd)/i.test(base + ' ' + (state.settings.apiModel || ''))) ||
+        (kind === 'video' && /(video|sora|wan|veo|kling)/i.test(base + ' ' + (state.settings.apiModel || ''))) ||
+        (kind === 'music' && /(music|audio|ace|kokoro)/i.test(base + ' ' + (state.settings.apiModel || '')))) endpoint = base;
+  }
+  if (!endpoint && state.settings && state.settings.mediaBase) endpoint = String(state.settings.mediaBase || '').trim();
+  return { endpoint, model: model || (kind === 'video' ? 'wan2.1' : kind === 'music' ? 'ace-step' : 'sdxl-turbo'), slot };
 }
 function slEndpointFor(kind, endpoint) {
   let base = String(endpoint || '').trim().replace(/\/+$/, '');
@@ -12344,12 +13217,12 @@ async function slGenerateMedia(kind, textFromComposer) {
     slMissingModel(kind, kind === 'music' ? '请安装音乐生成模型：点「前往下载模型」选择 ACE-Step / MusicGen 等条目，填写本地服务或兼容接口，保存后即可生成音乐。' : kind === 'image' ? '请安装生图模型：点「前往下载模型」选择 SDXL-Turbo / SD 1.5 / FLUX 等条目，填写本地 SD.cpp / ComfyUI 或兼容接口，保存后即可文生图或图生图。' : '请安装生视频模型：点「前往下载模型」选择 Wan 2.1 / LTX-Video 等条目，填写本地服务或兼容接口，保存后即可文生视频或图生视频。');
     return;
   }
-  if (panelText) { if (kind === 'image') slMediaCfg.imageModel = route.model; if (kind === 'video') slMediaCfg.videoModel = route.model; if (kind === 'music') slMediaCfg.musicModel = route.model; saveMediaCfg(); }
+  if (panelText) { /* 模型配置只写入设置/槽位，不在生成面板回写 */ }
   if (statusEl) { statusEl.textContent = kind === 'video' ? '正在生成视频…' : kind === 'music' ? '正在生成音乐…' : '正在生成图片…'; statusEl.classList.remove('is-error'); }
   try {
     let url = '';
     if (kind === 'music') {
-      const style = (document.getElementById('slMusicStyle') && document.getElementById('slMusicStyle').value.trim()) || '';
+      const style = '';
       const inst = !!(document.getElementById('slMusicInstrumental') && document.getElementById('slMusicInstrumental').checked);
       const ep = slEndpointFor('music', route.endpoint);
       const res = await fetch(ep, { method: 'POST', headers: slApiHeaders(), body: JSON.stringify({ model: route.model, prompt, lyrics: prompt, style, instrumental: inst, n: 1 }) });
@@ -12429,6 +13302,10 @@ async function slPolishPrompt(kind, taId, btnId) {
 
 /* ---------- SkyPhone / Agent 工具循环 ---------- */
 const SL_TOOL_DOCS = {
+  screen_look: '实时查看当前手机屏幕画面（全屏或当前应用；返回截图 dataUrl，放在下一步视觉上下文里供你自己看）',
+  web_search: '{"query":"搜索关键词"} AI 浏览器联网搜索，返回标题、链接与摘要',
+  web_fetch: '{"url":"https://..."} AI 浏览器打开并读取网页正文（自动转纯文本，适合快速搜索和理解）',
+  web_open: '{"url":"https://..."} 在手机浏览器打开链接给用户看',
   phone_screenshot: '截取当前手机屏幕（返回截图，用于观察界面）',
   phone_ui: '读取当前屏幕界面树（文字、控件、坐标 0-1000）',
   phone_tap: '{"x":0-1000,"y":0-1000} 点击屏幕坐标',
@@ -12439,6 +13316,14 @@ const SL_TOOL_DOCS = {
   phone_key: '{"name":"back|home|recents|notifications"} 系统按键',
   phone_launch_app: '{"name":"应用中文名或包名"} 打开应用',
   phone_open_url: '{"url":"https://..."} 用浏览器打开链接',
+  phone_observe: '查看当前屏幕并给可点击/可输入元素编号（ref），返回 screen 屏幕号、elements 编号列表、texts 文本、summary。执行动作后元素会过期，下一步必须重新 observe。',
+  phone_tap_ref: '{"ref":3,"screen":"s12","long":false} 点击最近一次 observe 返回的编号元素；screen 填 observe 返回的屏幕号，可加 long:true 长按',
+  phone_wait: '{"text":"文字","id":"控件id","desc":"描述","gone":false,"timeoutMs":6000} 等待元素出现/消失；或 {"ms":800} 等待一段时间',
+  phone_run: '{"steps":[...]} 批量执行 1-12 步：支持 observe/tap/tap_ref/tap_text/type(input_text)/scroll(direction)/key/back/home/recents/open(launch_app)/wait/expect(校验文字存在)/screen/optional 步骤',
+  phone_scroll_to_text: '{"text":"要找的文字","direction":"up|down","maxPages":3,"tap":false} 在列表里翻页查找文字，tap=true 时找到后直接点',
+  phone_intent: '{"kind":"alarm|timer|calendar|dial|sms_draft|share|navigate|settings", ...} 用系统 Intent 直达：alarm(hours/minutes)、timer(seconds)、calendar(title/beginMs/endMs)、dial(number)、sms_draft(number/text)、share(text)、navigate(location/query)、settings(section)',
+  phone_clipboard: '{"op":"get|set","text":"..."} 读取或写入剪贴板',
+  phone_diagnostics: '读取无障碍服务、当前窗口、观察编号状态等诊断信息',
   file_roots: '查看可读写目录',
   file_list: '{"path":"相对路径或downloads/..."} 列目录',
   file_read: '{"path":"..."} 读取文本文件',
@@ -12449,13 +13334,78 @@ const SL_TOOL_DOCS = {
   file_mkdir: '{"path":"..."} 创建目录',
   shell_run: '{"command":"shell 命令","timeoutMs":12000} 执行终端命令',
   apk_install: '{"path":"apk 文件路径"} 调起系统安装器安装 APK',
-  tavern_ui: '{"action":"add_component|remove_component|list_components|set_theme|layout","name":"名称","html":"组件HTML","css":"样式","position":"top|bottom|panel","accent":"#a78bfa","bg":"#08080a","compact":true} 只修改巳泷酒馆界面的组件/主题/布局',
+  tavern_ui: '{"action":"add_component|remove_component|list_components|set_theme|layout","name":"名称","html":"组件HTML","css":"样式","position":"top|bottom|panel","accent":"#111111","bg":"#08080a","compact":true} 只修改巳泷酒馆界面的组件/主题/布局',
 };
+/* ---------- 11.3.0 完整智能体能力面板（默认全开，可按需勾选） ---------- */
+const SL_AGENT_CAPS_KEY = 'sl_agent_caps_v1';
+const SL_AGENT_CAPS_DEF = [
+  { id: 'phone', label: '手机接管', desc: '读屏、点击、滑动、输入文字、打开应用（无障碍）' },
+  { id: 'screen', label: '实时屏幕共享', desc: '全屏或当前应用实时画面，APP 挂后台也能看见其他应用/游戏' },
+  { id: 'files', label: '文件读写 / 删除', desc: '工作区和下载目录的文件读取、写入、改写、删除' },
+  { id: 'shell', label: '终端命令', desc: '在手机本机执行 shell 命令' },
+  { id: 'apk', label: '安装 APK', desc: '调用系统安装器安装 APK' },
+  { id: 'tavern', label: '酒馆界面组件', desc: '修改巳泷酒馆自己的界面、主题和小组件' },
+  { id: 'web', label: 'AI 浏览器', desc: '独立联网搜索、读取网页正文、打开链接，搜索更快更准' },
+];
+let slAgentCaps = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SL_AGENT_CAPS_KEY) || '{}');
+    const out = {}; SL_AGENT_CAPS_DEF.forEach(c => { out[c.id] = saved[c.id] !== false; });
+    return out;
+  } catch (e) { const o = {}; SL_AGENT_CAPS_DEF.forEach(c => o[c.id] = true); return o; }
+})();
+function slSaveAgentCaps() { try { localStorage.setItem(SL_AGENT_CAPS_KEY, JSON.stringify(slAgentCaps)); } catch (e) {} }
+function slRenderAgentCapChips() {
+  const box = document.getElementById('slAgentCapChips'); if (!box) return;
+  box.innerHTML = SL_AGENT_CAPS_DEF.map(c => `<button type="button" class="sl-cap-chip${slAgentCaps[c.id] !== false ? ' is-on' : ''}" data-sl-cap-chip="${c.id}">${slEscape(c.label)}</button>`).join('');
+  if (!box.__slBound) {
+    box.__slBound = true;
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sl-cap-chip]'); if (!b) return;
+      const id = b.getAttribute('data-sl-cap-chip');
+      slAgentCaps[id] = slAgentCaps[id] === false; slSaveAgentCaps();
+      slRenderAgentCapChips(); slRenderAgentCapPanel();
+      showToast(`${slAgentCaps[id] ? '已开启' : '已关闭'}「${SL_AGENT_CAPS_DEF.find(c => c.id === id).label}」`, 1800);
+    });
+  }
+}
+function slRenderAgentCapPanel() {
+  try { slRenderAgentCapChips(); } catch (e) {}
+  const box = document.getElementById('slAgentCapList'); if (!box) return;
+  box.innerHTML = SL_AGENT_CAPS_DEF.map(c => `<label class="sl-perm-item is-clickable" data-sl-cap-row="${c.id}"><span class="sl-perm-text"><b>${slEscape(c.label)}</b><em>${slEscape(c.desc)}</em></span><input type="checkbox" data-sl-cap="${c.id}" ${slAgentCaps[c.id] !== false ? 'checked' : ''}></label>`).join('');
+  box.querySelectorAll('[data-sl-cap]').forEach(cb => cb.addEventListener('change', (ev) => {
+    ev.stopPropagation();
+    const id = cb.getAttribute('data-sl-cap');
+    slAgentCaps[id] = !!cb.checked; slSaveAgentCaps();
+    slRenderAgentCapChips();
+    showToast(`${slAgentCaps[id] ? '已开启' : '已关闭'}「${SL_AGENT_CAPS_DEF.find(c => c.id === id).label}」`, 1800);
+  }));
+  box.querySelectorAll('[data-sl-cap-row]').forEach(row => row.addEventListener('click', (e) => {
+    if (e.target && e.target.matches && e.target.matches('input[type=checkbox]')) return;
+    const cb = row.querySelector('[data-sl-cap]'); if (cb) cb.click();
+  }));
+}
+
+const SL_PHONE_TOOLS = ['phone_status', 'phone_screenshot', 'phone_ui', 'phone_observe', 'phone_tap_ref', 'phone_wait', 'phone_run', 'phone_scroll_to_text', 'phone_intent', 'phone_clipboard', 'phone_diagnostics', 'phone_tap', 'phone_longpress', 'phone_swipe', 'phone_tap_text', 'phone_input_text', 'phone_key', 'phone_launch_app', 'phone_open_url', 'phone_apps'];
+const SL_FILE_TOOLS = ['file_roots', 'file_list', 'file_read', 'file_write', 'file_append', 'file_edit', 'file_delete', 'file_mkdir'];
+const SL_WEB_TOOLS = ['web_search', 'web_fetch', 'web_open'];
 function slToolListFor(mode) {
-  const phone = ['phone_status', 'phone_screenshot', 'phone_ui', 'phone_tap', 'phone_longpress', 'phone_swipe', 'phone_tap_text', 'phone_input_text', 'phone_key', 'phone_launch_app', 'phone_open_url', 'phone_apps'];
-  const file = ['file_roots', 'file_list', 'file_read', 'file_write', 'file_append', 'file_edit', 'file_delete', 'file_mkdir', 'shell_run', 'apk_install', 'tavern_ui'];
-  if (mode === 'skyphone') return ['phone_status', ...phone.slice(1), 'tavern_ui'];
-  return [...phone, ...file];
+  const phone = SL_PHONE_TOOLS;
+  const file = [...SL_FILE_TOOLS, 'shell_run', 'apk_install', 'tavern_ui'];
+  if (mode === 'skyphone') return ['phone_status', 'screen_look', ...phone.slice(2), 'tavern_ui'];
+  if (mode === 'agent') {
+    const out = [];
+    if (slAgentCaps.phone) out.push(...phone);
+    if (slAgentCaps.screen) out.push('screen_look');
+    if (slAgentCaps.files) out.push(...SL_FILE_TOOLS);
+    if (slAgentCaps.shell) out.push('shell_run');
+    if (slAgentCaps.apk) out.push('apk_install');
+    if (slAgentCaps.tavern) out.push('tavern_ui');
+    if (slAgentCaps.web) out.push(...SL_WEB_TOOLS);
+    if (!out.length) out.push(...phone, ...file, ...SL_WEB_TOOLS, 'screen_look');
+    return Array.from(new Set(out));
+  }
+  return [...phone, ...file, ...SL_WEB_TOOLS, 'screen_look'];
 }
 function slToolBrief(name, args) {
   try { const s = JSON.stringify(args || {}); return s.length > 160 ? s.slice(0, 160) + '…' : s; } catch (e) { return ''; }
@@ -12480,7 +13430,7 @@ function slApplyTavernUI() {
   layer.innerHTML = `${topHtml ? `<div class="sl-tp-top">${topHtml}</div>` : ''}${bottomHtml ? `<div class="sl-tp-bottom">${bottomHtml}</div>` : ''}${panelHtml}`;
   try {
     const th = JSON.parse(localStorage.getItem(SL_THEME_KEY) || '{}');
-    if (th.accent) document.documentElement.style.setProperty('--tk-accent', th.accent);
+    if (th.accent) { let ac = String(th.accent).trim(); if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(ac)) ac = '#111111'; const h6 = ac.length === 4 ? '#' + ac[1]+ac[1]+ac[2]+ac[2]+ac[3]+ac[3] : ac; const r = parseInt(h6.slice(1,3),16), gg = parseInt(h6.slice(3,5),16), b = parseInt(h6.slice(5,7),16); if (Math.max(r,gg,b) - Math.min(r,gg,b) > 24) ac = '#111111'; th.accent = ac; document.documentElement.style.setProperty('--tk-accent', ac); document.documentElement.style.setProperty('--tk-ink', ac === '#111111' ? '#111214' : ac); }
     if (th.bg) { document.documentElement.style.setProperty('--tk-bg', th.bg); document.body.style.background = th.bg; }
     document.body.classList.toggle('sl-tavern-compact', th.compact === true);
   } catch (e) {}
@@ -12511,6 +13461,66 @@ function slToolTavernUI(args) {
 }
 async function slExecTool(name, args) {
   args = args && typeof args === 'object' ? args : {};
+  if (name === 'screen_look') {
+    try {
+      let out = await slDeviceAction({ action: 'live_frame' });
+      if (!out || !out.ok || !out.dataUrl) out = await slDeviceAction({ action: 'screenshot' });
+      if (out && out.dataUrl) return { ok: true, dataUrl: out.dataUrl, source: out.live ? 'live' : 'screenshot', w: out.w, h: out.h, note: '这是当前手机屏幕的实时画面，请查看后决定下一步操作' };
+      return { ok: false, error: (out && out.error) || '暂时拿不到屏幕画面：请先在「共享屏幕」里开启实时共享，或开启无障碍服务' };
+    } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
+  }
+  if (name === 'web_search') {
+    try {
+      const q = String(args.query || args.q || '').trim(); if (!q) return { ok: false, error: '缺少搜索关键词' };
+      const r = await freeWebSearch(q);
+      return { ok: true, query: q, source: r.source, results: (r.results || []).slice(0, 8) };
+    } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
+  }
+  if (name === 'web_fetch') {
+    try {
+      const url = String(args.url || '').trim(); if (!/^https?:\/\//i.test(url)) return { ok: false, error: '需要 http/https 链接' };
+      let text = '';
+      let source = '';
+      if (window.Android && typeof window.Android.webFetch === 'function') {
+        const raw = window.Android.webFetch(url);
+        try { const j = JSON.parse(raw); if (j && typeof j === 'object') return j; text = String(raw || ''); } catch (e) { text = String(raw || ''); }
+        if (text && text.length > 60) source = 'APP 原生抓取';
+      }
+      if (!text || text.length <= 60) {
+        const bare = url.replace(/^https?:\/\//i, '');
+        const webProviders = [
+          { name: 'Jina HTTP', kind: 'text', url: 'https://r.jina.ai/http://' + bare, timeout: 6500 },
+          { name: 'Jina HTTPS', kind: 'text', url: 'https://r.jina.ai/https://' + bare, timeout: 6500 },
+          { name: 'AllOrigins', kind: 'html', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url), timeout: 6500 },
+          { name: 'CodeTabs', kind: 'html', url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url), timeout: 6500 },
+        ];
+        const ctrl2 = new AbortController();
+        const runFetchProvider = async (p) => {
+          const res = await fetchWithTimeout(p.url, { headers: { Accept: p.kind === 'html' ? 'text/html,text/plain,*/*' : 'text/plain,*/*' }, signal: ctrl2.signal }, p.timeout);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const raw = await res.text();
+          let out = p.kind === 'html' ? htmlToReadableText(raw) : String(raw || '').trim();
+          if (!out || out.length < 60) throw new Error('内容过短');
+          return { text: out, source: p.name };
+        };
+        try {
+          const won = await Promise.any(webProviders.map(runFetchProvider));
+          try { ctrl2.abort(); } catch (e) {}
+          text = won.text; source = won.source;
+        } catch (e) {
+          if (!text) throw new Error('抓取失败：所有通道均超时或无内容');
+        }
+      }
+      return { ok: true, url, source: source || 'web', content: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 12000) };
+    } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
+  }
+  if (name === 'web_open') {
+    try {
+      const url = String(args.url || '').trim(); if (!/^https?:\/\//i.test(url)) return { ok: false, error: '需要 http/https 链接' };
+      if (window.Android && typeof window.Android.openExternal === 'function') { window.Android.openExternal(url); return { ok: true, opened: url }; }
+      window.open(url, '_blank', 'noopener'); return { ok: true, opened: url };
+    } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
+  }
   if (name === 'tavern_ui') {
     if (!(await slRequirePerm('tavernUI'))) return { ok: false, error: '用户拒绝了酒馆 UI 修改权限', denied: true };
     return slToolTavernUI(args);
@@ -12521,14 +13531,36 @@ async function slExecTool(name, args) {
   }
   if (name.startsWith('phone_')) {
     if (name === 'phone_status') {
-      const acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
-      return { ok: true, inApp: !!window.Android, accessibility: acc, note: acc ? '无障碍已开启' : '无障碍未开启，需要用户授权并开启系统无障碍服务' };
+      const st = await slDeviceAction({ action: 'status' });
+      const acc = !!(st && st.accessibility);
+      const inApp = slHasNativeHost();
+      return { ok: !!(st && st.ok !== false), inApp, viaLocalBridge: !inApp && !!slLocalBridgeBase, accessibility: acc, note: acc ? '无障碍已开启' : (st && st.error ? st.error : '无障碍未开启，需要用户授权并开启系统无障碍服务') };
     }
     if (!(await slRequirePerm('accessibility'))) return { ok: false, error: '用户拒绝了手机接管（无障碍）授权', denied: true };
-    if (!window.Android || typeof window.Android.deviceAction !== 'function') return { ok: false, error: '手机接管需要在巳泷资源库 APP 内使用（网页版没有系统无障碍权限）' };
-    const map = { phone_screenshot: { action: 'screenshot' }, phone_ui: { action: 'ui', limit: args.limit || 130 }, phone_tap: { action: 'tap', x: args.x, y: args.y }, phone_longpress: { action: 'longpress', x: args.x, y: args.y, duration: args.duration || 650 }, phone_swipe: { action: 'swipe', direction: args.direction, x1: args.x1, y1: args.y1, x2: args.x2, y2: args.y2 }, phone_tap_text: { action: 'tap_text', text: args.text, contains: args.contains !== false }, phone_input_text: { action: 'input_text', text: args.text }, phone_key: { action: 'key', name: args.name }, phone_launch_app: { action: 'launch_app', name: args.name, package: args.package }, phone_open_url: { action: 'open_url', url: args.url }, phone_apps: { action: 'apps' } };
+    if (!(await slHasDeviceBridge())) return { ok: false, error: '网页版接管手机需要同一台手机上先打开巳泷资源库 APP（开启本机服务与无障碍）；检测不到本机服务时请在 APP 内使用手机接管。' };
+    const map = {
+      phone_screenshot: { action: 'screenshot' },
+      phone_ui: { action: 'ui', limit: args.limit || 130 },
+      phone_observe: { action: 'observe', limit: args.limit || 130 },
+      phone_tap_ref: { action: 'tap_ref', ref: args.ref, screen: args.screen, long: args.long === true, duration: args.duration },
+      phone_wait: { action: 'wait', text: args.text, id: args.id || args.resourceId, desc: args.desc, gone: args.gone === true, ms: args.ms, timeoutMs: args.timeoutMs || 6000 },
+      phone_run: { action: 'batch', steps: args.steps || args.actions || [] },
+      phone_scroll_to_text: { action: 'scroll_to_text', text: args.text, direction: args.direction || 'up', maxPages: args.maxPages || 3, tap: args.tap === true },
+      phone_intent: { action: 'intent', kind: args.kind, number: args.number, text: args.text, hours: args.hours, minutes: args.minutes, seconds: args.seconds, title: args.title, beginMs: args.beginMs, endMs: args.endMs, location: args.location, query: args.query, uri: args.uri, note: args.note, section: args.section },
+      phone_clipboard: { action: 'clipboard', op: args.op || 'get', text: args.text },
+      phone_diagnostics: { action: 'diagnostics' },
+      phone_tap: { action: 'tap', x: args.x, y: args.y },
+      phone_longpress: { action: 'longpress', x: args.x, y: args.y, duration: args.duration || 650 },
+      phone_swipe: { action: 'swipe', direction: args.direction, x1: args.x1, y1: args.y1, x2: args.x2, y2: args.y2 },
+      phone_tap_text: { action: 'tap_text', text: args.text, contains: args.contains !== false },
+      phone_input_text: { action: 'input_text', text: args.text },
+      phone_key: { action: 'key', name: args.name },
+      phone_launch_app: { action: 'launch_app', name: args.name, package: args.package },
+      phone_open_url: { action: 'open_url', url: args.url },
+      phone_apps: { action: 'apps', query: args.query },
+    };
     const payload = map[name]; if (!payload) return { ok: false, error: '未知手机工具 ' + name };
-    try { return JSON.parse(window.Android.deviceAction(JSON.stringify(payload))); } catch (e) { return { ok: false, error: String(e.message || e) }; }
+    try { return await slDeviceAction(payload); } catch (e) { return { ok: false, error: String(e.message || e) }; }
   }
   if (name.startsWith('file_')) {
     const perm = name === 'file_list' || name === 'file_read' ? 'fileRead' : name === 'file_delete' ? 'fileDelete' : 'fileWrite';
@@ -12580,20 +13612,36 @@ async function slRunAgent(userText, opts = {}) {
   try {
     const names = slToolListFor(mode);
     const docs = names.map(n => `- ${n}: ${SL_TOOL_DOCS[n] || ''}`).join('\n');
+    const capOn = SL_AGENT_CAPS_DEF.filter(c => slAgentCaps[c.id] !== false).map(c => c.label).join('、') || '全部';
     const sys = mode === 'skyphone'
-      ? `你是巳泷酒馆的 SkyPhone 手机接管智能体（融合开源 skyphone 的看屏-操作循环思路）。你可以通过无障碍服务观察并操作这台安卓手机。可用工具：\n${docs}\n规则：1) 先调用 phone_ui 或 phone_screenshot 看当前屏幕，再决定动作；坐标统一 0-1000。2) 每次只做一个动作，等工具结果后再继续。3) 打开应用前可用 phone_apps 查包名，或直接 phone_launch_app 用中文名。4) 找不到元素时先滑动或返回，不要瞎点。5) 涉及支付、删除、发送消息给陌生人、修改密码等敏感动作时先停下来向用户说明并请求确认。6) 最多 8 步。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成任务后输出 {"final":"给用户的最终答复"}。`
-      : `你是巳泷酒馆的智能体（参考 DSHgo / deepseek-harness 的工具循环与权限审批思路），能自主规划并调用本机工具完成任务。可用工具：\n${docs}\n规则：1) 先想清楚步骤，每一步只调用一个工具。2) 文件默认写入酒馆工作区（相对路径）；可使用 downloads/ 读写公共下载目录。3) 你还可以用 tavern_ui 给酒馆加组件/改主题，但这只影响酒馆界面，绝不影响资源库主页。4) 敏感权限会自动弹出风险提示让用户确认；被拒绝就停止并说明。5) 最多 8 步。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成后输出 {"final":"给用户的最终答复"}。`;
+      ? `你是巳泷酒馆的 SkyPhone 手机接管智能体（参考开源 SkyPhone/Skydive 的“看屏-编号元素-动作”循环）。你可以通过无障碍服务观察并操作这台安卓手机。可用工具：\n${docs}\n规则：1) 先调用 phone_observe 获取屏幕号 screen、元素编号 ref 和实时画面；再用 phone_tap_ref 按编号点击；动作后屏幕会变化，必须重新 observe 再操作，不要背着旧编号连续点。2) 观察结果里有 texts 文本和 elements 编号列表；坐标统一 0-1000，非必要不用坐标点。3) 需要连续简单步骤时用 phone_run 一次给 1-12 步；需要找列表项时用 phone_scroll_to_text；打电话/定闹钟/发短信草稿/导航/分享可直接用 phone_intent 一步直达。4) 输入文字前先点输入框（tap_ref），再用 phone_input_text；可用 phone_wait 等待页面或元素出现。5) 涉及支付、删除、发送消息给陌生人、修改密码、授权登录等敏感动作，必须先停下来向用户说明并请求确认。6) 最多 12 步，不要重复无效操作。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成任务后输出 {"final":"给用户的最终答复"}。`
+      : `你是巳泷酒馆的完整智能体，拥有手机上全部可用能力（当前能力面板已开启：${capOn}）。你可以自主规划、自动根据用户意图选择对应工具，不需要用户二次切换模式。可用工具：\n${docs}\n规则：1) 先想清楚步骤，每一步只调用一个工具；提到手机/其他应用/游戏/桌面/屏幕时，先用 phone_launch_app、phone_observe 或 screen_look 看实时画面，再操作；动作后必须重新 observe。2) 观察结果里的 dataUrl 是你的实时屏幕画面，下一步会作为视觉输入给你自己看；需要看其他应用或游戏时使用 screen_look 或 phone_observe。3) 提到查资料/搜索/看网页/找资源时，优先用 AI 浏览器工具 web_search + web_fetch，再给结论和链接。4) 文件默认写入酒馆工作区（相对路径）；可使用 downloads/ 读写公共下载目录。5) 你还可以用 tavern_ui 给酒馆加组件/改主题，但这只影响酒馆界面，绝不影响资源库主页。6) 涉及支付、删除、发消息给陌生人、修改密码、授权登录等敏感动作，必须先停下来向用户说明并请求确认。7) 最多 14 步。\n输出格式：每次只输出一个 JSON，不要其他文字：{"thought":"简短想法","tool":"工具名","args":{...}}；完成后输出 {"final":"给用户的最终答复"}。`;
     const scratch = [];
+    // 11.3.0：完整智能体遇到手机/屏幕/其他应用任务时先自动看一眼当前屏幕，让后续每一步都基于真实画面决策
+    const wantsScreenTask = /手机|屏幕|共享|画面|看屏|应用|软件|游戏|桌面|操作|点击|打开|输入|滑动|接管|微信|抖音|设置|亮屏|界面/.test(String(userText || ''));
+    if (mode === 'agent' && slAgentCaps.screen && slAgentCaps.phone && wantsScreenTask) {
+      try {
+        const obs0 = await slExecTool('phone_observe', { limit: 100 });
+        if (obs0 && obs0.ok) {
+          if (obs0.dataUrl) lastShot = obs0.dataUrl;
+          const c0 = Object.assign({}, obs0); delete c0.dataUrl;
+          scratch.push(`0. 自动看屏 phone_observe => ${JSON.stringify(c0).slice(0, 600)}`);
+        } else {
+          scratch.push(`0. 自动看屏失败：${(obs0 && obs0.error) || '无障碍/共享屏幕未就绪'}`);
+        }
+      } catch (e) {}
+    }
     const appendShotMaybe = (msgs) => {
       if (!lastShot) return;
       const url = lastShot; lastShot = '';
-      if (state.settings.connectionMode === 'api') msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image_url', image_url: { url } }] });
-      else { try { const buf = typeof dataUrlToArrayBuffer === 'function' ? dataUrlToArrayBuffer(url) : null; if (buf) msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image', data: buf }] }); } catch (e) {} }
+      if (state.settings.connectionMode === 'api') { msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image_url', image_url: { url } }] }); return; }
+      if (!slVisionReady()) { msgs.push({ role: 'user', content: '（当前本地模型未配置视觉能力，已跳过截图；请根据上面的界面文字快照和工具结果继续）' }); return; }
+      try { const buf = typeof dataUrlToArrayBuffer === 'function' ? dataUrlToArrayBuffer(url) : null; if (buf) msgs.push({ role: 'user', content: [{ type: 'text', text: '这是刚刚截取的手机屏幕截图，请查看后决定下一步：' }, { type: 'image', data: buf }] }); } catch (e) {}
     };
-    for (let step = 0; step < 8; step++) {
+    for (let step = 0; step < 14; step++) {
       const msgs = [{ role: 'system', content: sys }, { role: 'user', content: `用户任务：${userText}\n\n已执行记录：\n${scratch.length ? scratch.join('\n') : '（还没有执行任何工具）'}\n\n请输出下一步 JSON。` }];
       appendShotMaybe(msgs);
-      const res = await runCompletion({ messages: msgs, maxTokens: 900, temperature: 0.2, signal: state.abortController ? state.abortController.signal : undefined });
+      const res = await runCompletion({ messages: msgs, maxTokens: 1200, temperature: 0.2, signal: state.abortController ? state.abortController.signal : undefined });
       const raw = String((res && res.content) || '').trim();
       const obj = slExtractJson(raw);
       if (!obj || obj.final) { agentMsg.content = String((obj && obj.final) || raw || '已完成。').trim(); break; }
@@ -12621,7 +13669,7 @@ async function slRunAgent(userText, opts = {}) {
         break;
       }
       if (out && out.denied) { agentMsg.content = '你取消了这项授权，AI 已停止当前操作。'; break; }
-      if (step === 7 && !agentMsg.content) agentMsg.content = '已经执行 8 步，先停在这里。可以继续发「继续」让我接着做。';
+      if (step === 13 && !agentMsg.content) agentMsg.content = '已经执行 14 步，先停在这里。可以继续发「继续」让我接着做。';
       saveMessages(); renderMessages(); scrollToBottom(false);
     }
     if (!agentMsg.content) agentMsg.content = '任务已处理完成。';
@@ -12671,9 +13719,19 @@ async function slVisionAsk(prompt, imageDataUrl, uiTreeText) {
   return String((res && res.content) || '').trim();
 }
 async function slScreenCapture() {
-  if (window.Android && typeof window.Android.deviceAction === 'function') {
-    const out = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'screenshot' })));
-    if (!out || !out.ok || !out.dataUrl) throw new Error((out && out.error) || '截屏失败，请确认无障碍服务已开启');
+  if (window.Android && typeof window.Android.screenShareStatus === 'function') {
+    try {
+      const out = await slDeviceAction({ action: 'live_frame' });
+      if (out && out.ok && out.dataUrl) return out.dataUrl;
+    } catch (e) {}
+  }
+  if (await slHasDeviceBridge()) {
+    try {
+      const live = await slDeviceAction({ action: 'live_frame' });
+      if (live && live.ok && live.dataUrl) return live.dataUrl;
+    } catch (e) {}
+    const out = await slDeviceAction({ action: 'screenshot' });
+    if (!out || !out.ok || !out.dataUrl) throw new Error((out && out.error) || '截屏失败，请确认无障碍服务已开启，或先开启实时共享屏幕');
     return out.dataUrl;
   }
   if (slState.screenStream) {
@@ -12683,16 +13741,56 @@ async function slScreenCapture() {
   }
   throw new Error('网页版请点「开始共享屏幕」并允许浏览器捕获当前屏幕/标签页');
 }
-async function slScreenStart() {
-  if (!slVisionReady()) {
-    slMissingModel('vision', '共享屏幕需要视觉模型来识别画面。点「前往下载模型」选择视觉模型（如 MiniCPM-V / Qwen2.5-VL）配置接口，或装入一个多模态聊天模型；装好后再回来开启共享屏幕。');
-    return;
-  }
-  const ok = await slRiskConfirm('开启共享屏幕', '共享屏幕会读取当前屏幕画面并交给视觉模型识别，画面里可能有聊天记录、验证码等隐私内容。请只在需要时开启，用完及时停止；AI 只做识别和回答，不会擅自操作其他应用。', '确认开启');
-  if (!ok) return;
+function slScreenNativeStatus() {
   try {
-    if (window.Android && typeof window.Android.deviceAction === 'function') {
+    if (!(window.Android && typeof window.Android.screenShareStatus === 'function')) return null;
+    const raw = window.Android.screenShareStatus();
+    return typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch (e) { return null; }
+}
+function slScreenWaitNativeActive(timeoutMs) {
+  return new Promise(resolve => {
+    const started = Date.now();
+    const tick = () => {
+      const st = slScreenNativeStatus();
+      if (st && st.active) return resolve({ ok: true, state: st });
+      if (st && st.error) return resolve({ ok: false, error: st.error });
+      if (Date.now() - started > (timeoutMs || 12000)) return resolve({ ok: false, error: '等待系统录屏授权超时' });
+      setTimeout(tick, 350);
+    };
+    tick();
+  });
+}
+function slScreenPreviewTick() {
+  if (!slState.screenActive) return;
+  const prev = document.getElementById('slScreenPrev');
+  if (!prev || slState.screenBusy) return;
+  slDeviceAction({ action: 'live_frame' }).then(out => {
+    if (slState.screenActive && out && out.ok && out.dataUrl) { prev.src = out.dataUrl; prev.hidden = false; }
+  }).catch(() => {});
+}
+async function slScreenStart() {
+  const ok = await slRiskConfirm('开启共享屏幕', '共享屏幕会实时读取当前屏幕画面并交给视觉模型识别，画面里可能有聊天记录、验证码等隐私内容。请只在需要时开启，用完及时停止；AI 只做识别和回答，除非你让 Agent 操作，否则不会擅自点击其他应用。', '确认开启');
+  if (!ok) return;
+  if (!slVisionReady()) showToast('已开启共享屏幕；还没配置视觉模型，AI 暂时无法识别，先配好视觉模型即可看屏', 3600);
+  try {
+    const nativeApi = window.Android && typeof window.Android.screenShareStart === 'function';
+    if (nativeApi) {
+      slState.screenNative = true;
+      window.Android.screenShareStart(slState.screenMode || 'full');
+      const st = await slScreenWaitNativeActive(40000);
+      if (!st.ok) throw new Error(st.error || '屏幕共享未授权');
       slState.screenActive = true; slState.screenStream = null;
+    } else if (await slHasDeviceBridge()) {
+      // 网页版通过本机服务（APP）发起录屏授权；若本机服务不支持则退回截图
+      const st = await slDeviceAction({ action: 'screen_start', mode: slState.screenMode || 'full' });
+      if (st && st.ok) {
+        slState.screenNative = true; slState.screenActive = true;
+        await slScreenWaitNativeActive(40000);
+        slState.screenActive = true;
+      } else {
+        slState.screenActive = true; slState.screenStream = null;
+      }
     } else {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('当前浏览器不支持共享屏幕');
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
@@ -12701,36 +13799,47 @@ async function slScreenStart() {
       stream.getVideoTracks()[0].addEventListener('ended', () => slScreenStop());
       slState.screenActive = true;
     }
-    document.getElementById('slScreenStartBtn').hidden = true;
-    document.getElementById('slScreenCaptureBtn').hidden = false;
-    document.getElementById('slScreenStopBtn').hidden = false;
+    const a0 = document.getElementById('slScreenStartBtn'), b0 = document.getElementById('slScreenCaptureBtn'), c0 = document.getElementById('slScreenStopBtn');
+    if (a0) a0.hidden = true; if (b0) b0.hidden = false; if (c0) c0.hidden = false;
     slScreenRenderStatus();
-    showToast('共享屏幕已开启，可打字问屏幕内容或点「立即识别」', 2600);
-    await slScreenAnalyze('请先简要描述当前屏幕画面，并告诉我有哪些可以操作的按钮或内容。', true);
+    try { if (slState.callActive) slCallRenderStatus(); } catch (e) {}
+    showToast('共享屏幕已开启：AI 现在可以实时看到当前屏幕', 2600);
+    if (slState.screenPreviewTimer) clearInterval(slState.screenPreviewTimer);
+    slState.screenPreviewTimer = setInterval(slScreenPreviewTick, 1600);
+    slScreenPreviewTick();
+    try { await slScreenAnalyze('请先简要描述当前屏幕画面，并告诉我有哪些可以操作的按钮或内容。', true); } catch (e) {}
     if (slState.screenTimer) clearInterval(slState.screenTimer);
     slState.screenTimer = setInterval(async () => {
       const auto = document.getElementById('slScreenAuto');
       if (!slState.screenActive || slState.screenBusy || !auto || !auto.checked || state.generating) return;
+      if (!slVisionReady()) return;
       try { await slScreenAnalyze('请简洁描述屏幕当前画面有没有变化，并指出最值得注意的内容。', true); } catch (e) {}
-    }, 12000);
+    }, 4000);
   } catch (e) {
-    slState.screenActive = false;
+    slState.screenActive = false; slState.screenNative = false;
+    try { if (window.Android && typeof window.Android.screenShareStop === 'function') window.Android.screenShareStop(); } catch (e2) {}
     showToast('开启共享屏幕失败：' + (e && e.message ? e.message : e), 3600);
     slScreenRenderStatus();
   }
 }
 function slScreenStop() {
-  slState.screenActive = false;
+  slState.screenActive = false; slState.screenNative = false;
   if (slState.screenTimer) { clearInterval(slState.screenTimer); slState.screenTimer = null; }
+  if (slState.screenPreviewTimer) { clearInterval(slState.screenPreviewTimer); slState.screenPreviewTimer = null; }
+  try { if (window.Android && typeof window.Android.screenShareStop === 'function') window.Android.screenShareStop(); } catch (e) {}
+  if (slLocalBridgeBase) { try { slDeviceAction({ action: 'screen_stop' }); } catch (e) {} }
   try { if (slState.screenStream) slState.screenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
   slState.screenStream = null; slState.screenVideo = null;
   const a = document.getElementById('slScreenStartBtn'), b = document.getElementById('slScreenCaptureBtn'), c = document.getElementById('slScreenStopBtn');
   if (a) a.hidden = false; if (b) b.hidden = true; if (c) c.hidden = true;
   slScreenRenderStatus();
+  try { if (slState.callActive) slCallRenderStatus(); } catch (e) {}
 }
 function slScreenRenderStatus() {
   const el = document.getElementById('slScreenStatus'); if (!el) return;
-  el.textContent = slState.screenActive ? '共享屏幕进行中：AI 正在识别屏幕画面。' : '未开始共享屏幕。开始后 AI 会通过视觉模型识别屏幕画面，你可以直接打字问它屏幕上的内容。';
+  const modeLabel = slState.screenMode === 'app' ? '当前应用 / 单应用' : '全屏';
+  el.textContent = slState.screenActive ? `共享屏幕进行中（${modeLabel}）：AI 正在实时看屏；切到其他应用或游戏也会继续。` : '未开始共享屏幕。开始后 AI 会实时看到当前屏幕/其他应用/游戏画面；APP 挂后台也能看屏。';
+  document.querySelectorAll('[data-sl-scmode]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-sl-scmode') === (slState.screenMode || 'full')));
   slRenderMediaNeed('vision');
 }
 async function slScreenAnalyze(userText, quiet) {
@@ -12742,13 +13851,15 @@ async function slScreenAnalyze(userText, quiet) {
   try {
     if (resultEl) resultEl.textContent = '正在截取并识别当前屏幕…';
     const shot = await slScreenCapture();
-    const uiTree = (window.Android && typeof window.Android.deviceAction === 'function') ? (JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'ui', limit: 110 }))).nodes || '').toString() : '';
+    let uiTree = '';
+    try { const u = await slDeviceAction({ action: 'ui', limit: 110 }); if (u && u.ok) uiTree = (u.nodes || '').toString(); } catch (e) {}
     if (prev) { prev.src = shot; prev.hidden = false; }
     let uiText = ''; if (uiTree) { try { uiText = typeof uiTree === 'string' ? uiTree : JSON.stringify(uiTree); } catch (e) {} }
-    if (window.Android && typeof window.Android.deviceAction === 'function' && !uiText) { try { const u = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'ui', limit: 110 }))); uiText = JSON.stringify(u.nodes || u); } catch (e) {} }
+    if (!uiText && await slHasDeviceBridge()) { try { const u = await slDeviceAction({ action: 'ui', limit: 110 }); if (u && u.ok) uiText = JSON.stringify(u.nodes || u); } catch (e) {} }
     const ans = await slVisionAsk(userText || '请识别当前屏幕画面并回答用户的问题。', shot, uiText);
     slState.screenLast = ans;
     if (resultEl) resultEl.textContent = ans || '视觉模型没有返回内容';
+    try { if (slState.callActive) slCallRenderStatus(); } catch (e) {}
     if (!quiet && state._screenGlobalThis) {}
     if (!quiet) {
       state.messages.push({ role: 'user', content: userText, ts: Date.now() }, { role: 'assistant', content: ans || '（没有识别到内容）', ts: Date.now() });
@@ -12762,6 +13873,971 @@ async function slScreenAnalyze(userText, quiet) {
   } finally { slState.screenBusy = false; }
 }
 
+/* ============================================================================
+ * 11.2.0 语音模式插件（移植 dsh-voice-mode 思路）：
+ * Edge / 本地 VITS 五音色 / 系统语音 / 自定义 API 统一路由；
+ * 逐句朗读、打断、实时字幕、连续对话、唤醒词、离线包内置下载路径。
+ * ============================================================================ */
+const SL_VP_KEY = 'sl_voice_plugin_v1';
+const SL_VP_EDGE_VOICES = [
+  { key: 'yunxi', name: '云希 · 少年感（大陆）' },
+  { key: 'yunjian', name: '云健 · 浑厚磁性（大陆）' },
+  { key: 'yunyang', name: '云扬 · 新闻播报（大陆）' },
+  { key: 'yunxia', name: '云夏 · 少年儿童（大陆）' },
+  { key: 'yunjianL', name: '云健 · 低沉' },
+  { key: 'yunxiL', name: '云希 · 低沉' },
+  { key: 'yunjhe', name: '云哲 · 台湾国语' },
+  { key: 'wanlung', name: '云龙 · 粤语' },
+  { key: 'brian', name: '布莱恩 · 温和多语言' },
+  { key: 'andrew', name: '安德鲁 · 自然低声' },
+  { key: 'andrewL', name: '安德鲁 · 低沉' },
+  { key: 'william', name: '威廉 · 磁性浑厚' },
+];
+const SL_VP_VITS_SPEAKERS = [
+  { sid: 0, name: '素映雪 · 女声' },
+  { sid: 1, name: '顾念 · 男声' },
+  { sid: 2, name: '傅斯遇 · 女声' },
+  { sid: 3, name: '冰娇 · 男声' },
+  { sid: 4, name: '霸总 · 男声（默认）' },
+];
+const SL_VP_MODEL_REPO = 'csukuangfj/sherpa-onnx-vits-zh-ll';
+const SL_VP_MODEL_DIRNAME = 'vits-zh-ll';
+const SL_VP_DEFAULT_HOST = 'https://hf-mirror.com';
+const SL_VP_MODEL_FILES = [
+  { path: 'model.onnx', subdir: 'vits-zh-ll', big: true },
+  { path: 'tokens.txt', subdir: 'vits-zh-ll' },
+  { path: 'lexicon.txt', subdir: 'vits-zh-ll' },
+  { path: 'G_multisperaker_latest.json', subdir: 'vits-zh-ll' },
+  { path: 'date.fst', subdir: 'vits-zh-ll' },
+  { path: 'phone.fst', subdir: 'vits-zh-ll' },
+  { path: 'number.fst', subdir: 'vits-zh-ll' },
+  { path: 'new_heteronym.fst', subdir: 'vits-zh-ll' },
+  { path: 'dict/hmm_model.utf8', subdir: 'vits-zh-ll/dict' },
+  { path: 'dict/idf.utf8', subdir: 'vits-zh-ll/dict' },
+  { path: 'dict/jieba.dict.utf8', subdir: 'vits-zh-ll/dict' },
+  { path: 'dict/stop_words.utf8', subdir: 'vits-zh-ll/dict' },
+  { path: 'dict/user.dict.utf8', subdir: 'vits-zh-ll/dict' },
+  { path: 'dict/pos_dict/char_state_tab.utf8', subdir: 'vits-zh-ll/dict/pos_dict' },
+  { path: 'dict/pos_dict/prob_emit.utf8', subdir: 'vits-zh-ll/dict/pos_dict' },
+  { path: 'dict/pos_dict/prob_start.utf8', subdir: 'vits-zh-ll/dict/pos_dict' },
+  { path: 'dict/pos_dict/prob_trans.utf8', subdir: 'vits-zh-ll/dict/pos_dict' },
+];
+const SL_VP_PUNCT_DEFAULT = {
+  '。': { mode: 'pause', ms: 340 },
+  '！': { mode: 'pause', ms: 340 },
+  '？': { mode: 'pause', ms: 340 },
+  '；': { mode: 'pause', ms: 240 },
+  '，': { mode: 'pause', ms: 120 },
+  '、': { mode: 'pause', ms: 100 },
+  '：': { mode: 'pause', ms: 160 },
+  '…': { mode: 'pause', ms: 280 },
+  '—': { mode: 'pause', ms: 160 },
+  '\n': { mode: 'pause', ms: 300 },
+};
+const SL_VP_DEFAULTS = {
+  enabled: true,
+  engine: 'edge',
+  edgeVoice: 'yunxi',
+  vitsModel: SL_VP_MODEL_DIRNAME,
+  vitsSid: 4,
+  rate: 1.0,
+  mode: 'toggle',
+  autoSend: true,
+  silenceMs: 900,
+  wakeWord: '',
+  captions: true,
+  // 11.2.0：默认每条 AI 助手回复都自动朗读（原来是仅语音模式）。
+  readAloud: 'always',
+  spokenFormat: true,
+  backchannel: false,
+  modelHost: SL_VP_DEFAULT_HOST,
+  autoAlwaysV2: true,
+  punctRules: SL_VP_PUNCT_DEFAULT,
+};
+function slVpNormalizePunctRules(raw) {
+  const out = {};
+  Object.keys(SL_VP_PUNCT_DEFAULT).forEach(k => {
+    const d = SL_VP_PUNCT_DEFAULT[k];
+    const r = raw && typeof raw === 'object' ? raw[k] : null;
+    let mode = r && ['pause', 'skip', 'read'].includes(r.mode) ? r.mode : d.mode;
+    let ms = r && r.ms != null ? Math.max(0, Math.min(3000, Math.round(Number(r.ms) || 0))) : d.ms;
+    out[k] = { mode, ms };
+  });
+  return out;
+}
+function slVpNormalize(o) {
+  const raw = o && typeof o === 'object' ? o : {};
+  const d = Object.assign({}, SL_VP_DEFAULTS, raw);
+  if (!['edge', 'vits', 'system', 'api'].includes(d.engine)) d.engine = 'edge';
+  if (!['toggle', 'hold', 'once'].includes(d.mode)) d.mode = 'toggle';
+  if (!['voice', 'always', 'manual'].includes(d.readAloud)) d.readAloud = 'always';
+  // 旧版默认「仅语音模式中朗读」升级为默认「每条助手回复自动朗读」；用户主动选过手动则保留。
+  if (!raw.autoAlwaysV2) {
+    if (raw.readAloud === undefined || raw.readAloud === 'voice') d.readAloud = 'always';
+    d.autoAlwaysV2 = true;
+  }
+  d.punctRules = slVpNormalizePunctRules(raw.punctRules);
+  if (!SL_VP_EDGE_VOICES.some(v => v.key === d.edgeVoice)) d.edgeVoice = 'yunxi';
+  d.vitsSid = Math.max(0, Math.min(4, Math.round(Number(d.vitsSid) || 0)));
+  d.rate = clampNumber(d.rate, 0.5, 2, 1);
+  d.silenceMs = Math.round(clampNumber(d.silenceMs, 300, 3000, 900));
+  d.wakeWord = String(d.wakeWord || '').trim();
+  d.enabled = d.enabled !== false;
+  d.autoSend = d.autoSend !== false;
+  d.captions = d.captions !== false;
+  d.spokenFormat = d.spokenFormat !== false;
+  d.backchannel = d.backchannel === true;
+  d.modelHost = String(d.modelHost || SL_VP_DEFAULT_HOST).replace(/\/+$/, '') || SL_VP_DEFAULT_HOST;
+  return d;
+}
+let slVpState = slVpNormalize((() => { try { return JSON.parse(localStorage.getItem(SL_VP_KEY) || '{}'); } catch (e) { return {}; } })());
+let slVpPendingTts = new Map();
+let slVpJobSeq = 0;
+let slVpEpoch = 0;
+let slVpSpeaking = false;
+let slVpDlRunning = false;
+let slVpUploadRunning = false;
+let slVpMicHoldTimer = null;
+let slVpHolding = false;
+let slVpHoldTriggered = false;
+
+function slVpSave() { try { lsSet(SL_VP_KEY, JSON.stringify(slVpState)); } catch (e) {} }
+function slVpGet() { return slVpState; }
+function slVpEdgeLabel(key) { const v = SL_VP_EDGE_VOICES.find(x => x.key === key); return v ? v.name : key; }
+function slVpVitsLabel(sid) { const v = SL_VP_VITS_SPEAKERS.find(x => x.sid === Number(sid)); return v ? v.name : ('音色 ' + sid); }
+function slVpEngineLabel() {
+  const st = slVpState;
+  if (st.engine === 'edge') return 'Edge · ' + slVpEdgeLabel(st.edgeVoice).split(' · ')[0];
+  if (st.engine === 'vits') return '本地 VITS · ' + slVpVitsLabel(st.vitsSid).split(' · ')[0];
+  if (st.engine === 'api') return '自定义 API';
+  return '系统语音';
+}
+function slVpSpeakApiCfg() {
+  const s = state.settings || {};
+  const baseRaw = (($('setTtsApiBase') && $('setTtsApiBase').value.trim()) || s.ttsApiBase || s.apiBase || '').trim();
+  const base = (typeof normalizeApiBase === 'function' ? normalizeApiBase(baseRaw) : baseRaw.replace(/\/+$/, ''));
+  const key = (($('setTtsApiKey') && $('setTtsApiKey').value.trim()) || s.ttsApiKey || s.apiKey || '').trim();
+  const model = (($('setTtsApiModel') && $('setTtsApiModel').value.trim()) || s.ttsApiModel || 'tts-1').trim();
+  const voice = (($('setTtsApiVoice') && $('setTtsApiVoice').value.trim()) || s.ttsApiVoice || 'alloy').trim();
+  return { base, key, model, voice };
+}
+function slVpFillSelects() {
+  const ed = $('vpEdgeVoice');
+  if (ed && !ed.options.length) ed.innerHTML = SL_VP_EDGE_VOICES.map(v => `<option value="${escapeAttr(v.key)}">${escapeHtml(v.name)}</option>`).join('');
+  const vs = $('vpVitsSid');
+  if (vs && !vs.options.length) vs.innerHTML = SL_VP_VITS_SPEAKERS.map(v => `<option value="${v.sid}">${escapeHtml(v.name)}</option>`).join('');
+}
+function slVpPunctLabel(ch) {
+  return ch === '\n' ? '换行' : ch;
+}
+function slVpRenderPunctRules() {
+  const host = $('vpPunctRules'); if (!host) return;
+  const rules = slVpState.punctRules || slVpNormalizePunctRules();
+  host.innerHTML = Object.keys(SL_VP_PUNCT_DEFAULT).map(ch => {
+    const r = rules[ch] || SL_VP_PUNCT_DEFAULT[ch];
+    const key = escapeAttr(ch);
+    const label = escapeHtml(slVpPunctLabel(ch));
+    const sel = (v, t) => `<option value="${v}"${r.mode === v ? ' selected' : ''}>${t}</option>`;
+    return `<div class="vp-punct-row" data-punct="${key}" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">` +
+      `<span style="min-width:44px;font-weight:700">${label}</span>` +
+      `<select class="text-input vp-punct-mode" style="max-width:110px;flex:0 0 auto">${sel('pause', '停顿')}${sel('skip', '跳过')}${sel('read', '连读')}</select>` +
+      `<input class="text-input vp-punct-ms" type="number" min="0" max="3000" step="20" value="${Number(r.ms) || 0}" style="max-width:92px;flex:0 0 auto" ${r.mode === 'pause' ? '' : 'disabled'}>` +
+      `<span class="muted" style="font-size:11px">毫秒</span></div>`;
+  }).join('');
+  host.querySelectorAll('.vp-punct-row').forEach(row => {
+    const modeEl = row.querySelector('.vp-punct-mode');
+    const msEl = row.querySelector('.vp-punct-ms');
+    if (modeEl && msEl) {
+      modeEl.addEventListener('change', () => { msEl.disabled = modeEl.value !== 'pause'; slVpReadDom(); });
+      msEl.addEventListener('change', () => slVpReadDom());
+    }
+  });
+}
+function slVpUpdatePanels() {
+  const st = slVpState;
+  const ef = $('vpEdgeVoiceField'); if (ef) ef.hidden = st.engine !== 'edge';
+  const vf = $('vpVitsSidField'); if (vf) vf.hidden = st.engine !== 'vits';
+  const ab = $('vpApiBox'); if (ab) ab.hidden = st.engine !== 'api';
+  const ro = $('vpRateOut'); if (ro) ro.textContent = Number(st.rate).toFixed(2);
+  const badge = $('slVoiceBadge'); if (badge) badge.textContent = slVpEngineLabel();
+  const btn = $('tkVoiceBtn'); if (btn) btn.classList.toggle('is-speaking', slVpSpeaking);
+}
+function slVpSyncDom() {
+  slVpFillSelects();
+  const st = slVpState;
+  const set = (id, val) => { const el = $(id); if (el) el.value = val; };
+  const chk = (id, val) => { const el = $(id); if (el) el.checked = !!val; };
+  const eng = $('vpEngine'); if (eng) eng.value = st.engine;
+  const mode = $('vpMode'); if (mode) mode.value = st.mode;
+  const ev = $('vpEdgeVoice'); if (ev) ev.value = st.edgeVoice;
+  const vs = $('vpVitsSid'); if (vs) vs.value = String(st.vitsSid);
+  const rate = $('vpRate'); if (rate) rate.value = String(st.rate);
+  const sil = $('vpSilence'); if (sil) sil.value = String(st.silenceMs);
+  const ra = $('vpReadAloud'); if (ra) ra.value = st.readAloud;
+  const wk = $('vpWake'); if (wk) wk.value = st.wakeWord;
+  chk('vpAutoSend', st.autoSend); chk('vpCaptions', st.captions); chk('vpSpoken', st.spokenFormat); chk('vpBackchannel', st.backchannel);
+  chk('slCallAutoSend', st.autoSend); chk('slCallShowText', st.captions);
+  const mu = $('vpModelUrl'); if (mu) mu.textContent = `${st.modelHost}/${SL_VP_MODEL_REPO}/resolve/main/`;
+  const mp = $('vpModelPath'); if (mp) mp.textContent = `/data/data/silong.gay/files/models/tts/${SL_VP_MODEL_DIRNAME}`;
+  try { slVpRenderPunctRules(); } catch (e) {}
+  slVpUpdatePanels();
+  slVpRefreshModelStatus();
+  try { slCallRenderStatus(); } catch (e) {}
+}
+function slVpReadDom() {
+  const st = slVpState;
+  const val = id => { const el = $(id); return el ? el.value : ''; };
+  const chk = id => { const el = $(id); return !!(el && el.checked); };
+  const eng = val('vpEngine'); if (['edge', 'vits', 'system', 'api'].includes(eng)) st.engine = eng;
+  const md = val('vpMode'); if (['toggle', 'hold', 'once'].includes(md)) st.mode = md;
+  const ev = val('vpEdgeVoice'); if (SL_VP_EDGE_VOICES.some(v => v.key === ev)) st.edgeVoice = ev;
+  const vs = val('vpVitsSid'); if (vs !== '') st.vitsSid = clampNumber(vs, 0, 4, 4);
+  const rt = val('vpRate'); if (rt !== '') st.rate = clampNumber(rt, 0.5, 2, 1);
+  const sil = val('vpSilence'); if (sil !== '') st.silenceMs = Math.round(clampNumber(sil, 300, 3000, 900));
+  const ra = val('vpReadAloud'); if (['voice', 'always', 'manual'].includes(ra)) st.readAloud = ra;
+  st.wakeWord = String(val('vpWake') || '').trim();
+  if ($('vpAutoSend')) st.autoSend = chk('vpAutoSend');
+  if ($('vpCaptions')) st.captions = chk('vpCaptions');
+  const cas = $('slCallAutoSend'); if (cas) cas.checked = st.autoSend;
+  const cst = $('slCallShowText'); if (cst) cst.checked = st.captions;
+  if ($('vpSpoken')) st.spokenFormat = chk('vpSpoken');
+  if ($('vpBackchannel')) st.backchannel = chk('vpBackchannel');
+  // 11.2.0：读取标点处理规则（每个标点可设停顿毫秒 / 跳过 / 连读）。
+  const prHost = $('vpPunctRules');
+  if (prHost) {
+    const rules = {};
+    prHost.querySelectorAll('.vp-punct-row').forEach(row => {
+      const ch = row.getAttribute('data-punct');
+      if (!ch) return;
+      const modeEl = row.querySelector('.vp-punct-mode');
+      const msEl = row.querySelector('.vp-punct-ms');
+      rules[ch] = {
+        mode: modeEl && ['pause', 'skip', 'read'].includes(modeEl.value) ? modeEl.value : 'pause',
+        ms: msEl ? Math.max(0, Math.min(3000, Math.round(Number(msEl.value) || 0))) : 0,
+      };
+    });
+    if (Object.keys(rules).length) st.punctRules = rules;
+  }
+  slVpState = slVpNormalize(st);
+  slVpSave();
+  slVpUpdatePanels();
+  if (slState && slState.callActive) { slState.callShowText = !!slVpState.captions; const cb = $('slCallShowText'); if (cb) cb.checked = slState.callShowText; }
+  if (state && state.settings) {
+    state.settings.ttsMode = slVpState.engine === 'api' ? 'api' : (slVpState.engine === 'system' ? 'offline' : 'offline');
+    state.settings.ttsRate = slVpState.rate;
+    try { writeSettings(); } catch (e) {}
+  }
+}
+async function slVpLocalServiceBase() {
+  if (slHasNativeHost()) return (typeof nativeOrigin === 'function') ? nativeOrigin() : '';
+  const base = await slDiscoverLocalBridge(false);
+  return base || '';
+}
+let slVpStatusSeq = 0;
+async function slVpRefreshModelStatus() {
+  const el = $('vpModelStatus'); if (!el) return;
+  const seq = ++slVpStatusSeq;
+  const base = await slVpLocalServiceBase();
+  if (seq !== slVpStatusSeq) return;
+  if (!base) {
+    el.textContent = '网页版未检测到同一台手机上的本机服务：请打开巳泷资源库 APP（保持运行），网页版即可自动读取同一份本地语音模型；未检测到本机服务时网页使用浏览器系统语音或自定义 TTS API。';
+    return;
+  }
+  try {
+    const res = await slDeviceAction({ action: 'tts_model_status', modelId: SL_VP_MODEL_DIRNAME });
+    if (seq !== slVpStatusSeq) return;
+    if (!res || res.ok === false) {
+      el.textContent = '读取离线语音包状态失败：' + ((res && (res.error || res.message)) || '本机服务不可用');
+      return;
+    }
+    if (res.ready) {
+      const mb = res.size ? ` · ${(res.size / 1024 / 1024).toFixed(1)}MB` : '';
+      const loadLabel = res.loaded ? ' · 已自动加载并保持常驻' : (res.warming ? ' · 正在后台自动加载' : ' · 已自动检测，正在加载');
+      el.textContent = `离线语音包已就绪${mb}${res.hasDict ? ' · 词典已下载' : ' · 未发现 dict 词典'}${loadLabel} · 含 5 个音色，刷新或重进无需重新上传。`;
+      if (!res.loaded && !res.warming) {
+        try { slDeviceAction({ action: 'tts_warm', modelId: SL_VP_MODEL_DIRNAME }).catch(() => {}); } catch (e) {}
+      }
+    } else {
+      el.textContent = `离线语音包未就绪（缺少：${(res && res.missing) || 'model.onnx / tokens.txt / lexicon.txt'}）。点下方按钮从内置 hf-mirror 路径下载，或在下方直接上传本地模型文件（上传后长期保留，刷新/重进自动加载）。`;
+    }
+    if (res && res.dir) { const mp = $('vpModelPath'); if (mp) mp.textContent = res.dir; }
+  } catch (e) {
+    if (seq !== slVpStatusSeq) return;
+    el.textContent = '读取离线语音包状态失败：' + (e && e.message ? e.message : e);
+  }
+}
+function slVpSetProgress(done, total, label) {
+  const box = $('vpDownloadProgress'), bar = $('vpDownloadBar'), st = $('vpModelStatus');
+  if (box) box.hidden = false;
+  if (bar) bar.style.width = `${Math.max(0, Math.min(100, total > 0 ? done / total * 100 : 0))}%`;
+  if (st && label) st.textContent = label;
+}
+async function slVpDownloadModel() {
+  if (slVpDlRunning) { showToast('离线语音包正在下载，请稍候', 2200); return; }
+  const base = await slVpLocalServiceBase();
+  if (!base) { showToast('网页版未检测到手机本机服务：请先打开巳泷资源库 APP（保持运行），或直接在 APP 内下载离线语音包', 3600); return; }
+  if (!slVpReadDom) {} // no-op
+  slVpReadDom();
+  slVpDlRunning = true;
+  const btn = $('vpDownloadBtn'); if (btn) btn.disabled = true;
+  const files = SL_VP_MODEL_FILES;
+  const host = slVpState.modelHost || SL_VP_DEFAULT_HOST;
+  const totalBytes = 138 * 1024 * 1024;
+  let doneBytes = 0;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const urls = [
+        `${host}/${SL_VP_MODEL_REPO}/resolve/main/${f.path}`,
+        `https://huggingface.co/${SL_VP_MODEL_REPO}/resolve/main/${f.path}`,
+      ];
+      let ok = false, lastErr = '';
+      for (const url of urls) {
+        try {
+          slVpSetProgress(doneBytes, totalBytes, `正在下载离线语音包 ${i + 1}/${files.length}：${f.path}`);
+          const resp = await fetch(`${base}/api/models/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, kind: 'tts', subdir: f.subdir }) });
+          const j = await resp.json();
+          if (!resp.ok || !j.ok || !j.id) throw new Error(j.error || ('HTTP ' + resp.status));
+          const id = j.id;
+          const t0 = Date.now();
+          while (true) {
+            await new Promise(r => setTimeout(r, 450));
+            const sr = await fetch(`${base}/api/models/download/status?id=${encodeURIComponent(id)}`);
+            const stj = await sr.json();
+            if (!sr.ok || stj.ok === false) throw new Error(stj.error || '下载状态读取失败');
+            const cur = Math.max(0, Number(stj.progress) || 0);
+            const tot = Math.max(0, Number(stj.total) || 0);
+            const remain = Math.max(0, totalBytes - doneBytes);
+            const frac = tot > 0 ? Math.min(1, cur / tot) : 0;
+            slVpSetProgress(doneBytes + Math.min(remain, Math.round((f.big ? 121 * 1024 * 1024 : 8 * 1024 * 1024) * frac)), totalBytes, `正在下载离线语音包 ${i + 1}/${files.length}：${f.path} ${tot > 0 ? Math.round(cur / tot * 100) + '%' : ''}`);
+            if (stj.done) { ok = !!stj.path; doneBytes += f.big ? 121 * 1024 * 1024 : 8 * 1024 * 1024; break; }
+            if (stj.error || stj.status === 'failed' || stj.status === 'cancelled') throw new Error(stj.error || stj.status || '下载失败');
+            if (Date.now() - t0 > 10 * 60 * 1000) throw new Error('下载超时');
+          }
+          if (ok) break;
+        } catch (e) { lastErr = String(e && e.message ? e.message : e); }
+      }
+      if (!ok) throw new Error(`下载 ${f.path} 失败：${lastErr || '未知错误'}`);
+    }
+    slVpSetProgress(totalBytes, totalBytes, '离线语音包下载完成，正在校验…');
+    slVpRefreshModelStatus();
+    showToast('离线语音包已下载完成，可切换到「本地离线 VITS」', 3200);
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e);
+    const st = $('vpModelStatus'); if (st) st.textContent = '下载失败：' + msg;
+    showToast('离线语音包下载失败：' + msg, 4200);
+  } finally {
+    slVpDlRunning = false;
+    if (btn) btn.disabled = false;
+    setTimeout(() => { const b = $('vpDownloadProgress'); if (b) b.hidden = true; }, 2200);
+  }
+}
+function slVpUploadXhr(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.timeout = 30 * 60 * 1000;
+      xhr.upload.onprogress = (ev) => { if (onProgress && ev && ev.lengthComputable) { try { onProgress(ev.loaded); } catch (e) {} } };
+      xhr.onload = () => {
+        let j = null;
+        try { j = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300 && j && j.ok) resolve(j);
+        else reject(new Error((j && j.error) || ('HTTP ' + xhr.status)));
+      };
+      xhr.onerror = () => reject(new Error('网络错误或连接中断'));
+      xhr.ontimeout = () => reject(new Error('上传超时'));
+      xhr.onabort = () => reject(new Error('上传已取消'));
+      xhr.send(file);
+    } catch (e) { reject(e); }
+  });
+}
+function slVpUploadTarget(file) {
+  const name = String(file && file.name || '');
+  const low = name.toLowerCase();
+  const exts = ['.onnx', '.txt', '.json', '.fst', '.utf8', '.bin', '.model'];
+  if (!exts.some(e => low.endsWith(e))) return null;
+  const rel = String(file.webkitRelativePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  let p = rel && rel.includes('/') ? rel : name;
+  if (p.includes('/')) {
+    const parts = p.split('/').filter(Boolean);
+    if (parts[0] === 'vits-zh-ll') parts.shift();
+    else if (parts.length > 2) parts.shift();
+    if (parts[0] === 'vits-zh-ll') parts.shift();
+    p = parts.join('/');
+  }
+  const base = (p.split('/').pop() || name).toLowerCase();
+  const posNames = ['char_state_tab.utf8', 'prob_emit.utf8', 'prob_start.utf8', 'prob_trans.utf8'];
+  const dictNames = ['hmm_model.utf8', 'idf.utf8', 'jieba.dict.utf8', 'stop_words.utf8', 'user.dict.utf8'];
+  let subdir = 'vits-zh-ll';
+  if (p.startsWith('dict/pos_dict/') || posNames.includes(base)) subdir = 'vits-zh-ll/dict/pos_dict';
+  else if (p.startsWith('dict/') || dictNames.includes(base)) subdir = 'vits-zh-ll/dict';
+  return { name: name.replace(/[\\/:*?"<>|]/g, '_'), subdir };
+}
+async function slVpUploadFileList(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  if (slVpUploadRunning) { showToast('本地语音文件正在上传，请稍候', 2200); return; }
+  const base = await slVpLocalServiceBase();
+  if (!base) { showToast('网页版上传本地语音文件需要同一台手机打开巳泷资源库 APP（本机服务），或直接在 APP 内上传', 3800); return; }
+  slVpUploadRunning = true;
+  const hint = $('vpUploadHint');
+  const total = files.reduce((a, f) => a + (Number(f.size) || 0), 0) || 1;
+  let done = 0, uploaded = 0, skipped = 0, lastDir = '';
+  try {
+    if (files.length === 1 && /\.zip$/i.test(files[0].name || '')) {
+      const f = files[0];
+      slVpSetProgress(0, total, `正在上传语音压缩包：${f.name}`);
+      const url = `${base}/api/models/upload-tts?name=${encodeURIComponent(f.name)}&zip=1`;
+      const j = await slVpUploadXhr(url, f, loaded => slVpSetProgress(loaded, total, `正在上传语音压缩包：${f.name} ${Math.round(loaded / Math.max(1, f.size) * 100)}%`));
+      uploaded = 1; done = total; lastDir = j.dir || '';
+    } else {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        if (/\.zip$/i.test(f.name || '')) { skipped++; done += Number(f.size) || 0; continue; }
+        const info = slVpUploadTarget(f);
+        if (!info) { skipped++; done += Number(f.size) || 0; continue; }
+        slVpSetProgress(done, total, `正在上传本地语音文件 ${i + 1}/${files.length}：${info.name}`);
+        const url = `${base}/api/models/upload-tts?name=${encodeURIComponent(info.name)}&subdir=${encodeURIComponent(info.subdir)}`;
+        const j = await slVpUploadXhr(url, f, loaded => slVpSetProgress(done + loaded, total, `正在上传本地语音文件 ${i + 1}/${files.length}：${info.name} ${Math.round(loaded / Math.max(1, f.size) * 100)}%`));
+        uploaded++; done += Number(f.size) || 0; lastDir = j.dir || lastDir;
+      }
+    }
+    if (!uploaded) throw new Error('没有可上传的语音模型文件（支持 .onnx/.txt/.json/.fst/.utf8 或 ZIP 压缩包）');
+    slVpSetProgress(total, total, '本地语音文件已上传并保存，正在自动加载…');
+    try { slDeviceAction({ action: 'tts_warm', modelId: slVpState.vitsModel || SL_VP_MODEL_DIRNAME }).catch(() => {}); } catch (e) {}
+    setTimeout(() => { try { slVpRefreshModelStatus(); } catch (e) {} }, 700);
+    if (hint) hint.textContent = `已上传 ${uploaded} 个文件${skipped ? `，跳过 ${skipped} 个不支持的文件` : ''}，已保存到应用私有目录，刷新或重启无需重新上传。模型目录：${lastDir || '/data/data/silong.gay/files/models/tts/vits-zh-ll'}`;
+    showToast('本地语音文件已上传并保存，刷新或重进会自动加载', 3600);
+    setTimeout(async () => {
+      try {
+        const st = await slDeviceAction({ action: 'tts_model_status', modelId: slVpState.vitsModel || SL_VP_MODEL_DIRNAME });
+        if (!st || st.ok === false) return;
+        if (st.ready) {
+          if (hint) hint.textContent += '（已校验：模型文件完整，重启后仍会常驻自动加载）';
+          showToast('离线语音模型已校验就绪，已永久保存', 2800);
+          try { slDeviceAction({ action: 'tts_warm', modelId: slVpState.vitsModel || SL_VP_MODEL_DIRNAME }).catch(() => {}); } catch (e) {}
+        } else if (st.missing) {
+          const msg = `已上传 ${uploaded} 个文件，但还缺：${st.missing}；补齐其余文件后即可离线朗读，已上传的文件不会丢。`;
+          if (hint) hint.textContent = msg;
+          showToast(msg, 4200);
+        }
+      } catch (e) {}
+    }, 900);
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e);
+    if (hint) hint.textContent = '上传失败：' + msg;
+    showToast('上传本地语音文件失败：' + msg, 4200);
+  } finally {
+    slVpUploadRunning = false;
+    setTimeout(() => { const b = $('vpDownloadProgress'); if (b && !slVpDlRunning) b.hidden = true; }, 2200);
+    const uf = $('vpUploadFiles'); if (uf) { try { uf.value = ''; } catch (e) {} }
+    const ud = $('vpUploadDir'); if (ud) { try { ud.value = ''; } catch (e) {} }
+  }
+}
+function slVpNumZh(n) {
+  n = Math.max(0, Math.min(99999999, Math.round(Number(n) || 0)));
+  if (n === 0) return '零';
+  const D = '零一二三四五六七八九', U = ['', '十', '百', '千', '万'];
+  let s = '', zero = false, unit = 0;
+  while (n > 0) {
+    const d = n % 10;
+    if (d === 0) { if (s && !zero) { s = '零' + s; zero = true; } }
+    else { s = D[d] + U[unit] + s; zero = false; }
+    n = Math.floor(n / 10); unit++;
+  }
+  return s.replace(/^一十/, '十').replace(/零+$/, '');
+}
+function slVpCleanSpoken(text) {
+  let t = String(text || '');
+  if (!slVpState.spokenFormat) return t;
+  t = t.replace(/```[\s\S]*?```/g, ' 代码块 ').replace(/`([^`]+)`/g, '$1');
+  t = t.replace(/https?:\/\/\S+/gi, ' 链接 ');
+  t = t.replace(/(\d+(?:\.\d+)?)\s*%/g, (m, a) => '百分之' + (a.includes('.') ? a.replace('.', '点') : slVpNumZh(a)));
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:℃|°C)/gi, (m, a) => (a.includes('.') ? a.replace('.', '点') : slVpNumZh(a)) + '摄氏度');
+  t = t.replace(/(\d+)\s*(?:km|公里)/gi, (m, a) => slVpNumZh(a) + '公里');
+  t = t.replace(/(\d+)\s*(?:kg|公斤)/gi, (m, a) => slVpNumZh(a) + '公斤');
+  t = t.replace(/\b(\d{3,})\b/g, (m, a) => slVpNumZh(a));
+  t = t.replace(/[#*_>`~\[\]()]/g, ' ').replace(/[ \t\f\v]+/g, ' ').replace(/ *\n+ */g, '\n').trim();
+  return t;
+}
+function slVpSplitSpeech(text) {
+  const full = slVpPrepareSpeechText(text);
+  if (!full) return [];
+  const out = [];
+  let cur = '';
+  const hard = '。！？!?；;\n';
+  const soft = '，,、：:';
+  const maxLen = 72;
+  for (let i = 0; i < full.length; i++) {
+    const c = full[i];
+    if (c === '\n' && !cur.trim()) continue;
+    cur += c;
+    const len = cur.trim().length;
+    if ((hard.includes(c) && len >= 2) || (soft.includes(c) && len >= 16) || len >= maxLen) {
+      const t = cur.trim(); if (t) out.push({ text: t, pauseMs: 0 });
+      cur = '';
+    }
+  }
+  const tail = cur.trim(); if (tail) out.push({ text: tail, pauseMs: 0 });
+  return out.length ? out : [{ text: full, pauseMs: 0 }];
+}
+// 兼容旧调用名
+function slVpSplitSentences(text) { return slVpSplitSpeech(text).map(x => x.text); }
+function slVpSleep(ms) { return new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(3000, Number(ms) || 0)))); }
+function slVpWaitTts(jobId, timeoutMs) {
+  return new Promise(resolve => {
+    let done = false;
+    const timer = setTimeout(() => { if (!done) { done = true; slVpPendingTts.delete(jobId); resolve({ ok: false, message: '语音播报超时' }); } }, timeoutMs);
+    slVpPendingTts.set(jobId, d => { if (done) return; done = true; clearTimeout(timer); slVpPendingTts.delete(jobId); resolve(d || { ok: true }); });
+  });
+}
+function slVpOnTtsDone(d) {
+  const data = d && typeof d === 'object' ? d : {};
+  try {
+    if (data.jobId && slVpPendingTts.has(data.jobId)) { const fn = slVpPendingTts.get(data.jobId); slVpPendingTts.delete(data.jobId); fn(data); return; }
+    if (slVpPendingTts.has('__system')) { const fn = slVpPendingTts.get('__system'); slVpPendingTts.delete('__system'); fn(data); }
+    if (slVpPendingTts.has('__any')) { const fn = slVpPendingTts.get('__any'); slVpPendingTts.delete('__any'); fn(data); }
+  } catch (e) {}
+}
+function slVpRemoteStop() {
+  if (slHasNativeHost()) return;
+  const fire = (base) => {
+    if (!base) return;
+    try {
+      fetch(base + '/api/device/action', {
+        method: 'POST', mode: 'cors', keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'tts_stop' }),
+      }).catch(() => {});
+    } catch (e) {}
+  };
+  if (slLocalBridgeBase) { fire(slLocalBridgeBase); return; }
+  try { slDiscoverLocalBridge(false).then(base => { if (base) fire(base); }).catch(() => {}); } catch (e) {}
+}
+function slVpStopPlayback() {
+  slVpSpeaking = false;
+  try { slVpPendingTts.forEach(fn => { try { fn({ ok: false, cancelled: true, message: '已停止' }); } catch (e) {} }); } catch (e) {}
+  slVpPendingTts.clear();
+  try { if (window.Android) { if (typeof window.Android.ttsStop === 'function') window.Android.ttsStop(); if (typeof window.Android.systemTtsStop === 'function') window.Android.systemTtsStop(); if (typeof window.Android.deviceAction === 'function') window.Android.deviceAction(JSON.stringify({ action: 'tts_stop' })); } } catch (e) {}
+  try { slVpRemoteStop(); } catch (e) {}
+  try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+  try { if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; } } catch (e) {}
+  try { if (slState.callAudio) { slState.callAudio.pause(); slState.callAudio = null; } } catch (e) {}
+  slVpUpdatePanels();
+}
+function slVpStopAll() {
+  slVpStopPlayback();
+  slVpEpoch++;
+  slVpSpeaking = false;
+  try { if (slState.callResolveTts) { const r = slState.callResolveTts; slState.callResolveTts = null; r(); } } catch (e) {}
+  if (!slState.callActive) slVoiceBarHide();
+  slVpUpdatePanels();
+}
+let slVpBrowserVoice = '';
+function slVpPickBrowserVoice() {
+  try {
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!slVpBrowserVoice || !voices.some(v => (v.voiceURI || v.name) === slVpBrowserVoice)) {
+      const pref = String((state.settings && state.settings.ttsVoice) || '');
+      const v = voices.find(x => (x.voiceURI || x.name) === pref)
+        || voices.find(x => /^zh[-_]CN/i.test(x.lang))
+        || voices.find(x => /^zh/i.test(x.lang))
+        || voices[0] || null;
+      slVpBrowserVoice = v ? (v.voiceURI || v.name) : '';
+    }
+    return voices.find(v => (v.voiceURI || v.name) === slVpBrowserVoice) || null;
+  } catch (e) { return null; }
+}
+function slVpSystemSpeak(text) {
+  return new Promise(resolve => {
+    let done = false;
+    const ms = Math.min(90000, 6000 + text.length * 260);
+    const finish = (r) => { if (done) return; done = true; clearTimeout(timer); if (slVpPendingTts.has('__system')) slVpPendingTts.delete('__system'); resolve(r || { ok: true }); };
+    const timer = setTimeout(() => finish({ ok: true, timeout: true }), ms + 1800);
+    if (window.Android && typeof window.Android.systemTtsSpeak === 'function') {
+      slVpPendingTts.set('__system', d => finish(d && d.ok === false ? { ok: false, message: d.message || '系统语音失败' } : { ok: true }));
+      try { window.Android.systemTtsSpeak(text); } catch (e) { finish({ ok: false, message: String(e && e.message ? e.message : e) }); }
+      return;
+    }
+    if ('speechSynthesis' in window) {
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        const voice = slVpPickBrowserVoice();
+        if (voice) u.voice = voice;
+        u.lang = (voice && voice.lang) || 'zh-CN';
+        u.rate = slVpState.rate || 1;
+        u.onend = () => finish({ ok: true });
+        u.onerror = () => finish({ ok: false, message: '浏览器语音播放失败' });
+        window.speechSynthesis.cancel();
+        setTimeout(() => { try { window.speechSynthesis.speak(u); } catch (e) { finish({ ok: false, message: String(e && e.message ? e.message : e) }); } }, 30);
+        return;
+      } catch (e) {}
+    }
+    finish({ ok: false, message: '当前设备没有可用的系统语音' });
+  });
+}
+async function slVpSpeakApi(text) {
+  const cfg = slVpSpeakApiCfg();
+  if (!cfg.base) throw new Error('请先在「语音设置」里填写 TTS API 地址，或切换到 Edge / 系统语音');
+  const headers = { 'Content-Type': 'application/json' };
+  if (cfg.key) headers.Authorization = `Bearer ${cfg.key}`;
+  let res;
+  try {
+    res = await fetch(`${cfg.base}/audio/speech`, { method: 'POST', headers, body: JSON.stringify({ model: cfg.model || 'tts-1', input: text, voice: cfg.voice || 'alloy', response_format: 'mp3' }) });
+  } catch (e) { throw new Error('请求 TTS API 失败：可能是跨域或网络不可达'); }
+  if (!res.ok) { const detail = await readApiErrorText(res); throw new Error(friendlyApiError(res.status, detail)); }
+  const blob = await res.blob();
+  if (!blob.size) throw new Error('TTS API 返回空音频');
+  const url = URL.createObjectURL(blob);
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (r) => { if (done) return; done = true; URL.revokeObjectURL(url); if (state.ttsAudioUrl === url) state.ttsAudioUrl = ''; resolve(r); };
+    try {
+      const a = new Audio(url);
+      state.ttsAudio = a; state.ttsAudioUrl = url;
+      a.onended = () => finish({ ok: true });
+      a.onerror = () => reject(new Error('音频播放失败'));
+      a.play().catch(err => reject(new Error('自动播放被拦截：' + (err && err.message ? err.message : err))));
+    } catch (e) { finish({ ok: false, message: String(e && e.message ? e.message : e) }); }
+  });
+}
+async function slVpSpeakNative(text, engine) {
+  const jobId = 'vp' + (++slVpJobSeq);
+  const payload = { action: 'tts_speak', engine, text, jobId, voice: slVpState.edgeVoice, modelId: slVpState.vitsModel, sid: slVpState.vitsSid, rate: slVpState.rate, speed: slVpState.rate };
+  const r = JSON.parse(window.Android.deviceAction(JSON.stringify(payload)));
+  if (!r || !r.ok) throw new Error((r && (r.error || r.message)) || '语音引擎启动失败');
+  // 11.5.0：原生边合成边播；轮询 tts_status 直到队列播完（不依赖可能丢失的 ttsDone 事件）
+  const t0 = Date.now();
+  const limit = 24000 + Math.min(300000, String(text || '').length * 520);
+  let errMsg = '', offline = 0, sawStatus = false;
+  while (Date.now() - t0 < limit) {
+    await slVpSleep(140);
+    let st = null;
+    try { st = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'tts_status' }))); } catch (e) { st = null; }
+    if (!st || st.ok === false) { offline++; if (offline >= 4) break; continue; }
+    offline = 0; sawStatus = true;
+    if (typeof st.synthesizing !== 'boolean') break; // 旧版热更没有该字段，退回事件等待
+    if (st.lastJobId === jobId) {
+      if (st.error && st.synthesizing) errMsg = String(st.error);
+      if (!st.playing && !st.synthesizing) {
+        if (st.lastJobOk === false) return { ok: false, message: st.error || errMsg || '语音播报失败' };
+        return { ok: true };
+      }
+    }
+  }
+  if (sawStatus && errMsg) return { ok: false, message: errMsg };
+  return slVpWaitTts(jobId, 6000);
+}
+async function slVpSpeakBridge(text, engine, myEpoch) {
+  const jobId = 'vp' + (++slVpJobSeq);
+  const payload = { action: 'tts_speak', engine, text, jobId, voice: slVpState.edgeVoice, modelId: slVpState.vitsModel, sid: slVpState.vitsSid, rate: slVpState.rate, speed: slVpState.rate };
+  const r = await slDeviceAction(payload);
+  if (!r || !r.ok) throw new Error((r && (r.error || r.message)) || '语音引擎启动失败');
+  const t0 = Date.now();
+  const limit = 18000 + Math.min(180000, text.length * 420);
+  let offline = 0;
+  while (Date.now() - t0 < limit) {
+    if (myEpoch != null && myEpoch !== slVpEpoch) return { ok: false, cancelled: true };
+    await slVpSleep(160);
+    if (myEpoch != null && myEpoch !== slVpEpoch) return { ok: false, cancelled: true };
+    const st = await slDeviceAction({ action: 'tts_status' });
+    if (!st || st.ok === false) {
+      offline++;
+      if (offline >= 3) return { ok: false, message: '本机服务连接中断' };
+      continue;
+    }
+    offline = 0;
+    if (st.lastJobId === jobId && !st.playing && !st.synthesizing) {
+      if (st.lastJobOk === false) return { ok: false, message: st.error || '语音播报失败' };
+      return { ok: true };
+    }
+  }
+  return { ok: false, message: '语音播报超时' };
+}
+let slVpNoHostWarned = false;
+async function slVpSpeakOne(text, opts) {
+  opts = opts || {};
+  const engine = opts.engine || slVpState.engine;
+  const my = opts.epoch == null ? slVpEpoch : opts.epoch;
+  if (!text || !String(text).trim()) return { ok: true };
+  if (my !== slVpEpoch) return { ok: false, cancelled: true };
+  const nativeHost = slHasNativeHost();
+  const bridgeBase = nativeHost ? '' : await slDiscoverLocalBridge(false);
+  if (my !== slVpEpoch) return { ok: false, cancelled: true };
+  if (engine === 'api') {
+    try { return await slVpSpeakApi(text); } catch (e) { return { ok: false, message: String(e && e.message ? e.message : e) }; }
+  }
+  if (engine === 'edge' || engine === 'vits') {
+    if (nativeHost) {
+      let last = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (my !== slVpEpoch) return { ok: false, cancelled: true };
+        try { const r = await slVpSpeakNative(text, engine); if (r && r.ok) return r; last = r || {}; }
+        catch (e) { last = { ok: false, message: String(e && e.message ? e.message : e) }; }
+        if (my !== slVpEpoch) return { ok: false, cancelled: true };
+        if (attempt === 0) await slVpSleep(260);
+      }
+      return { ok: false, message: (last && (last.message || last.error)) || '所选音色朗读失败' };
+    }
+    if (bridgeBase) {
+      let last = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (my !== slVpEpoch) return { ok: false, cancelled: true };
+        try { const r = await slVpSpeakBridge(text, engine, my); if (r && (r.ok || r.cancelled)) return r; last = r || {}; }
+        catch (e) { last = { ok: false, message: String(e && e.message ? e.message : e) }; }
+        if (my !== slVpEpoch) return { ok: false, cancelled: true };
+        if (attempt === 0) await slVpSleep(260);
+      }
+      return { ok: false, message: (last && last.message) || '所选音色朗读失败' };
+    }
+    if (!slVpNoHostWarned) { slVpNoHostWarned = true; try { showToast('网页版未检测到手机本机服务，本次改用浏览器系统语音朗读', 3200); } catch (e) {} }
+    return await slVpSystemSpeak(text);
+  }
+  return await slVpSystemSpeak(text);
+}
+function slVpSetCaption(stateText, text, mode, live) {
+  if (stateText) slVoiceBar(stateText, text || '', !!live, mode === 'speak');
+}
+function slVpPrepareSpeechText(text) {
+  const clean = slVpCleanSpoken(text);
+  if (!clean) return '';
+  const rules = slVpState.punctRules || slVpNormalizePunctRules();
+  let out = '';
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const key = ch === '\r' ? '\n' : ch;
+    const rule = rules[key];
+    if (rule) {
+      if (rule.mode === 'skip') continue;
+      out += ch; // pause/read 都保留原标点，由同一个音色自然停顿并一次读完
+      continue;
+    }
+    out += ch;
+  }
+  return out.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+async function slVpSpeakQueue(text, opts) {
+  opts = opts || {};
+  const full = slVpPrepareSpeechText(text);
+  if (!full) return { ok: true, empty: true };
+  slVpStopPlayback();
+  const my = ++slVpEpoch;
+  slVpSpeaking = true;
+  slVpUpdatePanels();
+  const caption = `正在朗读：${full.slice(0, 90)}${full.length > 90 ? '…' : ''}`;
+  slVpSetCaption(slState.callActive ? 'AI 正在说' : '正在朗读', full, 'speak', true);
+  if (slState.callActive && slVpState.captions) slCallShowLive('AI：' + full);
+  // 应用内/本机桥：整段交给原生，由原生按句一边合成一边播放；纯浏览器：按句拆开依次播放
+  const engine = opts.engine || slVpState.engine;
+  const hasNative = slHasNativeHost();
+  let hasBridge = false;
+  if (!hasNative) { try { hasBridge = !!(await slDiscoverLocalBridge(false)); } catch (e) {} }
+  const nativeStream = (hasNative || hasBridge) && (engine === 'edge' || engine === 'vits');
+  const parts = nativeStream ? [{ text: full }] : slVpSplitSpeech(full);
+  let total = parts.length, failed = 0, cancelled = false, lastMessage = '', okAll = true;
+  for (let i = 0; i < parts.length; i++) {
+    if (my !== slVpEpoch) { cancelled = true; break; }
+    const partText = parts[i].text;
+    if (opts.onSentence) { try { opts.onSentence(partText, i, total); } catch (e) {} }
+    if (!nativeStream) {
+      slVpSetCaption(slState.callActive ? 'AI 正在说' : '正在朗读', partText, 'speak', true);
+      if (slState.callActive && slVpState.captions) slCallShowLive('AI：' + full.slice(0, Math.max(80, full.length)) );
+    }
+    let r;
+    try { r = await slVpSpeakOne(partText, { epoch: my, engine: opts.engine || undefined }); }
+    catch (e) { r = { ok: false, message: String(e && e.message ? e.message : e) }; }
+    if (my !== slVpEpoch) { cancelled = true; break; }
+    if (r && r.cancelled) { cancelled = true; break; }
+    if (!r || r.ok === false) {
+      okAll = false; failed++; lastMessage = (r && r.message) || '所选音色未能播放';
+      break;
+    }
+  }
+  if (!cancelled) {
+    slVpSpeaking = false;
+    slVpUpdatePanels();
+    if (!slState.callActive) slVoiceBarHide();
+  }
+  if (!cancelled && !okAll) {
+    try { if (typeof showToast === 'function') showToast('朗读失败：' + (lastMessage || '所选音色未能播放'), 3400); } catch (e) {}
+  }
+  return { ok: !!(okAll && !cancelled), message: lastMessage, total, failed, cancelled };
+}
+function slVoiceBar(stateText, caption, live, speak) {
+  const bar = $('tkVoiceBar'); if (!bar) return;
+  bar.hidden = false;
+  bar.classList.toggle('is-live', !!live && !speak);
+  bar.classList.toggle('is-speak', !!speak);
+  const st = $('tkVoiceBarState'); if (st) st.textContent = stateText || '语音模式';
+  const tx = $('tkVoiceBarText'); if (tx) tx.textContent = caption || '';
+  const dot = $('tkVoiceDot'); if (dot) dot.className = 'tk-voice-dot';
+}
+function slVoiceBarHide() {
+  const bar = $('tkVoiceBar'); if (!bar) return;
+  bar.hidden = true; bar.classList.remove('is-live', 'is-speak');
+  const tx = $('tkVoiceBarText'); if (tx) tx.textContent = '';
+}
+function slVoiceBarRefresh() {
+  if (slState.callActive) {
+    if (slVpSpeaking) slVoiceBar('AI 正在说', $('tkVoiceBarText') ? $('tkVoiceBarText').textContent : '', false, true);
+    else slVoiceBar('语音模式', slState.callShowText ? '等待你说…' : '', true, false);
+  }
+}
+function slVoiceAutoReadEnabled() { return slVpState.readAloud === 'always'; }
+function slVoiceReadReply(text, opts) {
+  opts = opts || {};
+  const idx = opts.index == null ? -1 : opts.index;
+  if (idx >= 0) { if (state.speakingIndex === idx) { stopSpeaking(); return Promise.resolve(); } stopSpeaking(); state.speakingIndex = idx; refreshSpeakButtons(); }
+  const done = () => { if (idx >= 0 && state.speakingIndex === idx) { state.speakingIndex = -1; refreshSpeakButtons(); } if (opts.onDone) { try { opts.onDone(); } catch (e) {} } };
+  return slVpSpeakQueue(text, opts).then(r => { done(); return r; }).catch(e => { done(); throw e; });
+}
+const slVpAutoReadSeen = new Set();
+function slVpAutoReadKey(text, index) {
+  const m = (state.messages && index >= 0) ? state.messages[index] : null;
+  return [state.activeSessionId || '', index, (m && m.ts) || '', String(text || '').trim().slice(0, 240)].join('|');
+}
+function slVoiceAutoReadReply(text, index) {
+  if (!slVoiceAutoReadEnabled() || !text || !String(text).trim()) return;
+  if (slState.callActive) return;
+  const idx = index == null ? -1 : index;
+  if (idx >= 0 && state.speakingIndex === idx) return;
+  const key = slVpAutoReadKey(text, idx);
+  if (slVpAutoReadSeen.has(key)) return;
+  slVpAutoReadSeen.add(key);
+  if (slVpAutoReadSeen.size > 400) { try { const first = slVpAutoReadSeen.values().next().value; slVpAutoReadSeen.delete(first); } catch (e) {} }
+  slVoiceReadReply(text, { index: idx, caption: true }).catch(() => {});
+}
+function slVoiceTestSpeak() {
+  slVpReadDom();
+  const sample = '你好，我是巳泷酒馆的语音助手，这是当前音色试听。';
+  slVpStopAll();
+  state.speakingIndex = -2;
+  slVoiceReadReply(sample, { index: -2 }).catch(e => { showToast('试听失败：' + (e && e.message ? e.message : e), 3600); }).finally(() => { if (state.speakingIndex === -2) { state.speakingIndex = -1; refreshSpeakButtons(); } });
+}
+function slVpBindUI() {
+  slVpFillSelects();
+  const ids = ['vpEngine', 'vpMode', 'vpEdgeVoice', 'vpVitsSid', 'vpRate', 'vpSilence', 'vpReadAloud', 'vpWake', 'vpAutoSend', 'vpCaptions', 'vpSpoken', 'vpBackchannel'];
+  ids.forEach(id => {
+    const el = $(id); if (!el || el.__vpBound) return; el.__vpBound = true;
+    el.addEventListener('change', () => { slVpReadDom(); });
+    if (el.type === 'range' || el.type === 'number') el.addEventListener('input', () => { const ro = $('vpRateOut'); if (ro && id === 'vpRate') ro.textContent = Number(el.value).toFixed(2); });
+  });
+  const bindClick = (id, fn) => { const el = $(id); if (el && !el.__vpBound) { el.__vpBound = true; el.addEventListener('click', fn); } };
+  bindClick('vpPunctReset', () => {
+    slVpState.punctRules = slVpNormalizePunctRules();
+    slVpSave(); slVpRenderPunctRules();
+    showToast('已恢复默认标点处理', 1600);
+  });
+  bindClick('vpDownloadBtn', () => slVpDownloadModel());
+  bindClick('vpCheckBtn', () => { slVpRefreshModelStatus(); showToast('已刷新离线语音包状态', 1600); });
+  bindClick('vpUploadFilesBtn', () => { const el = $('vpUploadFiles'); if (el) { try { el.value = ''; } catch (e) {} el.click(); } });
+  bindClick('vpUploadDirBtn', () => { const el = $('vpUploadDir'); if (el) { try { el.value = ''; } catch (e) {} el.click(); } });
+  const upFiles = $('vpUploadFiles');
+  if (upFiles && !upFiles.__vpBound) { upFiles.__vpBound = true; upFiles.addEventListener('change', () => { if (upFiles.files && upFiles.files.length) slVpUploadFileList(upFiles.files); }); }
+  const upDir = $('vpUploadDir');
+  if (upDir && !upDir.__vpBound) { upDir.__vpBound = true; upDir.addEventListener('change', () => { if (upDir.files && upDir.files.length) slVpUploadFileList(upDir.files); }); }
+  bindClick('vpOpenVoiceMode', () => { try { closeModal('settings'); } catch (e) {} setWorkMode('call'); setTimeout(() => { try { const p = document.querySelector('.composer-wrap'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (e) {} }, 180); });
+  bindClick('tkVoiceBtn', () => {}); // pointer handlers below
+  bindClick('slCallEntryBtn', () => { try { slCallEntryToggle(); } catch (e) {} });
+  const mic = $('tkVoiceBtn');
+  if (mic && !mic.__vpPointer) {
+    mic.__vpPointer = true;
+    mic.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      slVpHoldTriggered = false; slVpHolding = false;
+      clearTimeout(slVpMicHoldTimer);
+      slVpMicHoldTimer = setTimeout(async () => {
+        slVpHoldTriggered = true; slVpHolding = true;
+        if (currentWorkMode() !== 'call') setWorkMode('call');
+        if (!slState.callActive) { await slCallStart(true); }
+        mic.classList.add('is-active');
+        slCallShowLive('正在听你说，松手发送…');
+        slVoiceBar('按住说话', '松手后自动发送', true, false);
+        try { slSpeechStartCapture(); } catch (err) {}
+      }, 330);
+    });
+    const endHold = (e) => {
+      clearTimeout(slVpMicHoldTimer);
+      if (slVpHoldTriggered) {
+        slVpHoldTriggered = false; slVpHolding = false; mic.classList.remove('is-active');
+        try { if (window.Android && window.Android.speechStop) window.Android.speechStop(); } catch (err) {}
+        try { slStopHotAsr(false); } catch (err) {}
+        try { if (slState.callRecog) { slState.callRecog.stop(); } } catch (err) {}
+        slCallShowLive('正在识别…');
+        if (e && e.pointerType) e.preventDefault();
+        return;
+      }
+      if (!e || e.type === 'pointercancel') return;
+      if (slState.callActive) { slCallStop(); return; }
+      if (currentWorkMode() !== 'call') setWorkMode('call');
+      slCallStart();
+    };
+    mic.addEventListener('pointerup', endHold);
+    mic.addEventListener('pointercancel', endHold);
+    mic.addEventListener('click', (e) => { if (slVpHoldTriggered) { e.preventDefault(); e.stopPropagation(); } });
+  }
+  bindClick('slVoiceInterruptBtn', () => {
+    if (slState.callActive) {
+      slVpStopPlayback();
+      slState.callBusy = false;
+      slCallShowLive('正在听你说…');
+      slVoiceBar('正在聆听', '已打断 AI，请直接说', true, false);
+      slSpeechStartCapture();
+    } else {
+      slCallStart();
+    }
+  });
+  bindClick('slVoiceDraftSendBtn', async () => {
+    const txt = (els.input && els.input.value.trim()) || '';
+    if (!txt) { showToast('输入框里还没有草稿文字', 1800); return; }
+    if (slState.callBusy) { showToast('AI 正在回复，请先点「打断并说」或稍等', 2200); return; }
+    if (!slState.callActive) await slCallStart(true);
+    if (slState.callActive) { if (els.input) els.input.value = ''; slVoiceHandleResult(txt, true); }
+  });
+  bindClick('slVoiceOpenSettings', () => {
+    try { openSettings('voice'); } catch (e) {}
+  });
+  const casEl = $('slCallAutoSend');
+  if (casEl && !casEl.__vpBound) {
+    casEl.__vpBound = true;
+    casEl.addEventListener('change', () => {
+      slVpState.autoSend = !!casEl.checked; slVpSave();
+      const vp = $('vpAutoSend'); if (vp) vp.checked = slVpState.autoSend;
+    });
+  }
+  const cstEl = $('slCallShowText');
+  if (cstEl && !cstEl.__vpBound) {
+    cstEl.__vpBound = true;
+    cstEl.addEventListener('change', () => {
+      slVpState.captions = !!cstEl.checked; slVpSave();
+      const vp = $('vpCaptions'); if (vp) vp.checked = slVpState.captions;
+      if (!slVpState.captions) slCallHideLive();
+    });
+  }
+  const barStop = $('tkVoiceBarStop');
+  if (barStop && !barStop.__vpBound) {
+    barStop.__vpBound = true;
+    barStop.addEventListener('click', () => { if (slState.callActive) slCallStop(); else { slVpStopAll(); stopSpeaking(); slVoiceBarHide(); } });
+  }
+}
+function slVpBoot() {
+  slVpBindUI();
+  slVpSyncDom();
+  // 11.2.1：页面刷新/重进时先停掉上一页面残留的原生朗读，绝不自动重念旧气泡。
+  try { slVpStopPlayback(); } catch (e) {}
+  try {
+    if (!window.__slVpUnloadBound) {
+      window.__slVpUnloadBound = true;
+      const stopOnLeave = () => { try { slVpStopPlayback(); slCallBargeStop(); } catch (e) {} };
+      window.addEventListener('pagehide', stopOnLeave);
+      window.addEventListener('beforeunload', stopOnLeave);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { slVpStopPlayback(); } catch (e) {} } });
+    }
+  } catch (e) {}
+}
+
 /* ---------- 语音通话 ---------- */
 function slVoiceCfg() {
   const s = state.slotAssignments && state.slotAssignments.voice;
@@ -12769,38 +14845,82 @@ function slVoiceCfg() {
   try { const c = JSON.parse(localStorage.getItem('sl_voice_cfg_v1') || 'null'); if (c && (c.endpoint || c.model)) return c; } catch (e) {}
   return null;
 }
+function slVpVoiceReady() {
+  if (window.Android && typeof window.Android.speechStart === 'function') return true;
+  if (window.SpeechRecognition || window.webkitSpeechRecognition) return true;
+  if (window.Android && typeof window.Android.systemTtsSpeak === 'function') return true;
+  if ('speechSynthesis' in window) return true;
+  return false;
+}
 function slCallRenderStatus() {
   const st = document.getElementById('slCallStatus'); if (!st) return;
-  st.textContent = slState.callActive ? '通话中… 请说话，AI 正在听；回复时会自动朗读。' : '未开始通话。开始后可以用语音和 AI 实时对话，AI 会朗读回复。';
+  st.textContent = slState.callActive
+    ? '通话中：直接说话即可，识别后自动发送，AI 会边合成边朗读；可随时开口打断，也可在下方输入框打字聊天。'
+    : '未开始语音通话。点「开始语音通话」后可以直接说话，AI 自动识别、回复并逐句朗读；通话中也可以打字和共享屏幕。';
+  const hero = document.getElementById('slCallHeroState');
+  if (hero) hero.textContent = slState.callActive
+    ? (slState.callBusy ? 'AI 正在思考 / 回复…' : '通话中 · 正在聆听，可直接说话或打字')
+    : '未连接 · 点「开始语音通话」即可直接说话，也可以打字聊天';
+  const av = document.getElementById('slCallAvatar'); if (av) av.classList.toggle('is-live', !!slState.callActive);
   const startBtn = document.getElementById('slCallStartBtn'), stopBtn = document.getElementById('slCallStopBtn');
   if (startBtn) startBtn.hidden = slState.callActive; if (stopBtn) stopBtn.hidden = !slState.callActive;
+  const shareBtn = document.getElementById('slCallShareBtn');
+  if (shareBtn) shareBtn.textContent = slState.screenActive ? '停止共享屏幕' : '共享屏幕';
+  const entry = document.getElementById('slCallEntryBtn');
+  if (entry) { entry.textContent = slState.callActive ? '挂断' : '语音通话'; entry.classList.toggle('is-active', !!slState.callActive); }
+  const shareSt = document.getElementById('slCallShareStatus');
+  if (shareSt) shareSt.textContent = slState.screenActive
+    ? ('屏幕共享中' + (slState.screenLast ? ' · ' + String(slState.screenLast).slice(0, 120) : ' · AI 正在实时看屏'))
+    : '共享屏幕未开启：点「共享屏幕」后 AI 在通话里也能看到当前画面。';
   slRenderMediaNeed('voice');
-  const need = document.getElementById('slCallNeed'); if (need) { const hasLlm = hasConnection(); const hasVoice = !!slVoiceCfg() || !!(window.Android && window.Android.systemTtsSpeak); need.textContent = hasLlm && hasVoice ? '✓ 大语言模型 + 语音已就绪' : `缺少：${!hasLlm ? '大语言模型 ' : ''}${!hasVoice ? '语音模型' : ''}`; need.classList.toggle('is-ok', hasLlm && hasVoice); need.classList.toggle('is-missing', !(hasLlm && hasVoice)); }
-}
-async function slCallStart() {
-  if (slState.callActive) return;
-  if (!hasConnection()) { slMissingModel('chat', '打电话需要先装上大语言模型（聊天模型）。点「前往下载模型」下载加载，或配置 API 后再回来开始通话。'); return; }
-  if (!slVoiceCfg()) {
-    if (window.Android && typeof window.Android.systemTtsSpeak === 'function') {
-      const useSys = await slRiskConfirm('未配置语音模型', '还没有装入语音模型。可以先用手机系统自带的语音播报进行通话（能听能说），也可以取消后去「模型与引擎」配置 Kokoro / CosyVoice2 等语音模型获得更自然的声音。', '使用系统语音');
-      if (!useSys) { slOpenModelFor('voice'); return; }
-    } else { slMissingModel('voice', '打电话需要先装上语音模型。点「前往下载模型」选择 Kokoro / CosyVoice2 等条目并配置语音接口，装好后再回来开始通话。'); return; }
+  const need = document.getElementById('slCallNeed');
+  if (need) {
+    const hasLlm = hasConnection();
+    const hasVoice = slVpVoiceReady();
+    const badge = document.getElementById('slVoiceBadge');
+    if (badge) badge.textContent = slVpEngineLabel();
+    need.innerHTML = hasLlm && hasVoice
+      ? `${tkIcon('check')} 大语言模型与语音已就绪 · 当前音色：${escapeHtml(slVpEngineLabel())} · 模式：${slVpState.mode === 'toggle' ? '单击连续对话' : slVpState.mode === 'hold' ? '按住说话' : '单次对话'}`
+      : `缺少：${!hasLlm ? '大语言模型 ' : ''}${!hasVoice ? '语音能力' : ''}`;
+    need.classList.toggle('is-ok', hasLlm && hasVoice);
+    need.classList.toggle('is-missing', !(hasLlm && hasVoice));
   }
-  slState.callActive = true; slCallRenderStatus();
+  slVpUpdatePanels();
+}
+async function slCallEntryToggle() {
+  if (slState.callActive) { slCallStop(); return; }
+  if (currentWorkMode() !== 'call') setWorkMode('call');
+  slCallStart();
+}
+function slCallStart(fromHold) {
+  if (slState.callActive) return;
+  if (!hasConnection()) { slMissingModel('chat', '语音对话需要先装上大语言模型（聊天模型）。点「前往下载模型」下载加载，或配置 API 后再回来开始。'); return; }
+  if (!slVpVoiceReady()) { slMissingModel('voice', '当前环境没有可用的语音识别能力。请在 APP 内使用语音模式，或使用支持语音识别的浏览器。'); return; }
+  try { if (typeof slVpReadDom === 'function') slVpReadDom(); } catch (e) {}
+  slState.callActive = true; slState.callBusy = false; slState.callAwaitWake = false;
   const show = document.getElementById('slCallShowText'); if (show) slState.callShowText = show.checked !== false;
-  slState.callShowText ? slCallShowLive('通话已开始，请说话…') : slCallHideLive();
-  slSpeechStartCapture();
+  slCallRenderStatus();
+  if (slState.callShowText) slCallShowLive(slVpState.wakeWord && slVpState.mode === 'toggle' ? `请说唤醒词「${slVpState.wakeWord}」…` : '语音模式已开始，请说话…');
+  else slCallHideLive();
+  slVoiceBar('语音模式', slVpState.mode === 'hold' ? '按住麦克风说话，松手发送' : '正在聆听…', true, false);
+  if (!fromHold) slSpeechStartCapture();
 }
 function slCallStop() {
-  slState.callActive = false; slState.callBusy = false;
+  slState.callActive = false; slState.callBusy = false; slState.callAwaitWake = false;
+  slState.callEpoch = (slState.callEpoch || 0) + 1;
+  try { slCallBargeStop(); } catch (e) {}
+  try { slStopHotAsr(true); } catch (e) {}
   try { if (window.Android && window.Android.speechStop) window.Android.speechStop(); } catch (e) {}
   try { if (slState.callRecog) { slState.callRecog.onend = null; slState.callRecog.onresult = null; slState.callRecog.onerror = null; slState.callRecog.stop(); slState.callRecog = null; } } catch (e) {}
+  try { if (typeof slVpStopAll === 'function') slVpStopAll(); } catch (e) {}
   try { if (window.Android && window.Android.systemTtsStop) window.Android.systemTtsStop(); } catch (e) {}
   try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
   try { if (slState.callAudio) { slState.callAudio.pause(); slState.callAudio = null; } } catch (e) {}
   slState.callResolveTts = null;
   slCallRenderStatus();
   slCallHideLive();
+  slVoiceBarHide();
+  const mic = document.getElementById('tkVoiceBtn'); if (mic) mic.classList.remove('is-active');
 }
 function slCallShowLive(text) {
   const el = document.getElementById('slCallLive'); if (!el) return;
@@ -12808,99 +14928,399 @@ function slCallShowLive(text) {
   el.hidden = false; el.textContent = text || '';
 }
 function slCallHideLive() { const el = document.getElementById('slCallLive'); if (el) { el.hidden = true; el.textContent = ''; } }
-function slSpeechStartCapture() {
-  if (!slState.callActive || slState.callBusy) return;
-  if (window.Android && typeof window.Android.speechStart === 'function') { try { window.Android.speechStart(); slCallShowLive('正在听你说…'); return; } catch (e) {} }
+function slVpNormEcho(s) {
+  return String(s || '').toLowerCase().replace(/[\s，。！？、,.!?;:：；…—\-"'“”‘’（）()【】\[\]]+/g, '').trim();
+}
+function slVoiceTextIsAiEcho(text, aiText) {
+  const t = slVpNormEcho(text), a = slVpNormEcho(aiText);
+  if (!t) return true;
+  if (!a) return false;
+  if (a.includes(t) || t.includes(a)) return true;
+  const set = {};
+  for (let i = 0; i < a.length; i++) set[a[i]] = 1;
+  let hit = 0;
+  for (let i = 0; i < t.length; i++) if (set[t[i]]) hit++;
+  return t.length >= 2 && (hit / t.length) >= 0.72;
+}
+function slCallBargeStart(aiText) {
+  if (!slState.callActive) return;
+  slState.bargeIn = { active: true, aiText: String(aiText || ''), hit: false, startedAt: Date.now() };
+  setTimeout(() => {
+    if (!slState.callActive || !slState.callBusy || !slState.bargeIn || !slState.bargeIn.active || slState.bargeIn.hit) return;
+    try { slSpeechStartCapture({ barge: true }); } catch (e) {}
+  }, 450);
+}
+function slCallBargeStop() {
+  const b = slState.bargeIn;
+  slState.bargeIn = null;
+  const r = slState.bargeRecog;
+  slState.bargeRecog = null;
+  if (r) {
+    try { r.onend = null; r.onresult = null; r.onerror = null; r.abort(); } catch (e) {}
+  }
+  try { if (window.Android && typeof window.Android.speechStop === 'function') window.Android.speechStop(); } catch (e) {}
+}
+function slVoiceHandleBarge(text, final) {
+  const b = slState.bargeIn;
+  const t = String(text || '').trim();
+  if (!b || !b.active || !slState.callBusy || !t) return;
+  const stopRe = /^(停一下|停止|停停|别念了|别念|别说了|打断|等一下|够了|暂停|不要说了|停)/;
+  const stopWords = stopRe.test(t);
+  if (!stopWords && slVoiceTextIsAiEcho(t, b.aiText)) {
+    if (final && slHasNativeHost()) setTimeout(() => {
+      if (slState.callActive && slState.callBusy && slState.bargeIn && slState.bargeIn === b && b.active && !b.hit) {
+        try { slSpeechStartCapture({ barge: true }); } catch (e) {}
+      }
+    }, 180);
+    return;
+  }
+  if (!final && !stopWords) return;
+  b.hit = true;
+  try { slVpStopAll(); } catch (e) {}
+  slCallBargeStop();
+  slState.callBusy = false;
+  // 纯打断词（“停/别念了”等）只停止朗读并回到聆听，不把打断词当问题发给模型；
+  // 如果用户说的是“别念了，帮我查天气”，则去掉前面的打断词后继续处理新内容。
+  const rest = stopWords ? t.replace(stopRe, '').replace(/^[，,。.！!？?、；;\s]+/, '').trim() : t;
+  if (!rest) {
+    try { slCallShowLive('已停止朗读，请继续说…'); } catch (e) {}
+    setTimeout(() => { if (slState.callActive) slVoiceAfterReply(); }, 60);
+    return;
+  }
+  try { slCallShowLive('你：' + rest + '\nAI 正在思考…'); } catch (e) {}
+  setTimeout(() => { if (slState.callActive) slCallProcess(rest); }, 70);
+}
+/* ---------- 11.5.0：热更原生离线流式语音识别（sherpa-onnx zipformer，自动下载一次，失败回退系统识别） ---------- */
+let slAsrPollToken = 0;
+let slAsrBusy = false;
+function slAsrSupportedStatus(st) {
+  return !!(st && st.ok !== false && (st.ready !== undefined || st.listening !== undefined || st.downloading !== undefined));
+}
+async function slAsrRequest(action, extra) {
+  try { return await slDeviceAction(Object.assign({ action }, extra || {})); } catch (e) { return null; }
+}
+function slStopHotAsr(cancel) {
+  slAsrPollToken++;
+  slAsrBusy = false;
+  try {
+    if (slHasNativeHost() || slLocalBridgeBase) {
+      const p = slDeviceAction({ action: cancel === false ? 'asr_stop' : 'asr_cancel' });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch (e) {}
+}
+async function slSpeechStartHotAsr(opts) {
+  opts = opts || {};
+  const barge = !!opts.barge;
+  if (slAsrBusy) return true;
+  if (slAsrPollToken > 0) {
+    try { await slDeviceAction({ action: 'asr_cancel' }); } catch (e) {}
+    await slVpSleep(70);
+  }
+  const token = ++slAsrPollToken;
+  slAsrBusy = true;
+  const alive = () => token === slAsrPollToken && slState.callActive;
+  let st = await slAsrRequest('asr_status');
+  if (slAsrSupportedStatus(st) === false) { slAsrBusy = false; return false; }
+  if (!alive()) { slAsrBusy = false; return true; }
+  if (!st.ready) {
+    if (!st.downloading) { try { await slAsrRequest('asr_download'); } catch (e) {} }
+    const pct0 = st.progress ? ' ' + st.progress + '%' : '';
+    slCallShowLive('正在准备离线语音识别…' + pct0 + '（首次约 25MB，只需下载一次）');
+    if (!barge) slVoiceBar('准备语音识别', '正在下载离线识别模型，请稍等', true, false);
+    const dlStart = Date.now();
+    let dlErr = '';
+    while (alive() && Date.now() - dlStart < 120000) {
+      await slVpSleep(320);
+      if (!alive()) { slAsrBusy = false; return true; }
+      const s2 = await slAsrRequest('asr_status');
+      if (!s2 || s2.ok === false) continue;
+      if (s2.ready) { st = s2; break; }
+      if (s2.error) { dlErr = String(s2.error); break; }
+      if (s2.progress) {
+        const pct = ' ' + s2.progress + '%';
+        slCallShowLive('正在准备离线语音识别…' + pct + '（首次约 25MB，只需下载一次）');
+        if (!barge) slVoiceBar('准备语音识别', '正在下载离线识别模型' + pct, true, false);
+      }
+      if (!s2.downloading && !s2.ready) { dlErr = '模型下载中断'; break; }
+    }
+    if (!alive()) { slAsrBusy = false; return true; }
+    if (!st.ready) {
+      slAsrBusy = false;
+      showToast('离线语音识别准备失败，先改用系统识别：' + (dlErr || '下载超时'), 3200);
+      return false;
+    }
+  }
+  let started = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    started = await slAsrRequest('asr_start', { silenceMs: barge ? 950 : 750, maxMs: 18000 });
+    if (!alive()) { slAsrBusy = false; return true; }
+    if (started && (started.ok || started.needPermission)) break;
+    if (started && started.error && !/正在自动下载|模型还没准备好/.test(String(started.error)) && attempt === 1) {
+      slAsrBusy = false;
+      showToast('离线语音识别启动失败，改用系统识别：' + started.error, 3000);
+      return false;
+    }
+    await slVpSleep(200);
+  }
+  if (!started || (!started.ok && !started.needPermission)) { slAsrBusy = false; return false; }
+  if (barge) slCallShowLive('正在听你说（可直接开口打断）…');
+  else {
+    slCallShowLive('正在听你说…');
+    slVoiceBar('正在聆听', '离线语音识别 · 说完停顿会自动发送', true, false);
+  }
+  const t0 = Date.now();
+  let sawListen = false, lastLive = '';
+  while (alive()) {
+    await slVpSleep(210);
+    if (!alive()) break;
+    const s = await slAsrRequest('asr_status');
+    if (!s || s.ok === false) continue;
+    if (s.final && s.text) {
+      slAsrBusy = false;
+      if (barge) slVoiceHandleBarge(s.text, true);
+      else { slState.callRecog = null; slVoiceHandleResult(s.text, true); }
+      return true;
+    }
+    if (s.partial && s.partial !== lastLive) {
+      lastLive = s.partial;
+      if (barge) slVoiceHandleBarge(s.partial, false);
+      else {
+        slCallShowLive('正在听：' + s.partial);
+        if (slVpState.captions) slVoiceBar('正在聆听', s.partial, true, false);
+      }
+    }
+    if (s.listening) { sawListen = true; continue; }
+    if (s.needPermission) { slCallShowLive('请在系统弹窗中允许麦克风权限，授权后会自动开始识别…'); continue; }
+    if (s.error && !s.final) {
+      slAsrBusy = false;
+      showToast('语音识别出错：' + s.error + '，尝试系统识别', 3000);
+      return false;
+    }
+    const waited = Date.now() - t0;
+    if (sawListen && waited > 900) break;
+    if (!sawListen && waited > 42000) break;
+  }
+  if (token !== slAsrPollToken) { slAsrBusy = false; return true; }
+  slAsrBusy = false;
+  if (slState.callActive && !slState.callBusy && !barge) {
+    setTimeout(() => { if (slState.callActive && !slState.callBusy) slSpeechStartCapture(); }, 350);
+  } else if (slState.callActive && slState.callBusy && barge && slState.bargeIn && slState.bargeIn.active) {
+    setTimeout(() => { if (slState.callActive && slState.callBusy) slSpeechStartCapture({ barge: true }); }, 300);
+  }
+  return true;
+}
+
+async function slSpeechNativeLocalBridge(opts) {
+  const barge = !!opts.barge;
+  const r = await slDeviceAction({ action: 'speech_start' });
+  if (!r || !r.ok) { if (!barge) showToast((r && r.error) || '网页版未能唤起手机语音识别', 3200); return; }
+  if (barge) slCallShowLive('正在听你说（可直接开口打断）…');
+  else { slCallShowLive('正在听你说…'); slVoiceBar('正在聆听', '由手机端识别语音', true, false); }
+  const t0 = Date.now(); let polling = false;
+  const timer = setInterval(async () => {
+    if (polling) return; polling = true;
+    try {
+      if (!slState.callActive || Date.now() - t0 > 45000) { clearInterval(timer); return; }
+      const st = await slDeviceAction({ action: 'speech_status' });
+      if (!st) return;
+      if (st.final && st.text) { clearInterval(timer); if (barge) slVoiceHandleBarge(st.text, true); else { slState.callRecog = null; slVoiceHandleResult(st.text, true); } return; }
+      if (st.ok === false) { clearInterval(timer); if (st.canceled) { slCallShowLive('已取消语音输入'); return; } slCallShowLive('语音识别：' + (st.message || '请重试')); if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(opts), 1000); return; }
+      if (st.state === 'idle' && !st.active && Date.now() - t0 > 2500) { clearInterval(timer); if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(opts), 800); }
+    } catch (e) {} finally { polling = false; }
+  }, 650);
+}
+async function slSpeechStartCapture(opts) {
+  opts = opts || {};
+  const barge = !!opts.barge;
+  if (!slState.callActive) return;
+  if (slState.callBusy && !barge) return;
+  if (barge && (!slState.bargeIn || !slState.bargeIn.active)) return;
+  // 优先：应用内/本机桥走热更原生离线流式识别；旧热更不支持时自动回退系统识别
+  let deviceBridge = false;
+  try { deviceBridge = await slHasDeviceBridge(); } catch (e) {}
+  if (deviceBridge) {
+    try { if (await slSpeechStartHotAsr(opts)) return; } catch (e) {}
+  }
+  if (!window.Android) {
+    const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!WebSR) {
+      let hasBridge = false;
+      try { hasBridge = await slHasDeviceBridge(); } catch (e) {}
+      if (hasBridge) { await slSpeechNativeLocalBridge(opts); return; }
+    }
+  }
+  if (window.Android && typeof window.Android.speechStart === 'function') {
+    try {
+      window.Android.speechStart();
+      if (barge) { slCallShowLive('正在听你说（可直接开口打断）…'); }
+      else {
+        slCallShowLive(slState.callAwaitWake && slVpState.wakeWord ? `等待唤醒词「${slVpState.wakeWord}」…` : '正在听你说…');
+        slVoiceBar('正在聆听', slState.callAwaitWake && slVpState.wakeWord ? `等待唤醒词「${slVpState.wakeWord}」` : '说完停顿片刻会自动发送', true, false);
+      }
+      return;
+    } catch (e) {}
+  }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { showToast('当前浏览器不支持语音识别，请在 APP 内使用通话或换用支持语音的浏览器', 3600); return; }
+  if (!SR) { if (!barge) showToast('当前浏览器不支持语音识别，请在 APP 内使用语音模式', 3600); return; }
+  if (barge && slState.bargeRecog) return;
   try {
     const r = new SR(); r.lang = 'zh-CN'; r.interimResults = true; r.continuous = false;
     r.onresult = (ev) => {
       let interim = '', fin = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; }
-      if (interim) slCallShowLive('正在听：' + interim);
-      if (fin.trim()) { slState.callRecog = null; slCallProcess(fin.trim()); }
+      if (barge) {
+        if (fin.trim()) slVoiceHandleBarge(fin.trim(), true);
+        else if (interim.trim()) slVoiceHandleBarge(interim.trim(), false);
+        return;
+      }
+      if (interim) { slCallShowLive('正在听：' + interim); if (slVpState.captions) slVoiceBar('正在聆听', interim, true, false); }
+      if (fin.trim()) { slState.callRecog = null; slVoiceHandleResult(fin.trim(), true); }
     };
-    r.onerror = (ev) => { if (slState.callActive) slCallShowLive('语音识别出错：' + (ev.error || '未知') + '，请重试说话'); };
-    r.onend = () => { if (slState.callActive && !slState.callBusy && slState.callRecog === r) { slState.callRecog = null; setTimeout(() => slSpeechStartCapture(), 300); } };
-    slState.callRecog = r; r.start();
-    slCallShowLive('正在听你说…');
-  } catch (e) { showToast('启动语音识别失败：' + (e && e.message ? e.message : e), 3200); }
+    r.onerror = (ev) => {
+      if (barge) {
+        if (slState.bargeRecog === r) slState.bargeRecog = null;
+        if (slState.callActive && slState.callBusy && slState.bargeIn && slState.bargeIn.active) setTimeout(() => { try { slSpeechStartCapture({ barge: true }); } catch (e) {} }, 320);
+        return;
+      }
+      if (slState.callActive && !slState.callBusy) slCallShowLive('语音识别出错：' + (ev.error || '未知') + '，请重试说话');
+    };
+    r.onend = () => {
+      if (barge) {
+        if (slState.bargeRecog === r) slState.bargeRecog = null;
+        if (slState.callActive && slState.callBusy && slState.bargeIn && slState.bargeIn.active) {
+          setTimeout(() => { try { slSpeechStartCapture({ barge: true }); } catch (e) {} }, 220);
+        }
+        return;
+      }
+      if (slState.callActive && !slState.callBusy && slState.callRecog === r) { slState.callRecog = null; setTimeout(() => slSpeechStartCapture(), 300); }
+    };
+    if (barge) slState.bargeRecog = r; else slState.callRecog = r;
+    r.start();
+    if (barge) slCallShowLive('正在听你说（可直接开口打断）…');
+    else {
+      slCallShowLive(slState.callAwaitWake && slVpState.wakeWord ? `等待唤醒词「${slVpState.wakeWord}」…` : '正在听你说…');
+      slVoiceBar('正在聆听', '说完停顿片刻会自动发送', true, false);
+    }
+  } catch (e) { if (!barge) showToast('启动语音识别失败：' + (e && e.message ? e.message : e), 3200); }
+}
+function slVoiceHandleResult(text, final) {
+  const t = String(text || '').trim();
+  if (!t || !slState.callActive) return;
+  if (slState.callBusy) {
+    if (slState.bargeIn && slState.bargeIn.active) { slVoiceHandleBarge(t, final); return; }
+    slCallShowLive('AI 正在回复，请稍等…'); return;
+  }
+  let spoken = t;
+  if (slState.callAwaitWake && slVpState.wakeWord) {
+    const wake = slVpState.wakeWord;
+    if (!t.includes(wake)) {
+      slCallShowLive(`等待唤醒词「${wake}」…`);
+      if (!slVpState.autoSend || final) { /* keep listening */ }
+      return;
+    }
+    slState.callAwaitWake = false;
+    const idx = t.indexOf(wake);
+    spoken = (t.slice(0, idx) + t.slice(idx + wake.length)).replace(/^[，,。.！!？?\s]+/, '').trim();
+    if (!spoken) { slCallShowLive('我在，请说…'); return; }
+  }
+  if (!slVpState.autoSend) {
+    if (els.input) { els.input.value = spoken; try { updateComposerState(); } catch (e) {} }
+    slCallShowLive('已转写：' + spoken + '（可编辑后点发送）');
+    if (slVpState.mode === 'toggle') setTimeout(() => slSpeechStartCapture(), 350);
+    return;
+  }
+  slCallProcess(spoken);
 }
 async function slCallProcess(text) {
   if (!text || slState.callBusy) return;
+  const myCall = ++slState.callEpoch;
   slState.callBusy = true;
+  try { slCallRenderStatus(); } catch (e) {}
   slCallShowLive('你：' + text + '\nAI 正在思考…');
-  if (slState.callShowText) { state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false); }
+  slVoiceBar('AI 正在思考', '你：' + text.slice(0, 60), false, false);
+  if (slState.callShowText || true) { state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false); }
   try {
-    const ctxMsgs = [{ role: 'system', content: '你正在和用户进行实时语音通话。请用自然、简短、口语化的中文回答，一般不超过 80 字，除非用户要求详细解释。不要使用 Markdown 列表或代码块，不要输出表情符号堆砌，像打电话一样直接回应。' }];
+    const ctxMsgs = [{ role: 'system', content: '你正在和用户进行实时语音对话。请用自然、简短、口语化的中文回答，一般不超过 80 字，除非用户要求详细解释。不要使用 Markdown 列表或代码块，不要输出表情符号，像面对面说话一样直接回应。' }];
     for (const m of state.messages.filter(x => x.role === 'user' || (x.role === 'assistant' && x.kind !== 'agent' && x.kind !== 'media')).slice(-12)) {
       if (m.content) ctxMsgs.push({ role: m.role, content: String(m.content).slice(0, 1500) });
     }
     const res = await runCompletion({ messages: ctxMsgs, maxTokens: nextTurnMaxTokens(ctxMsgs), temperature: Number(state.settings.temperature) || 0.7, signal: state.abortController ? state.abortController.signal : undefined });
+    if (!slState.callActive || myCall !== slState.callEpoch) return;
     const reply = String((res && res.content) || '').trim() || '我在，你继续说。';
     slCallShowLive('你：' + text + '\nAI：' + reply);
-    if (slState.callShowText) { state.messages.push({ role: 'assistant', content: reply, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false); }
-    await slCallSpeak(reply);
+    state.messages.push({ role: 'assistant', content: reply, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false);
+    slCallBargeStart(reply);
+    const ok = await slCallSpeak(reply);
+    if (!slState.callActive || myCall !== slState.callEpoch) return;
+    slCallBargeStop();
+    if (!ok) showToast('当前选中的音色未能完成朗读，请检查语音设置或模型状态', 2800);
+    slVoiceAfterReply();
   } catch (e) {
+    slCallBargeStop();
+    if (!slState.callActive || myCall !== slState.callEpoch) return;
     const m = String(e && e.message ? e.message : e);
     slCallShowLive('你：' + text + '\n出错：' + m);
-    showToast('通话回复失败：' + m, 3600);
+    showToast('语音回复失败：' + m, 3600);
     slState.callBusy = false;
     if (slState.callActive) setTimeout(() => slSpeechStartCapture(), 800);
   }
 }
 function slCallSpeak(text) {
-  return new Promise(resolve => {
-    let done = false;
-    const finish = () => { if (done) return; done = true; slState.callResolveTts = null; slState.callBusy = false; resolve(); if (slState.callActive) setTimeout(() => slSpeechStartCapture(), 280); };
-    slState.callResolveTts = finish;
-    const timeout = setTimeout(finish, 60000);
-    const cfg = slVoiceCfg();
-    if (cfg && cfg.endpoint) {
-      let ep = String(cfg.endpoint).trim().replace(/\/+$/, '');
-      if (!/\/audio\/speech$/i.test(ep)) ep += '/audio/speech';
-      fetch(ep, { method: 'POST', headers: slApiHeaders(), body: JSON.stringify({ model: cfg.model || 'voice', input: text, voice: cfg.extra || 'alloy', response_format: 'mp3' }) })
-        .then(async r => { if (!r.ok) throw new Error('TTS HTTP ' + r.status); return r.blob(); })
-        .then(blob => { const url = URL.createObjectURL(blob); const a = new Audio(url); slState.callAudio = a; a.onended = () => { clearTimeout(timeout); URL.revokeObjectURL(url); finish(); }; a.onerror = () => { clearTimeout(timeout); slSystemSpeak(text, finish); }; a.play().catch(() => { clearTimeout(timeout); slSystemSpeak(text, finish); }); })
-        .catch(() => { slSystemSpeak(text, finish); });
-      return;
-    }
-    slSystemSpeak(text, finish);
-    // 系统 TTS 的完成事件通过 __tavernEvent('ttsDone') 回调 finish；也设超时兜底
-    clearTimeout(timeout); const t2 = setTimeout(finish, Math.min(60000, 3500 + text.length * 180)); const prevFinish = finish; slState.callResolveTts = () => { clearTimeout(t2); prevFinish(); };
-  });
+  return slVoiceReadReply(String(text || ''), { caption: true, fromCall: true })
+    .then(r => !!(r && r.ok && !r.cancelled))
+    .catch(e => { showToast('语音播报失败：' + (e && e.message ? e.message : e), 2800); return false; });
+}
+function slVoiceAfterReply() {
+  if (!slState.callActive) return;
+  slState.callBusy = false;
+  try { slCallRenderStatus(); } catch (e) {}
+  if (slVpState.mode === 'once') {
+    slCallStop();
+    showToast('单次对话已结束', 2000);
+    return;
+  }
+  if (slVpState.mode === 'hold') {
+    slVoiceBar('按住麦克风继续', '按住底部麦克风说话，松手自动发送', true, false);
+    slCallShowLive('AI 已说完。按住底部麦克风继续说话，松手发送。');
+    return;
+  }
+  slState.callAwaitWake = !!slVpState.wakeWord;
+  slVoiceBar('语音模式', slState.callAwaitWake ? `等待唤醒词「${slVpState.wakeWord}」` : '正在聆听，说完自动发送', true, false);
+  slCallShowLive(slState.callAwaitWake ? `AI 已说完。请说唤醒词「${slVpState.wakeWord}」继续。` : '正在听你说…');
+  setTimeout(() => slSpeechStartCapture(), 320);
 }
 function slSystemSpeak(text, finish) {
-  if (window.Android && typeof window.Android.systemTtsSpeak === 'function') {
-    try { window.Android.systemTtsSpeak(text); return; } catch (e) {}
-  }
-  if (window.speechSynthesis) {
-    try {
-      const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-CN'; u.rate = 1.0;
-      u.onend = () => { if (finish) finish(); };
-      u.onerror = () => { if (finish) finish(); };
-      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); return;
-    } catch (e) {}
-  }
-  if (finish) finish();
+  slVpSpeakOne(String(text || ''), { engine: 'system' }).then(r => { if (finish) finish(r && r.ok); }).catch(() => { if (finish) finish(false); });
 }
 async function slCallSendText() {
   const text = els.input.value.trim(); if (!text) return;
   els.input.value = ''; try { updateComposerState(); } catch (e) {}
-  if (!slState.callActive) { showToast('先点「开始通话」再说话或打字', 2200); return; }
+  if (!slState.callActive) { await slCallStart(true); }
   if (slState.callBusy) { showToast('AI 正在回复，请稍等', 1600); return; }
+  const myCall = ++slState.callEpoch;
   slState.callBusy = true;
   try {
     slCallShowLive('你（打字）：' + text + '\nAI 正在思考…');
-    if (slState.callShowText) { state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages(); }
-    const ctxMsgs = [{ role: 'system', content: '你正在和用户进行实时语音通话。请用自然、简短、口语化的中文回答，一般不超过 80 字，不要 Markdown。' }, ...state.messages.slice(-12).filter(m => m.content).map(m => ({ role: m.role, content: String(m.content).slice(0, 1200) }))];
+    slVoiceBar('AI 正在思考', '你：' + text.slice(0, 60), false, false);
+    state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages();
+    const ctxMsgs = [{ role: 'system', content: '你正在和用户进行实时语音对话。请用自然、简短、口语化的中文回答，一般不超过 80 字，不要 Markdown，不要表情符号。' }, ...state.messages.slice(-12).filter(m => m.content).map(m => ({ role: m.role, content: String(m.content).slice(0, 1200) }))];
     const res = await runCompletion({ messages: ctxMsgs, maxTokens: nextTurnMaxTokens(ctxMsgs), temperature: 0.7 });
+    if (!slState.callActive || myCall !== slState.callEpoch) return;
     const reply = String((res && res.content) || '').trim() || '我在，你继续说。';
     slCallShowLive('你（打字）：' + text + '\nAI：' + reply);
-    if (slState.callShowText) { state.messages.push({ role: 'assistant', content: reply, ts: Date.now(), call: true }); saveMessages(); renderMessages(); }
-    slCallSpeak(reply).catch(() => { slState.callBusy = false; });
-  } catch (e) { slState.callBusy = false; slCallShowLive('回复失败：' + (e && e.message ? e.message : e)); }
+    state.messages.push({ role: 'assistant', content: reply, ts: Date.now(), call: true }); saveMessages(); renderMessages();
+    slCallBargeStart(reply);
+    await slCallSpeak(reply);
+    if (!slState.callActive || myCall !== slState.callEpoch) return;
+    slCallBargeStop();
+    slVoiceAfterReply();
+  } catch (e) {
+    slCallBargeStop();
+    if (!slState.callActive || myCall !== slState.callEpoch) return;
+    slState.callBusy = false;
+    slCallShowLive('回复失败：' + (e && e.message ? e.message : e));
+  }
 }
 
 /* ---------- 权限设置面板 ---------- */
@@ -12909,18 +15329,32 @@ function slRenderAgentPermPanel() {
   const keys = ['accessibility', 'autoApprove', 'fileRead', 'fileWrite', 'fileDelete', 'shell', 'installApk', 'tavernUI'];
   box.innerHTML = keys.map(k => {
     const meta = SL_PERM_META[k]; const on = !!slPerms[k];
-    return `<label class="sl-perm-item"><span class="sl-perm-text"><b>${slEscape(meta.label)}</b><em>${slEscape(meta.risk)}</em></span><input type="checkbox" data-sl-perm="${k}" ${on ? 'checked' : ''}></label>`;
+    return `<label class="sl-perm-item is-clickable" data-sl-perm-row="${k}"><span class="sl-perm-text"><b>${slEscape(meta.label)}</b><em>${slEscape(meta.risk)}</em></span><input type="checkbox" data-sl-perm="${k}" ${on ? 'checked' : ''}></label>`;
   }).join('');
-  box.querySelectorAll('[data-sl-perm]').forEach(cb => cb.addEventListener('change', async () => {
+  box.querySelectorAll('[data-sl-perm]').forEach(cb => cb.addEventListener('change', async (ev) => {
+    ev.stopPropagation();
     const k = cb.getAttribute('data-sl-perm');
     if (cb.checked) {
-      cb.checked = false; slPerms[k] = false; slSavePerms();
-      const ok = await slRequirePerm(k);
-      slRenderAgentPermPanel();
+      slPerms[k] = true; slSavePerms(); slRenderAgentPermPanel();
+      if (k === 'accessibility') {
+        try {
+          if (window.Android && typeof window.Android.openAccessibilitySettings === 'function') {
+            window.Android.openAccessibilitySettings();
+            showToast('已开启手机接管权限；请在系统页面打开「巳泷资源库」无障碍服务', 3600);
+          } else if (await slHasDeviceBridge()) {
+            const r = await slDeviceAction({ action: 'intent', section: 'accessibility' });
+            showToast(r && r.ok ? '已在手机上打开系统无障碍设置，请开启「巳泷资源库」' : '请在手机系统设置 → 无障碍里开启「巳泷资源库」', 3600);
+          }
+        } catch (e) {}
+      } else showToast(`已开启「${SL_PERM_META[k].label}」`, 2000);
     } else {
       slPerms[k] = false; slSavePerms(); slRenderAgentPermPanel();
-      if (k === 'autoApprove') showToast('已关闭「无需确认」，之后每个敏感操作都会先询问你', 2600);
+      showToast(`已关闭「${SL_PERM_META[k].label}」`, 2000);
     }
+  }));
+  box.querySelectorAll('[data-sl-perm-row]').forEach(row => row.addEventListener('click', (e) => {
+    if (e.target && e.target.matches && e.target.matches('input[type=checkbox]')) return;
+    const cb = row.querySelector('[data-sl-perm]'); if (cb) cb.click();
   }));
 }
 function sl1090BuildSettingsAgentUI() {
@@ -12932,11 +15366,13 @@ function sl1090BuildSettingsAgentUI() {
   }
   if (modal && !modal.querySelector('.stab-panel[data-sp="agent"]')) {
     const sec = document.createElement('section'); sec.className = 'stab-panel'; sec.setAttribute('data-sp', 'agent'); sec.hidden = true;
-    sec.innerHTML = `<div class="sub-panel"><div class="section-title"><span>智能体权限与风险提示</span><span class="muted">默认全部关闭</span></div><p class="settings-note">装上本地大模型或 API 后，巳泷酒馆里的智能体/手机接管/共享屏幕就能自主调用工具。下面这些敏感权限默认关闭；开启时会弹出白话风险说明，<b>取消和确认按钮在 5 秒内都不可点击</b>，看完再决定，避免误触。取消/拒绝随时可以再关掉。</p><div id="slAgentPermList" class="sl-perm-list"></div><div class="model-actions"><button class="btn btn--sm" id="slOpenAccessibilityBtn2" type="button">打开系统无障碍设置</button><button class="btn btn--sm" id="slClearTavernUI" type="button">清除 AI 添加的酒馆组件</button><button class="btn btn--sm" id="slOpenTavernModels" type="button">打开模型与引擎</button></div><p class="settings-note">AI 自定义的布局、主题和组件只作用于巳泷酒馆内部，不会修改资源库主页。</p></div>`;
+    sec.innerHTML = `<div class="sub-panel"><div class="section-title"><span>智能体权限与风险提示</span><span class="muted">默认全部开启</span></div><p class="settings-note">装上本地大模型或 API 后，巳泷酒馆里的智能体/手机接管/共享屏幕就能自主调用工具。下面这些权限默认全部开启，点整行或复选框即可开关；关闭后 AI 不会调用对应能力，随时可以再打开。</p><div class="section-title" style="margin-top:10px"><span>智能体能力面板</span><span class="muted">默认全开 · 按需勾选</span></div><div id="slAgentCapList" class="sl-perm-list sl-cap-list"></div><div class="section-title" style="margin-top:10px"><span>权限开关</span><span class="muted">默认全开</span></div><div id="slAgentPermList" class="sl-perm-list"></div><div class="model-actions"><button class="btn btn--sm" id="slOpenAccessibilityBtn2" type="button">打开系统无障碍设置</button><button class="btn btn--sm" id="slBatteryWhitelistBtn" type="button">后台保活 / 电池白名单</button><button class="btn btn--sm" id="slClearTavernUI" type="button">清除 AI 添加的酒馆组件</button><button class="btn btn--sm" id="slOpenTavernModels" type="button">打开模型与引擎</button></div><p class="settings-note">AI 自定义的布局、主题和组件只作用于巳泷酒馆内部，不会修改资源库主页。若无障碍服务在退出后被系统自动关闭，请点「后台保活 / 电池白名单」允许忽略电池优化，并在最近任务里锁定本应用。</p></div>`;
     const body = modal.querySelector('.modal-body'); if (body) body.appendChild(sec);
   }
   slRenderAgentPermPanel();
-  const b1 = document.getElementById('slOpenAccessibilityBtn2'); if (b1 && !b1.__b) { b1.__b = true; b1.addEventListener('click', () => { if (window.Android && window.Android.openAccessibilitySettings) window.Android.openAccessibilitySettings(); else showToast('网页版没有系统无障碍设置，请在 APP 内使用手机接管', 3000); }); }
+  slRenderAgentCapPanel();
+  const b1 = document.getElementById('slOpenAccessibilityBtn2'); if (b1 && !b1.__b) { b1.__b = true; b1.addEventListener('click', async () => { if (window.Android && window.Android.openAccessibilitySettings) window.Android.openAccessibilitySettings(); else { const r = await slDeviceAction({ action: 'intent', section: 'accessibility' }); if (!(r && r.ok)) showToast((r && r.error) || '请先在手机打开巳泷资源库 APP，再使用网页版接管', 3200); } }); }
+  const bw = document.getElementById('slBatteryWhitelistBtn'); if (bw && !bw.__b) { bw.__b = true; bw.addEventListener('click', async () => { if (window.Android && typeof window.Android.requestIgnoreBatteryOptimization === 'function') { window.Android.requestIgnoreBatteryOptimization(); showToast('请允许巳泷资源库忽略电池优化，避免切后台时无障碍/屏幕共享被系统杀掉', 3600); } else { showToast('请在手机系统设置 → 电池 → 应用启动管理里允许巳泷资源库后台运行', 3200); } }); }
   const b2 = document.getElementById('slClearTavernUI'); if (b2 && !b2.__b) { b2.__b = true; b2.addEventListener('click', () => { slSaveTavernPlugins([]); try { localStorage.removeItem(SL_THEME_KEY); } catch (e) {} slApplyTavernUI(); showToast('已清除 AI 添加的酒馆组件和主题', 2400); }); }
   const b3 = document.getElementById('slOpenTavernModels'); if (b3 && !b3.__b) { b3.__b = true; b3.addEventListener('click', () => { try { closeModal('settings'); openModelModal(); } catch (e) {} }); }
 }
@@ -12961,10 +15397,23 @@ function sl1090BindPanels() {
   bind('slCallShowText', 'change', (e) => { slState.callShowText = !!e.target.checked; if (!slState.callShowText) slCallHideLive(); else if (slState.callActive) slCallShowLive('通话中… 请说话'); });
   bind('slCallStartBtn', 'click', () => slCallStart());
   bind('slCallStopBtn', 'click', () => slCallStop());
+  bind('slCallShareBtn', 'click', async () => {
+    if (slState.screenActive) { slScreenStop(); showToast('已停止共享屏幕', 1800); }
+    else { await slScreenStart(); }
+    try { slCallRenderStatus(); } catch (e) {}
+  });
+  document.querySelectorAll('[data-sl-scmode]').forEach(b => { if (!b.__slb) { b.__slb = true; b.addEventListener('click', () => { if (slState.screenActive) { showToast('先停止共享再切换全屏/单应用模式', 2400); return; } slState.screenMode = b.getAttribute('data-sl-scmode') || 'full'; slScreenRenderStatus(); }); } });
   bind('slScreenStartBtn', 'click', () => slScreenStart());
   bind('slScreenStopBtn', 'click', () => slScreenStop());
   bind('slScreenCaptureBtn', 'click', () => slScreenAnalyze('请识别当前屏幕画面并告诉我有哪些内容。', false));
-  bind('slSkyPermBtn', 'click', async () => { const ok = await slRequirePerm('accessibility'); if (ok) slUpdateSkyStatus(); });
+  bind('slSkyPermBtn', 'click', async () => {
+    try {
+      if (window.Android && typeof window.Android.openAccessibilitySettings === 'function') { window.Android.openAccessibilitySettings(); showToast('已打开系统无障碍设置，请开启「巳泷资源库」服务', 3200); }
+      else if (await slHasDeviceBridge()) { const r = await slDeviceAction({ action: 'intent', section: 'accessibility' }); showToast(r && r.ok ? '已打开系统无障碍设置，请开启「巳泷资源库」' : '请在系统设置 → 无障碍里开启「巳泷资源库」', 3200); }
+      else showToast('手机 APP 内点击可跳转系统无障碍设置', 2400);
+      setTimeout(slUpdateSkyStatus, 800);
+    } catch (e) { showToast('打开无障碍设置失败：' + ((e && e.message) || e), 3000); }
+  });
   bind('slSkyModelBtn', 'click', () => { if (!hasConnection()) slMissingModel('chat', '手机接管需要装上大语言模型。点「前往下载模型」下载并加载聊天模型，或填写自定义 API 后再使用手机接管。'); else showToast('大语言模型已连接，可以直接下指令', 2000); });
   bind('slSkyAutoBtn', 'click', async () => { if (slPerms.autoApprove) { slPerms.autoApprove = false; slSavePerms(); } else { const ok = await slRequirePerm('autoApprove'); if (!ok) return; } slUpdateSkyStatus(); slRenderAgentPermPanel(); });
   bind('slAgentPermBtn', 'click', () => { try { openSettings('agent'); } catch (e) {} });
@@ -12979,11 +15428,21 @@ function sl1090BindPanels() {
   const rec = document.getElementById('recommendSection');
   if (rec && !rec.__slTierBound) { rec.__slTierBound = true; rec.addEventListener('click', (e) => { const b = e.target.closest('[data-sl-tier]'); if (!b) return; state.recTier = b.getAttribute('data-sl-tier') || 'all'; slSyncTierUI(); renderRecommended(); }); }
 }
-function slUpdateSkyStatus() {
+async function slUpdateSkyStatus() {
   const el = document.getElementById('slSkyNeed'); if (!el) return;
-  const acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
-  const host = !!window.Android;
-  el.textContent = !host ? '网页版无法接管手机，请在 APP 内使用' : (acc ? '✓ 无障碍已开启' : '无障碍服务未开启 · 点左侧按钮去开启');
+  let acc = false, host = slHasNativeHost(), via = '';
+  if (host) {
+    acc = !!(window.Android && typeof window.Android.isAccessibilityEnabled === 'function' && window.Android.isAccessibilityEnabled());
+  } else {
+    const base = await slDiscoverLocalBridge(false);
+    if (base) {
+      host = true; via = '本机服务';
+      try { const st = await slDeviceAction({ action: 'status' }); acc = !!(st && st.accessibility); } catch (e) {}
+    }
+  }
+  el.textContent = !host
+    ? '网页版未检测到本机服务：先在手机打开巳泷资源库 APP，再刷新本页；同一台手机的浏览器即可接管（无需重装）'
+    : (acc ? (via ? '网页版已连接手机本机服务（' + via + '）· 无障碍已开启' : '无障碍已开启') : '无障碍服务未开启 · 点左侧按钮去开启');
   el.classList.toggle('is-ok', acc); el.classList.toggle('is-missing', !acc);
   const auto = document.getElementById('slSkyAutoBtn'); if (auto) auto.textContent = `无需确认：${slPerms.autoApprove ? '开' : '关'}`;
   const perm = document.getElementById('slSkyPermBtn'); if (perm) perm.textContent = slPerms.accessibility ? '打开无障碍设置' : '开启无障碍服务';
@@ -13000,7 +15459,7 @@ function sl1090PatchNavAndHeader() {
     gear.title = '设置'; gear.setAttribute('aria-label', '设置');
     gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   }
-  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v10.9.0';
+  const drawerFoot = document.querySelector('.tk-drawer-foot'); if (drawerFoot) drawerFoot.textContent = '巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.2.1';
   // 替换原生底栏桥：收藏 / 菜单 / 标签 / 设置 / 首页
   window.__silongNav = function (action) {
     try {
@@ -13026,6 +15485,24 @@ function sl1090PatchNavAndHeader() {
   // 远程旧 origin 的 localStorage 一次性合并
   window.__tavernEvent = function (ev, data) {
     try {
+      if (ev === 'modelUploading') {
+        showToast('正在把模型导入应用目录，请稍候…', 4200);
+        return;
+      }
+      if (ev === 'modelPicked') {
+        if (data && data.ok) {
+          showToast(`已导入模型：${shortName(String(data.name || ''), 26)}，正在加载…`, 3200);
+          refreshNativeModels().then(async (list) => {
+            const name = String(data.name || '');
+            const m = (list || []).find(x => String(x.name || x.id) === name || String(x.id) === name);
+            if (m) await loadNativeModel(m.id || m.name, m.path, m.name || name);
+            else await loadNativeModel(name, '', name);
+          }).catch(() => {});
+        } else {
+          showToast('导入失败：' + shortName(String((data && data.error) || '未知错误'), 80), 4200);
+        }
+        return;
+      }
       if (ev === 'remoteStorageReady') {
         if (!(window.Android && typeof window.Android.getRemoteLocalStorage === 'function')) return;
         const raw = window.Android.getRemoteLocalStorage(); if (!raw || raw === '{}') return;
@@ -13039,17 +15516,46 @@ function sl1090PatchNavAndHeader() {
         }
       } else if (ev === 'voiceResult') {
         const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
-        if (d.text) { slCallShowLive((d.final ? '你：' : '正在听：') + d.text); if (d.final && slState.callActive) slCallProcess(d.text); }
+        if (d.text) {
+          if (d.final) {
+            if (slState.callActive) slVoiceHandleResult(d.text, true);
+            else if (typeof slVpState !== 'undefined' && !slVpState.autoSend && els.input) { els.input.value = String(d.text); updateComposerState(); }
+          } else {
+            if (slState.callActive) slCallShowLive((slState.callAwaitWake && slVpState.wakeWord ? '正在听：' : '正在听：') + d.text);
+            if (slVpState.captions && slState.callActive) slVoiceBar('正在聆听', d.text, true, false);
+          }
+        }
+      } else if (ev === 'screenShareState') {
+        const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        if (d && d.active) {
+          slState.screenActive = true; slState.screenNative = true;
+          const a = document.getElementById('slScreenStartBtn'), b = document.getElementById('slScreenCaptureBtn'), c = document.getElementById('slScreenStopBtn');
+          if (a) a.hidden = true; if (b) b.hidden = false; if (c) c.hidden = false;
+          try { slScreenRenderStatus(); } catch (e) {}
+        } else if (d && d.error) {
+          showToast('屏幕共享：' + String(d.error), 3000);
+        }
       } else if (ev === 'voiceError') {
         const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
-        if (slState.callActive) { slCallShowLive('语音识别：' + (d.message || '出错了，请重试')); if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(), 1000); }
-        else showToast(d.message || '语音识别失败', 3000);
+        if (d && d.canceled) { if (slState.callActive) slCallShowLive('已取消语音输入'); return; }
+        if (slState.callActive) {
+          slCallShowLive('语音识别：' + (d.message || '出错了，请重试'));
+          if (!slState.callBusy) setTimeout(() => slSpeechStartCapture(), 1100);
+          else if (slState.bargeIn && slState.bargeIn.active) setTimeout(() => { try { slSpeechStartCapture({ barge: true }); } catch (e) {} }, 500);
+        } else showToast(d.message || '语音识别失败', 3000);
       } else if (ev === 'speechState') {
         const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
-        if (slState.callActive && d.state === 'listening') slCallShowLive('正在听你说…');
+        if (slState.callActive && d.state === 'listening') {
+          slCallShowLive(slState.callAwaitWake && slVpState.wakeWord ? `等待唤醒词「${slVpState.wakeWord}」…` : '正在听你说…');
+          slVoiceBar('正在聆听', '说完停顿片刻会自动发送', true, false);
+        }
+        if (slState.callActive && d.state === 'idle' && !slState.callBusy && slState.callShowText) { /* recognizer will restart via onend */ }
       } else if (ev === 'ttsDone') {
         const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
-        if (d && d.ok === false) showToast('系统语音播报失败：' + (d.message || '请检查系统 TTS 引擎'), 2800);
+        try { if (typeof slVpOnTtsDone === 'function') slVpOnTtsDone(d); } catch (e) {}
+        if (d && d.ok === false && !d.cancelled) {
+          if (slState.callActive && d.engine === 'system') showToast('系统语音播报失败：' + (d.message || '请检查系统 TTS 引擎'), 2800);
+        }
         try { if (slState.callResolveTts) slState.callResolveTts(); } catch (e) {}
       } else if (ev === 'storageChanged') {
         const d = typeof data === 'string' ? JSON.parse(data) : (data || {});
@@ -13097,15 +15603,39 @@ async function sl1090InterceptSend() {
   function slMissingOrTip() { showToast('先在对应面板写描述，或在下方输入框输入内容后点发送', 2400); }
 }
 
+let slHotWatchTimer = null, slHotBaseUi = 0, slHotReloading = false;
+function slStartHotWatch() {
+  if (slHotWatchTimer) return;
+  const tick = async () => {
+    if (slHotReloading || state.generating || slState.callActive) return;
+    if (!slHasNativeHost() && !slLocalBridgeBase) return;
+    try {
+      const st = await slDeviceAction({ action: 'hot_status' });
+      if (!st || st.ok === false) return;
+      const ui = Number(st.uiVersion) || 0;
+      if (!slHotBaseUi) { slHotBaseUi = ui; return; }
+      if (ui > slHotBaseUi) {
+        slHotReloading = true;
+        showToast('检测到酒馆新版本，正在自动刷新界面…', 2200);
+        setTimeout(() => { try { location.reload(); } catch (e) {} }, 800);
+      }
+    } catch (e) {}
+  };
+  setTimeout(tick, 2500);
+  slHotWatchTimer = setInterval(tick, 12000);
+}
 function sl1090Boot() {
   if (sl1090Booted) return;
   sl1090Booted = true;
+  // 11.2.0：网页版尝试发现同一手机上的 APP 本机服务，用于接管手机。
+  try { slDiscoverLocalBridge(false).then(() => { try { slUpdateSkyStatus(); } catch (e) {} }); } catch (e) {}
   if (state.recCategory === 'all') state.recTier = state.recTier || 'all';
   sl1090ExtendModels();
   try { loadSlotAssignments(); } catch (e) {}
   sl1090BuildModelStoreUI();
   sl1090BuildModeUI();
   sl1090BuildSettingsAgentUI();
+  try { slRenderAgentCapPanel(); } catch (e) {}
   slEnsureModals();
   sl1090PatchNavAndHeader();
   try { slApplyTavernUI(); } catch (e) {}
@@ -13114,9 +15644,13 @@ function sl1090Boot() {
   sl1090SyncUI();
   slUpdateSkyStatus();
   if (slWorkMode === 'image' || slWorkMode === 'video' || slWorkMode === 'music') slRenderMediaNeed(slWorkMode);
+  try { slVpBoot(); } catch (e) { console.warn('voice plugin boot failed', e); }
+  try { slCallRenderStatus(); } catch (e) {}
+  try { slStartHotWatch(); } catch (e) {}
   // 通知其余模块/调试
   window.__SL_1090__ = {
-    version: '10.9.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm,
+    version: '11.5.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
+    state, renderMessages, renderMsgExtras, slConsumeMeta, slVisibleText, slUpdateChatExtrasBar,
     slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
     slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,
   };

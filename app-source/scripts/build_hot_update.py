@@ -123,6 +123,7 @@ def main():
     ap.add_argument("--base-url", default=os.environ.get("HOT_UPDATE_BASE_URL", DEFAULT_BASE))
     ap.add_argument("--dex-file", default="", help="已有 modules dex 路径，提供则不再重新编译")
     ap.add_argument("--skip-dex", action="store_true")
+    ap.add_argument("--with-ui", action="store_true", help="额外打 ui.zip 网页快照（默认不做，网页不走包）")
     ap.add_argument("--notes", default="")
     args = ap.parse_args()
     if not args.skip_dex and not args.dex_file and not args.key:
@@ -139,7 +140,8 @@ def main():
     ver = str(args.version)
     ui_zip = out / f"ui-{ver}.zip"
     dex_file = out / f"modules-{ver}.dex"
-    build_ui(Path(args.ui_dir), ui_zip, Path(args.tavern_dir) if args.tavern_dir else None)
+    if args.with_ui:
+        build_ui(Path(args.ui_dir), ui_zip, Path(args.tavern_dir) if args.tavern_dir else None)
     if args.dex_file:
         shutil.copyfile(args.dex_file, dex_file)
         print(f"[dex] 复制 {dex_file}")
@@ -150,15 +152,16 @@ def main():
         raise SystemExit("未生成 DEX")
     base = args.base_url if args.base_url.endswith("/") else args.base_url + "/"
     payload = {
-        "ui": {"version": args.version, "url": base + ui_zip.name,
-               "sha256": sha256(ui_zip), "size": ui_zip.stat().st_size},
         "dex": {"version": args.version, "url": base + dex_file.name,
                 "sha256": sha256(dex_file), "size": dex_file.stat().st_size},
         "notes": args.notes or f"Hot update {ver}",
-        "builtAt": "2026-12-30",
+        "builtAt": "2027-01-02",
     }
+    if args.with_ui and ui_zip.is_file():
+        payload["ui"] = {"version": args.version, "url": base + ui_zip.name,
+                         "sha256": sha256(ui_zip), "size": ui_zip.stat().st_size}
     sign_manifest(key, payload, out / "manifest.json")
-    print(json.dumps({"version": args.version, "ui": ui_zip.name, "dex": dex_file.name, "payload": payload}, ensure_ascii=False, indent=2))
+    print(json.dumps({"version": args.version, "ui": ui_zip.name if "ui" in payload else None, "dex": dex_file.name, "payload": payload}, ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
     main()

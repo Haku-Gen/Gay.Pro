@@ -60,8 +60,8 @@ jobs:
           cd pages
           mkdir -p update
           cp "$RUNNER_TEMP/hot-update/"* update/
-          # 同步 APP 内置首页资源到 gh-pages 根目录，保证网页版与热更 ui.zip 同源
-          cp -a ../app-source/project/assets/home/. .
+          # 注意：网页文件由 main 根目录经 Publish web 工作流同步到 gh-pages，
+          # 这里不再复制 APP 内置首页去覆盖 gh-pages 根目录，也不打包 ui.zip。
           python3 - <<'PY'
           import json, os
           ver = os.environ.get('HOT_VERSION', '')
@@ -72,8 +72,8 @@ jobs:
               data = {}
           data['version'] = '2026.12.27.' + (ver or '0')
           data['releasedAt'] = '2026-12-27'
-          data['title'] = '巳泷资源库 11.0.0：AI 超分引擎（图片/视频）+ 真·热更新（网页 + 原生 DEX）'
-          data['note'] = 'GitHub Actions 自动发布热更新：网页 ui.zip 与原生 modules DEX，客户端检查签名清单后热切换，无需重装 APK。'
+          data['title'] = '巳泷资源库：原生模块热更（网页由 main 自动同步）'
+          data['note'] = 'GitHub Actions 自动发布原生 modules DEX 热更；网页不再打包，直接由 main 同步到站点。'
           data['files'] = ['index.html', 'apps/superres/index.html']
           json.dump(data, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
           PY

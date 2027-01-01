@@ -208,9 +208,13 @@ resolve_llama_bin() {
 }
 
 spawn_llama_server() {
-  local bin="$1" model="$2" ctx threads ngl i
-  if is_termux; then ctx="${CTX:-2048}"; ngl="${NGL:-0}"; else ctx="${CTX:-4096}"; ngl="${NGL:-99}"; fi
-  threads="${THREADS:-4}"
+  local bin="$1" model="$2" ctx threads ngl i def_threads
+  if is_termux; then ctx="${CTX:-4096}"; ngl="${NGL:-0}"; else ctx="${CTX:-4096}"; ngl="${NGL:-99}"; fi
+  def_threads="$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 4)"
+  case "$def_threads" in ''|*[!0-9]*) def_threads=4;; esac
+  [ "$def_threads" -gt 8 ] && def_threads=8
+  [ "$def_threads" -lt 2 ] && def_threads=2
+  threads="${THREADS:-$def_threads}"
   say "找到模型：$model"
   say "正在启动 llama-server（原生 CPU/GPU，上下文 $ctx，线程 $threads，GPU 层 $ngl）…"
   : > "$LOG"

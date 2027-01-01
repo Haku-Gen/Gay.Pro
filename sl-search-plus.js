@@ -13,9 +13,6 @@
   };
   var HK = 'sl_search_hist_v3';
   var MK = 'sl_search_mode_v3';
-  var statsAt = 0;
-  var statsLast = null;
-  var statsLoading = false;
 
   function $(id) { return document.getElementById(id); }
   function qs(sel) { return document.querySelector(sel); }
@@ -377,134 +374,10 @@
       '<a href="' + esc(yurl) + '" target="_blank" rel="noopener">在 Yandex 中打开以图搜图结果 →</a></div>';
   }
 
-  /* ---------- 真实活跃统计（Abacus 计数器 + IP 去重） ---------- */
-  function dateKey() {
-    var d = new Date(Date.now() + 8 * 3600 * 1000);
-    return d.toISOString().slice(0, 10);
-  }
-  function hashStr(s) {
-    s = String(s || '');
-    var h = 2166136261;
-    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-    return (h >>> 0).toString(36);
-  }
-  function deviceId() {
-    var k = 'sl_dev_id_v1';
-    try {
-      var v = localStorage.getItem(k);
-      if (!v) {
-        v = 'd' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-        localStorage.setItem(k, v);
-      }
-      return v;
-    } catch (e) { return 'temp-device'; }
-  }
-  function getIpInfo() {
-    return fetchT('https://api.country.is/', { cache: 'no-store' }, 8000)
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (j && j.ip) return { ip: j.ip, country: String(j.country || '').toUpperCase() };
-        throw new Error('no ip');
-      })
-      .catch(function () {
-        return fetchT('https://ipwho.is/', { cache: 'no-store' }, 8000)
-          .then(function (r) { return r.json(); })
-          .then(function (j) {
-            if (j && j.success !== false && j.ip) return { ip: j.ip, country: String(j.country_code || '').toUpperCase() };
-            throw new Error('no ip');
-          });
-      });
-  }
-  var AB = 'https://abacus.jasoncameron.dev';
-  function abGet(key) {
-    return fetchT(AB + '/get/haku-gen/' + encodeURIComponent(key), { cache: 'no-store' }, 8000)
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { return j && typeof j.value === 'number' ? j.value : 0; })
-      .catch(function () { return null; });
-  }
-  function abStatus(key) {
-    return fetchT(AB + '/get/haku-gen/' + encodeURIComponent(key), { cache: 'no-store' }, 8000)
-      .then(function (r) { return r.status; })
-      .catch(function () { return -1; });
-  }
-  function abHit(key) {
-    return fetchT(AB + '/hit/haku-gen/' + encodeURIComponent(key), {}, 8000)
-      .then(function (r) { return r.json(); })
-      .catch(function () { return null; });
-  }
-  function ensureStatsCard() {
-    var about = $('aboutSite');
-    if (!about || $('slActiveCard')) return;
-    var card = document.createElement('div');
-    card.id = 'slActiveCard';
-    card.className = 'slActiveStats';
-    card.innerHTML =
-      '<div class="slAsHd"><i class="fa-solid fa-signal"></i> 实时活跃 <span>真实统计 · 同一 IP 每日仅计 1 次</span></div>' +
-      '<div class="slAsRow">' +
-        '<div class="slAsItem"><b id="slDauCn">--</b><span>国内活跃</span></div>' +
-        '<div class="slAsItem"><b id="slDauGl">--</b><span>全球活跃</span></div>' +
-        '<div class="slAsItem"><b id="slDauAll">--</b><span>今日总计</span></div>' +
-      '</div>' +
-      '<div class="slAsNote" id="slDauNote">正在获取真实统计…</div>';
-    about.appendChild(card);
-    loadStats();
-  }
-  function renderStats(s) {
-    var cn = $('slDauCn'), gl = $('slDauGl'), all = $('slDauAll'), note = $('slDauNote');
-    if (!cn || !s) return;
-    cn.textContent = s.cn;
-    gl.textContent = s.gl;
-    all.textContent = s.cn + s.gl;
-    if (note) note.textContent = s.note + ' · ' + s.date + '（北京时间）';
-  }
-  function loadStats() {
-    if (statsLoading) return;
-    var now = Date.now();
-    if (statsLast && now - statsAt < 60000) { renderStats(statsLast); return; }
-    statsLoading = true;
-    var note = $('slDauNote');
-    if (note) note.textContent = '正在获取真实统计…';
-    var date = dateKey();
-    getIpInfo().then(function (info) {
-      var cn = !info || info.country === 'CN' || !info.country;
-      var key = info && info.ip ? ('ip-' + date + '-' + hashStr(info.ip)) : ('dev-' + date + '-' + hashStr(deviceId()));
-      var noteBase = (!info ? '归属地获取失败，按国内计入' : (cn ? '按 IP 归属国内' : '按 IP 归属海外'));
-      return abStatus(key).then(function (st) {
-        if (st === 404) {
-          return abHit(key).then(function () {
-            return abHit((cn ? 'dau-cn-' : 'dau-global-') + date);
-          }).then(function () { return { noteBase: noteBase, date: date, cn: cn }; });
-        }
-        if (st === 200) return { noteBase: noteBase, date: date, cn: cn };
-        throw new Error('统计服务不可用');
-      });
-    }).then(function (r) {
-      return Promise.all([abGet('dau-cn-' + date), abGet('dau-global-' + date)]).then(function (arr) {
-        if (arr[0] == null || arr[1] == null) throw new Error('统计服务不可用');
-        var s = {
-          cn: arr[0] || 0, gl: arr[1] || 0,
-          note: '同一 IP 每日 1 次 · ' + r.noteBase,
-          date: date
-        };
-        statsLast = s; statsAt = Date.now();
-        renderStats(s);
-      });
-    }).catch(function () {
-      var n = $('slDauNote');
-      if (n) n.textContent = '统计服务暂不可用（不显示虚构数字）';
-    }).then(function () { statsLoading = false; });
-  }
-
   function init() {
     mountNavButton();
     buildPop();
-    ensureStatsCard();
     var content = $('content');
-    if (content && typeof MutationObserver !== 'undefined') {
-      var mo = new MutationObserver(function () { ensureStatsCard(); });
-      mo.observe(content, { childList: true, subtree: true });
-    }
-    setInterval(ensureStatsCard, 2500);
     document.addEventListener('click', function (e) {
       var p = $('slSearchPop');
       if (!p || !p.classList.contains('on')) return;

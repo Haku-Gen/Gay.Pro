@@ -110,6 +110,66 @@
 
 ---
 
+## 🔄 网页与 App 同步机制（main 为唯一来源）
+
+* **网页**：网站源文件就在 `main` 根目录（`index.html`、`js/`、`css/`、`data/`、`apps/`、`llamachat/` 等）。推送到 `main` 后，`Publish web (main → gh-pages)` 工作流会自动把网站文件同步到 `gh-pages` 并重新生成 `mirror.json`；`gh-pages` 只做发布目录，不用再手改。
+* **不同步的**：`app-source/`、`hot-src/`、`project/`、`chatllm/` 是 App 源码，不会进网站；原生代码（Java / DEX / 签名）改完需要重新打 APK 更新。
+* **App 轻量版**：直接在线加载 `https://haku-gen.github.io/Gay.Pro/`，网页一发布即同步，不再下载 `ui.zip` 网页包。
+* **App 完整版**：按 `mirror.json` 的文件清单把整站文件下载到本机；仓库网页有更新时自动同步变化的文件。
+
+---
+
+## 🐦 推特只读查看器（首页「推特」入口）
+
+位置：首页搜索栏范围切换「站内 / 图片 / 全站 / **推特**」。点击「推特」后在同一页面内切到推特界面，不跳转、不开新窗口；退出时点界面右上角「返回」或直接点回「站内 / 图片 / 全站」即可。
+
+* **默认账号**：切到「推特」时会自动填入并搜索 `@SI_LONG_NN09`（可在界面「设置」里修改默认 @ID）。
+* **巳泷的关注列表**：在「默认 @ID」旁边有「巳泷的关注列表」按钮，数据来自仓库根目录的 `twitter-following.js`。只需要在 `authors` 数组里填对方 X 账号 ID（不用写 @，例如 `"NaOH2778"`），名字、@ID 和头像由查看器自动读取；默认按文件顺序展示（`@NaOH2778` 排第一，新加的作者往下排），支持「默认 / 名字升序 / 名字降序」（中文名字按拼音排序）以及按名字或 @ID 快速搜索；点作者卡片直接进入 TA 的主页时间线。
+* **媒体展示与详情**：帖子里的图片和视频在列表里就按原始比例完整展开（多图也不裁剪、不压缩，9:16 竖图完整显示）；点击图片或视频打开站内全屏详情查看器（不跳转 X）：图片可看全图、点击放大/还原、多图左右切换，视频可直接播放；下载按钮仍在各自右上角与详情顶部，样式跟随主题变量。
+* **支持输入**：`x.com / twitter.com / mobile.twitter.com` 的推文链接（`/user/status/<id>`、`/i/status/<id>`、`/status/<id>`，自动忽略 `?s=20&t=…` 追踪参数）→ 单帖详情（正文、长文、媒体、thread、回复串）；`@ID`、纯作者名/ID 或作者主页链接 → 公开时间线；其他文字 → 关键词提示。
+* **媒体下载**：图片/视频各自右上角有下载按钮，按钮颜色、圆角、hover 全部走首页主题 CSS 变量，主题切换时同步变化。图片优先走图片代理（`pbs.twimg.com` 浏览器直连通常不允许跨域 fetch），失败再试原图；视频直连下载失败时会给出「打开原始链接 / 复制链接」，不会静默失败。
+* **数据源与匿名**：只读公开内容，不发送 Cookie、不用官方 API Key、不绕过受保护内容、不高频批量抓取。默认直连 `https://api.fxtwitter.com`（不需要加速器）；时间线接口异常或返回混合推荐流时，会自动过滤为只显示作者本人帖子，并用备用公开源 `https://mdfromx.com` 或 fxtwitter 的 media/articles 接口兜底；如果 fxtwitter 时间线接口临时 500/404，会自动切换为该账号的公开媒体时间线（图片/视频帖子）并明确提示，仍支持「加载更多」。作者资料（名字、头像、简介）由 fxtwitter 与备用公开源同时竞速获取，并支持从媒体帖作者信息兜底；所有公开源同时不可用时会用本机 24 小时内的上次成功缓存兜底并提示“可能不是最新”，不会误报“账号不存在”。图片显示/下载默认使用公开图片代理 `https://wsrv.nl/?url={url}`。
+* **关键词搜索限制（如实说明）**：fxtwitter 公开搜索端点 `/2/search` 目前被上游禁用（返回 503），所以匿名直连模式下**暂不支持全站关键词搜索**，界面会明确提示，不会伪造结果；同时提供 `site:x.com 关键词` 外部搜索入口，拿到推文链接后贴回来即可查看。搜索能力在 `js/twitter-core.js` 的 `search()` 中单独封装，未来上游恢复后把 `enableKeywordSearch` 改为 `true` 即可接入。
+* **请求保护**：默认单次超时 10 秒；429/5xx 指数退避重试，资料/媒体等只读接口遇到 fxtwitter 边缘节点偶发 404 也会有限重试；本地缓存单帖 10 分钟、时间线 5 分钟（localStorage `sl.twitter.cache.v1`，自动 LRU；过期条目保留 24 小时仅作上游故障时兜底）；并发 ≤ 2、请求间隔 ≥ 1 秒，全部参数可配置。
+
+### 本地运行
+
+```bash
+# 在仓库的 gh-pages 工作目录（包含 index.html 的目录）执行
+python3 -m http.server 8770
+# 浏览器打开 http://127.0.0.1:8770/index.html
+```
+
+### 修改镜像 / 数据源
+
+所有推特配置集中管理：`js/twitter-core.js` 里的 `DEFAULT_CONFIG` 是默认值，实际可在两处覆盖（优先级从高到低）：
+
+1. **界面设置（推荐）**：推特界面右上角「设置」，可改 `FX_BASE_URL`、`XMD_BASE_URL`、超时、并发、请求间隔、默认 @ID、图片代理、API 代理；保存后写入本机 `localStorage` 的 `sl:twitter:config`，并清空推特缓存。
+2. **配置文件**：复制 `twitter-viewer.config.example.js` 为 `twitter-viewer.config.js`，按注释修改 `window.SL_TWITTER_CONFIG`；然后在 `index.html` 里 `js/twitter-viewer.js` 之前引入：
+   ```html
+   <script src="twitter-viewer.config.js?v=1"></script>
+   ```
+   镜像地址只在配置里出现一次，代码通过 `FX_BASE_URL` / `FX_BACKUP_BASE_URLS` / `XMD_BASE_URL` 统一读取，不在多处硬编码。
+
+### 测试
+
+```bash
+# 需要 Node 22+（使用内置 test runner，无需安装依赖）
+node --test tests/twitter-core.test.js
+```
+
+测试覆盖：推文链接解析（含追踪参数）、`@handle` 时间线（混合流过滤 / 备用源 / 媒体兜底 / 404 抖动重试 / 全源失败不误报不存在 / 媒体分页加载更多）、单帖与回复、缓存命中与过期、过期缓存故障兜底、429 重试、错误信息、作者资料多源竞速与媒体作者兜底、关键词搜索禁用提示、配置合并与代理模板、媒体下载按钮渲染及主题变量样式契约、媒体全展开与站内详情弹层契约、关注列表读取/自动资料/拼音排序与搜索、首页接入顺序。
+
+### 代码组织与第三方声明
+
+* 接口层 / 解析层 / 缓存限速层：`js/twitter-core.js`（UMD，浏览器挂 `window.SLTwitterCore`，Node 可直接 `require` 做测试）。
+* 渲染与交互层：`js/twitter-viewer.js`（挂载到首页 `twitterBox`，暴露 `SL.twitterUI`）。
+* 关注列表数据：`twitter-following.js`（`window.SL_TWITTER_FOLLOWING = { title, authors: ["X账号ID", ...] }`，只填 ID 即可，查看器自动读取名字和头像）。
+* 样式：`js/twitter-viewer.css`（全部引用首页主题变量，无硬编码颜色）。
+* 本项目未复制任何第三方项目代码；仅调用公开只读接口（fxtwitter v2 兼容接口、x-md 公开接口、wsrv.nl 图片代理）并借鉴其接口返回结构，接口地址均可在配置中替换。
+
+---
+
 ## 🤝 技术支持
 
 * **问题反馈**：应用内反馈模块

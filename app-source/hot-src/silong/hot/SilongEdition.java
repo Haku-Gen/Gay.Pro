@@ -67,8 +67,15 @@ public final class SilongEdition {
     private static final String K_MSG = "dl_message";
     private static final String K_PROMPTED = "install_prompted";
     private static final String K_LOGS = "edition_logs";
+    private static final String K_LIGHT_VER = "light_seen_ver";
+    private static final String K_LIGHT_CHECK_AT = "light_check_at";
     private static final String MIRROR_URL = "https://haku-gen.github.io/Gay.Pro/mirror.json";
     private static final String BASE_URL = "https://haku-gen.github.io/Gay.Pro/";
+    private static final String[] LIGHT_MANIFEST_URLS = new String[]{
+            MIRROR_URL,
+            "https://raw.githubusercontent.com/Haku-Gen/Gay.Pro/gh-pages/mirror.json",
+            "https://cdn.jsdelivr.net/gh/Haku-Gen/Gay.Pro@gh-pages/mirror.json"
+    };
 
     private static final int COL_BG = 0x661A1A1A;
     private static final int COL_CARD = 0x331F1F1F;
@@ -155,6 +162,10 @@ public final class SilongEdition {
                         Method m = mc.getDeclaredMethod("getCurrentHomeUrl");
                         m.setAccessible(true);
                         String url = String.valueOf(m.invoke(a));
+                        if (url != null && (url.startsWith("http://") || url.startsWith("https://"))
+                                && !url.contains("127.0.0.1") && !url.contains("localhost")) {
+                            url = url + (url.contains("?") ? "&" : "?") + "_t=" + System.currentTimeMillis();
+                        }
                         Field tf = mc.getDeclaredField("currentTab");
                         tf.setAccessible(true);
                         Object tab = tf.get(a);
@@ -163,8 +174,14 @@ public final class SilongEdition {
                             wf.setAccessible(true);
                             Object wv = wf.get(tab);
                             if (wv instanceof WebView) {
-                                ((WebView) wv).loadUrl(url);
-                                try { ((WebView) wv).clearHistory(); } catch (Throwable ignore) {}
+                                WebView webView = (WebView) wv;
+                                try {
+                                    if (!isFullEdition(a)) {
+                                        webView.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_NO_CACHE);
+                                    }
+                                } catch (Throwable ignore) {}
+                                webView.loadUrl(url);
+                                try { webView.clearHistory(); } catch (Throwable ignore) {}
                             }
                         }
                     } catch (Throwable ignore) {}
@@ -175,32 +192,14 @@ public final class SilongEdition {
 
     // ------------------------------------------------------------ 首次启动选择 / 生命周期
 
-    /** 首次启动：不再询问智能/原生模式，改为选择轻量版或完整版。 */
+    /** 11.5.0：不再首次强制弹窗选择；默认轻量版，用户可在 设置 → 完整版 / 轻量版 里自行切换。 */
     public static void maybeAskOnFirstRun(final Activity a) {
         if (a == null || a.isFinishing()) return;
         try {
             final SharedPreferences p = sp(a);
             if (p.getBoolean(K_ASKED, false)) return;
-            AlertDialog d = new AlertDialog.Builder(a)
-                    .setTitle("选择使用版本")
-                    .setMessage("轻量版：主页面直接在线访问，占用小、即开即用。\n\n完整版：把仓库文件下载到手机本地，之后本地加载更稳定更快；下载全程在后台进行，期间可以先正常使用轻量版，下载完成后会提示你安装，也可以稍后在设置里点「安装」。完整版安装后会自动与网页对比，发现更新会静默下载覆盖，并可在下载日志里回退。\n\n之后可在 设置 → 常用功能 → 完整版 / 轻量版 里随时更改或清理文件。")
-                    .setPositiveButton("完整版", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            p.edit().putBoolean(K_ASKED, true).putString(K_EDITION, "light").apply();
-                            setSyncSource(a, "online");
-                            startBackgroundDownload(a);
-                        }
-                    })
-                    .setNegativeButton("轻量版", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            p.edit().putBoolean(K_ASKED, true).putString(K_EDITION, "light").putString(K_STATE, "idle").apply();
-                            setSyncSource(a, "online");
-                            toast(a, "已选择轻量版：主页面在线访问");
-                        }
-                    })
-                    .setCancelable(false)
-                    .show();
-            UiV2Helper.styleVioletDialog(d);
+            p.edit().putBoolean(K_ASKED, true).putString(K_EDITION, "light").putString(K_STATE, "idle").apply();
+            setSyncSource(a, "online");
         } catch (Throwable ignore) {}
     }
 
@@ -210,7 +209,8 @@ public final class SilongEdition {
         try {
             SharedPreferences p = sp(a);
             if (!p.getBoolean(K_ASKED, false)) return;
-            if ("full".equals(p.getString(K_EDITION, "light"))) {
+            String edition = p.getString(K_EDITION, "light");
+            if ("full".equals(edition)) {
                 if (mirrorReady(a)) {
                     setSyncSource(a, "local");
                     // 如果当前主页还在在线地址，切到本地完整版主页
@@ -221,13 +221,18 @@ public final class SilongEdition {
                     setSyncSource(a, "online");
                     if (!mirrorRunning()) startBackgroundDownload(a);
                 }
+            } else {
+                // 11.5.0：默认轻量版不弹窗；每次启动带时间戳刷新在线主页，绕过 WebView 旧缓存
+                setSyncSource(a, "online");
+                reloadHome(a);
             }
             String st = p.getString(K_STATE, "idle");
-            if ("done".equals(st) && !p.getBoolean(K_PROMPTED, false) && mirrorReady(a)) {
+            if ("full".equals(edition) && "done".equals(st) && !p.getBoolean(K_PROMPTED, false) && mirrorReady(a)) {
                 a.getWindow().getDecorView().post(new Runnable() {
                     @Override public void run() { promptInstallIfNeeded(a); }
                 });
             }
+            startEditionWatch(a);
         } catch (Throwable ignore) {}
     }
 
@@ -238,14 +243,24 @@ public final class SilongEdition {
             SharedPreferences p = sp(a);
             if (!p.getBoolean(K_ASKED, false)) return;
             String st = p.getString(K_STATE, "idle");
-            if ("done".equals(st) && !p.getBoolean(K_PROMPTED, false) && mirrorReady(a)) {
+            String ed = p.getString(K_EDITION, "light");
+            if ("full".equals(ed) && "done".equals(st) && !p.getBoolean(K_PROMPTED, false) && mirrorReady(a)) {
                 a.getWindow().getDecorView().post(new Runnable() {
                     @Override public void run() { promptInstallIfNeeded(a); }
                 });
             }
-            if ("full".equals(p.getString(K_EDITION, "light")) && mirrorReady(a)) {
+            startEditionWatch(a);
+            if ("full".equals(ed) && mirrorReady(a)) {
                 long now = System.currentTimeMillis();
-                if (now - LAST_SYNC_AT > 5 * 60 * 1000L) syncInBackground(a, false);
+                if (now - LAST_SYNC_AT > 30 * 1000L) syncInBackground(a, false);
+            } else if (!"full".equals(ed)) {
+                // 轻量版：回到前台时轻量检查仓库版本，有变化立即带时间戳刷新在线主页，避免 WebView 旧缓存
+                long now = System.currentTimeMillis();
+                long last = p.getLong(K_LIGHT_CHECK_AT, 0L);
+                if (now - last > 15 * 1000L) {
+                    p.edit().putLong(K_LIGHT_CHECK_AT, now).apply();
+                    checkLightVersion(a);
+                }
             }
         } catch (Throwable ignore) {}
     }
@@ -649,11 +664,14 @@ public final class SilongEdition {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    int changedCount = doSync(ctx);
+                    final int changedCount = doSync(ctx);
                     if (changedCount > 0) {
-                        toast(a, "完整版本地文件已静默更新 " + changedCount + " 个，可在下载日志里回退");
-                        // 11.1.2：完整版同步到新文件后立即刷新主页，避免本地仍是旧版直到手动重进
-                        reloadHome(a);
+                        // 11.5.0：完整版后台静默下载完成后，提示用户热更新并一键重启生效
+                        a.runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (!a.isFinishing() && !a.isDestroyed()) promptFullUpdate(a, changedCount);
+                            }
+                        });
                     } else if (manual) {
                         toast(a, "本地完整版已是最新，无需更新");
                     }
@@ -664,6 +682,110 @@ public final class SilongEdition {
                 }
             }
         }, "silong-edition-sync").start();
+    }
+
+    private static volatile boolean EDITION_WATCHING = false;
+
+    /** 11.5.0：前台每 30 秒检查一次：轻量版发现仓库版本变了就刷新主页；完整版有变化后台下载并提示重启。 */
+    private static void startEditionWatch(final Activity a) {
+        if (a == null || EDITION_WATCHING) return;
+        EDITION_WATCHING = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    while (true) {
+                        Thread.sleep(30000);
+                        if (a.isFinishing() || a.isDestroyed()) break;
+                        SharedPreferences p = sp(a);
+                        if (!p.getBoolean(K_ASKED, false)) continue;
+                        String ed = p.getString(K_EDITION, "light");
+                        if ("full".equals(ed)) {
+                            if (mirrorReady(a) && System.currentTimeMillis() - LAST_SYNC_AT > 28000L) syncInBackground(a, false);
+                        } else {
+                            long now = System.currentTimeMillis();
+                            long last = p.getLong(K_LIGHT_CHECK_AT, 0L);
+                            if (now - last > 20000L) {
+                                p.edit().putLong(K_LIGHT_CHECK_AT, now).apply();
+                                checkLightVersion(a);
+                            }
+                        }
+                    }
+                } catch (Throwable ignore) {
+                } finally {
+                    EDITION_WATCHING = false;
+                }
+            }
+        }, "silong-edition-watch").start();
+    }
+
+    public static void checkLightVersion(final Activity a) {
+        checkLightVersion(a, false);
+    }
+
+    public static void checkLightVersion(final Activity a, final boolean manual) {
+        final Context ctx = a.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] raw = null;
+                    for (String u : LIGHT_MANIFEST_URLS) {
+                        raw = fetchBytes(u + "?_=" + System.currentTimeMillis(), 10000, 18000);
+                        if (raw != null && raw.length >= 20) break;
+                        raw = null;
+                    }
+                    if (raw == null || raw.length < 20) {
+                        if (manual) toast(a, "暂时连不上仓库版本信息");
+                        return;
+                    }
+                    JSONObject root = new JSONObject(new String(raw, "UTF-8"));
+                    String ver = root.optString("version", "");
+                    if (ver.isEmpty()) {
+                        if (manual) toast(a, "仓库版本信息为空");
+                        return;
+                    }
+                    SharedPreferences p = sp(ctx);
+                    String seen = p.getString(K_LIGHT_VER, "");
+                    p.edit().putString(K_LIGHT_VER, ver).apply();
+                    if (ver.equals(seen)) {
+                        if (manual) {
+                            toast(a, "已经是仓库最新内容，正在刷新页面…");
+                            reloadHome(a);
+                        }
+                        return;
+                    }
+                    if (seen.isEmpty() && !manual) return; // 首次记录，不刷新
+                    toast(a, "发现仓库新内容，正在同步刷新…");
+                    reloadHome(a);
+                } catch (Throwable ignore) {
+                    if (manual) toast(a, "检查仓库更新失败");
+                }
+            }
+        }, "silong-light-check").start();
+    }
+
+    /** 完整版：后台已经下载好，提示用户立即重启载入新内容（轻量版不走这里，直接刷新）。 */
+    private static void promptFullUpdate(final Activity a, int changed) {
+        try {
+            AlertDialog d = new AlertDialog.Builder(a)
+                    .setTitle("完整版发现新内容")
+                    .setMessage("已自动后台下载 " + changed + " 个更新文件，内容已保存在本机。\n\n点击「立即重启」热更新并载入最新版本；点「稍后」会在下次打开软件时自动生效，也可以在 设置 → 完整版 / 轻量版 的下载日志里回退。")
+                    .setPositiveButton("立即重启", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            setSyncSource(a, "local");
+                            try { a.recreate(); } catch (Throwable t) { reloadHome(a); }
+                        }
+                    })
+                    .setNegativeButton("稍后", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            toast(a, "更新已保存，下次重启自动生效");
+                        }
+                    })
+                    .setCancelable(true)
+                    .show();
+            UiV2Helper.styleVioletDialog(d);
+        } catch (Throwable t) {
+            toast(a, "完整版已更新 " + changed + " 个文件，重启软件生效");
+        }
     }
 
     private static int doSync(Context ctx) throws Exception {
