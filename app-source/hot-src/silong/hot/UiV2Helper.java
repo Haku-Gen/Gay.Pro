@@ -2458,8 +2458,8 @@ public final class UiV2Helper {
     }
 
     /** MainActivity.CustomWebViewClient.shouldInterceptRequest 顶部调用：
-     *  1. 命中网页热更新覆盖目录（WebSyncManager.overrideFile）则用覆盖文件；
-     *  2. 否则用 APK 内置首页/超分/关键 JS/CSS/图片，首屏秒开，离线不黑屏。 */
+     *  11.3.20 起：有网时直接返回 null，让 WebView 老老实实走网络拉取仓库线上站点（轻量版在线直连，改完仓库即同步）；
+     *  只有断网时才用 APK 内置首页/超分/关键 JS/CSS/图片兜底，离线不黑屏。 */
     public static WebResourceResponse interceptHome(WebView wv, WebResourceRequest req) {
         try {
             if (req == null || wv == null) return null;
@@ -2474,16 +2474,40 @@ public final class UiV2Helper {
         } catch (Throwable ignore) { return null; }
     }
 
+    private static volatile long NET_CHECK_AT = 0L;
+    private static volatile boolean NET_CHECK_OK = true;
+
+    /** 当前有没有可用网络；结果缓存 2 秒，避免每个子资源请求都去问系统。 */
+    private static boolean hasNetwork(Context ctx) {
+        long now = System.currentTimeMillis();
+        if (now - NET_CHECK_AT < 2000L && NET_CHECK_AT > 0L) return NET_CHECK_OK;
+        boolean ok = true;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    ctx.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                android.net.Network n = cm.getActiveNetwork();
+                if (n == null) {
+                    ok = false;
+                } else {
+                    android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                    ok = caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+                }
+            }
+        } catch (Throwable ignore) { ok = true; }
+        NET_CHECK_OK = ok;
+        NET_CHECK_AT = now;
+        return ok;
+    }
+
     private static WebResourceResponse interceptHomeUri(WebView wv, Uri uri) {
         String rel = homeAssetRelativePath(uri);
         if (rel == null) return null;
         final Context ctx = wv.getContext();
         if (ctx == null) return null;
-        boolean isHtml = rel.endsWith(".html") || rel.endsWith(".htm");
-        byte[] over = readWebSyncOverride(ctx, rel);
-        if (over != null && (!isHtml || looksLikeHtml(over))) {
-            return makeHomeResponse(over, rel);
-        }
+        // 11.3.20：轻量版 / 在线访问时老老实实走网络拉取仓库线上站点，不再用 APK 内置旧快照或旧本地覆盖拦截
+        // （以前默认拦截 index/js/data/assets，仓库网页改完软件里还是旧页面）。只有断网时才用内置资源兜底，避免黑屏。
+        if (hasNetwork(ctx)) return null;
         byte[] asset = readBundledAsset(ctx, rel);
         if (asset != null) return makeHomeResponse(asset, rel);
         if ("index.html".equals(rel)) {

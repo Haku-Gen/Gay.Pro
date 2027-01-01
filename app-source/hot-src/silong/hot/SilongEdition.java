@@ -69,6 +69,8 @@ public final class SilongEdition {
     private static final String K_LOGS = "edition_logs";
     private static final String K_LIGHT_VER = "light_seen_ver";
     private static final String K_LIGHT_CHECK_AT = "light_check_at";
+    /** 11.3.20：版本模式初始化 schema；低于当前值（全新安装/旧版升级）一律重置为轻量版在线直连。 */
+    private static final int EDITION_SCHEMA = 2;
     private static final String MIRROR_URL = "https://haku-gen.github.io/Gay.Pro/mirror.json";
     private static final String BASE_URL = "https://haku-gen.github.io/Gay.Pro/";
     private static final String[] LIGHT_MANIFEST_URLS = new String[]{
@@ -197,10 +199,46 @@ public final class SilongEdition {
         if (a == null || a.isFinishing()) return;
         try {
             final SharedPreferences p = sp(a);
+            if (migrateToLightIfNeeded(a)) return;
             if (p.getBoolean(K_ASKED, false)) return;
             p.edit().putBoolean(K_ASKED, true).putString(K_EDITION, "light").putString(K_STATE, "idle").apply();
             setSyncSource(a, "online");
         } catch (Throwable ignore) {}
+    }
+
+    /**
+     * 11.3.20：新包体统一从轻量版开始。全新安装或旧版覆盖升级后第一次启动时（edition_schema 缺失/过旧）：
+     * 重置为轻量版（在线直连），并清掉旧版留下的完整版本地文件、备份和日志，避免初始化还在读「旧的那个包」。
+     */
+    private static boolean migrateToLightIfNeeded(final Context c) {
+        try {
+            final SharedPreferences p = sp(c);
+            if (p.getInt("edition_schema", 0) >= EDITION_SCHEMA) return false;
+            p.edit().putInt("edition_schema", EDITION_SCHEMA)
+                    .putBoolean(K_ASKED, true)
+                    .putString(K_EDITION, "light")
+                    .putString(K_STATE, "idle")
+                    .putInt(K_PROGRESS, 0)
+                    .putString(K_MSG, "")
+                    .putBoolean(K_PROMPTED, false)
+                    .remove(K_LOGS)
+                    .remove(K_LIGHT_VER)
+                    .remove(K_LIGHT_CHECK_AT)
+                    .apply();
+            setSyncSource(c, "online");
+            final Context app = c.getApplicationContext();
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try { deleteTree(new File(app.getFilesDir(), "web")); } catch (Throwable ignore) {}
+                    try { deleteTree(new File(app.getFilesDir(), "edition_backup")); } catch (Throwable ignore) {}
+                    try {
+                        File sf = new File(app.getFilesDir(), "edition_state.json");
+                        if (sf.exists()) sf.delete();
+                    } catch (Throwable ignore) {}
+                }
+            }, "silong-edition-migrate").start();
+            return true;
+        } catch (Throwable t) { return false; }
     }
 
     /** MainActivity.onCreate 末尾调用。 */
@@ -208,6 +246,7 @@ public final class SilongEdition {
         if (a == null) return;
         try {
             SharedPreferences p = sp(a);
+            migrateToLightIfNeeded(a);
             if (!p.getBoolean(K_ASKED, false)) return;
             String edition = p.getString(K_EDITION, "light");
             if ("full".equals(edition)) {

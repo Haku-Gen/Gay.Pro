@@ -127,17 +127,21 @@ if [ "${#HOT_STUB_JAVA[@]}" -gt 0 ]; then
 fi
 mapfile -t HOT_JAVA < <(find "$ROOT/hot-src" -name '*.java' -type f | sort)
 [ "${#HOT_JAVA[@]}" -gt 0 ] || { echo "错误：未找到 hot-src 热更源码"; exit 1; }
+# 11.3.17 起的 APK 工坊（ApkWorkbench/ApkAiAssistant）需要 tools/aptools 下的 apksig、APKEditor、smali 等 jar
+mapfile -t APTOOLS_JARS < <(find "$TOOLS_DIR/aptools" -maxdepth 1 -name '*.jar' -type f 2>/dev/null | sort)
+APT_CP=""
+for j in "${APTOOLS_JARS[@]}"; do APT_CP="$APT_CP:$j"; done
 echo "[3/6] javac 编译热更模块 ${#HOT_JAVA[@]} 个 Java 文件..."
 "$JAVAC_BIN" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
-  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR:$KERNEL_CLASSES$HOT_STUB_CP" -d "$HOT_CLASSES" "${HOT_JAVA[@]}"
+  -classpath "$ANDROID_JAR:$LIBBOX_JAR:$JLT_JAR:$KERNEL_CLASSES$HOT_STUB_CP$APT_CP" -d "$HOT_CLASSES" "${HOT_JAVA[@]}"
 
 HOT_DEX_DIR="$WORK/hot-dex"
 mkdir -p "$HOT_DEX_DIR"
 mapfile -t HOT_CLASS_FILES < <(find "$HOT_CLASSES" -name '*.class' -type f | sort)
-echo "[4/6] d8 生成热更模块 bootstrap.dex（${#HOT_CLASS_FILES[@]} 个 class）..."
+echo "[4/6] d8 生成热更模块 bootstrap.dex（${#HOT_CLASS_FILES[@]} 个 class + ${#APTOOLS_JARS[@]} 个依赖 jar）..."
 "$JAVA_BIN" -Xmx2g -cp "$D8_JAR" com.android.tools.r8.D8 \
   --release --min-api 24 --lib "$ANDROID_JAR" --classpath "$KERNEL_JAR" \
-  --output "$HOT_DEX_DIR" "${HOT_CLASS_FILES[@]}"
+  --output "$HOT_DEX_DIR" "${HOT_CLASS_FILES[@]}" "${APTOOLS_JARS[@]}"
 if [ ! -f "$HOT_DEX_DIR/classes.dex" ] || [ -f "$HOT_DEX_DIR/classes2.dex" ]; then
   echo "错误：热更 d8 输出不符合预期，应只生成单个 bootstrap.dex"
   ls -l "$HOT_DEX_DIR"; exit 1
