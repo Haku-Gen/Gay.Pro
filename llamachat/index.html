@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
-<meta name="tavern-version" content="11.4.0">
+<meta name="tavern-version" content="11.5.0">
 <meta name="tavern-path" content="/Gay.Pro/llamachat/index.html">
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=11.4.0">
-<link rel="stylesheet" href="./tarkh.css?v=11.4.0">
+<link rel="stylesheet" href="./styles.css?v=11.5.0">
+<link rel="stylesheet" href="./tarkh.css?v=11.5.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -199,6 +199,7 @@
             <button class="tk-round-btn tk-voice-mic" id="tkVoiceBtn" type="button" title="语音模式 / 按住说话" aria-label="语音模式或按住说话">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
             </button>
+            <button class="tk-chip sl-call-entry" id="slCallEntryBtn" type="button" title="开始 / 结束语音通话（通话中可聊天、共享屏幕）">语音通话</button>
             <button class="tk-chip" id="thinkBtn" type="button" title="切换深度思考">思考：关</button>
             <button class="tk-chip" id="novelBtn" type="button" title="小说创作：同一气泡续写，时间戳局部调整">小说：关</button>
             <button class="tk-chip" id="codeBtn" type="button" title="编程模式：代码区 + 正文区 + 创作工坊">编程：关</button>
@@ -217,7 +218,7 @@
           </div>
         </div>
         <div class="tk-context" id="tkContextBar" role="button" tabindex="0" title="点击调整上下文范围" aria-label="调整上下文范围">
-          <span>上下文 <b id="tkCtxMode">全局</b> · 已用 <b id="tkCtxUsed">0</b> / <b id="tkCtxTotal">4K</b></span>
+          <span>上下文 <b id="tkCtxMode">全局</b> · 已用 <b id="tkCtxUsed">0</b> / <b id="tkCtxTotal">8K</b></span>
           <i><b id="tkCtxFill"></b></i>
         </div>
       </div>
@@ -241,7 +242,7 @@
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.4.0</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.5.0</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -529,12 +530,12 @@
           <p class="settings-note">软件内酒馆与网页版共用这一份参数并双向同步：在软件里修改会自动写入网页版，在网页版修改也会同步到应用内原生引擎。当前引擎：<b id="engineTuningModeLabel">未连接</b>。</p>
           <div class="field-row">
             <div class="field">
-              <label for="setCtx">上下文长度（ctx）</label>
+              <label for="setCtx">上下文长度（ctx · 越大聊天空间越大）</label>
               <select id="setCtx">
                 <option value="1024">1024 · 省内存（聊天空间较小）</option>
                 <option value="2048">2048 · 平衡</option>
-                <option value="4096" selected>4096 · 默认 · 聊天空间充足</option>
-                <option value="8192">8192 · 长对话 · 需要较大内存</option>
+                <option value="4096">4096 · 聊天空间充足</option>
+                <option value="8192" selected>8192 · 默认 · 最大聊天空间（原生上限）</option>
               </select>
             </div>
             <div class="field">
@@ -622,7 +623,7 @@
           </div>
           <label class="check-line" for="setFastLocal"><input id="setFastLocal" type="checkbox" checked> <span>本地极速模式（精简角色示例与重复提示，首字更快）</span></label>
           <label class="check-line" for="setAutoWakeKeyboard" style="margin-top:8px"><input id="setAutoWakeKeyboard" type="checkbox"> <span>AI 回复后自动弹出键盘（默认关闭 · 需要时手动开启）</span></label>
-          <p class="settings-note"><strong>默认配置</strong>：上下文长度 4096（约是原来的 4 倍）· 单次最大输出 0（自适应，按内容随机判断长短）· CPU 线程按设备自动 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
+          <p class="settings-note"><strong>默认配置</strong>：上下文长度默认 8192（原生引擎上限，达 90% 自动摘要折叠较早历史，原文不删除）· 单次最大输出 0（自适应，按内容随机判断长短）· CPU 线程按设备自动 · GPU 自动 · 批处理 256 · Flash Attention 关闭 · K/V 缓存 f16（最稳定）。修改后立即保存并同步：最大输出与采样参数下次生成生效，上下文长度 / 线程 / GPU 层数 / 批处理 / 缓存类型在下次重新加载模型后生效。应用内原生引擎使用上下文长度、最大输出与线程（受设备与模型实际窗口约束，原生上限 8192）；其余优化项在浏览器本地、终端直连与桌面端完整生效。</p>
         </div>
         <div class="section-title" style="margin-top:4px"><span>系统提示词与上下文</span><span class="muted">角色 / 注入 / 压缩</span></div>
         <div class="field">
@@ -1446,7 +1447,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=11.4.0"></script>
-<script type="module" src="./app.js?v=11.4.0"></script>
+<script src="./resource_data.js?v=11.5.0"></script>
+<script type="module" src="./app.js?v=11.5.0"></script>
 </body>
 </html>

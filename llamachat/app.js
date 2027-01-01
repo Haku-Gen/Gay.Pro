@@ -70,7 +70,7 @@ function defaultThreadsForDevice() {
 }
 
 const CTX_OPTIONS = [1024, 2048, 4096, 8192];
-const DEFAULT_CONTEXT_SIZE = 4096;
+const DEFAULT_CONTEXT_SIZE = 8192;
 const DEFAULT_CONTEXT_CUSTOM_COUNT = 3;
 const MAX_CONTEXT_CUSTOM_COUNT = 30;
 
@@ -187,7 +187,7 @@ function lsGetJson(key, fallback) {
 }
 
 const DEFAULT_SETTINGS = {
-  schemaVersion: 7,
+  schemaVersion: 8,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   injectPrompt: '',
   injectLocal: true,
@@ -209,6 +209,9 @@ const DEFAULT_SETTINGS = {
   compressRatio: 90,
   showForgetLine: true,
   fullyForget: false,
+  showStatusPanel: true,
+  showDialogueOptions: true,
+  novelStatusEnabled: true,
   fastLocal: true,
   resumeLastPage: true,
   autoWakeKeyboard: false,
@@ -281,7 +284,7 @@ const WEB_SEARCH_RE = /\[\[WEB_SEARCH:\s*([^\]\n]+?)\s*\]\]/gi;
 
 /* 参数说明：既写到每个字段下方，也在拖动/切换时用吐司提示影响与推荐值 */
 const PARAM_META = {
-  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 4096（原 1024 的 4 倍，聊几十句也不会一下就满）。越大越能记住长对话，但更吃内存；应用内原生改大后会自动重载模型生效，原生上限 8192。', tip: '默认 4096；想省内存可选 2048，长对话选 8192。想只带前几句，用聊天页的「上下文」按钮。' },
+  setCtx: { label: '上下文长度', hint: '软件与网页同步保存，默认 8192（原生引擎上限，聊天空间最大；到 90% 会自动把较早历史折叠成摘要，原文仍保存在本地不删除）。越大越能记住长对话，但更吃内存；应用内原生改大后会自动重载模型生效。', tip: '默认 8192；想省内存可选 4096/2048。想只带前几句，用聊天页的「上下文」按钮。' },
   setMaxTokens: { label: '单次最大输出', hint: '默认 0 = 不限制，界面按剩余上下文自动判断最大输出，不会说到一半被截停；应用内原生、浏览器本地、终端与网页版同步。设有限值可防跑飞，但可能截断长文。', tip: '默认 0 无上限，由 UI 按剩余上下文自动判断；有限值按设定值生效。软件/网页同步。' },
   setThreads: { label: 'CPU 线程数', hint: '接近设备大核数最快；开太多会互相抢核反而变慢、卡顿。默认按设备 CPU 核数自动取 2–8 线程。', tip: '默认按设备自动；低端 2–4，平板/电脑 6–8。' },
   setGpu: { label: 'GPU 层数', hint: '自动：支持 WebGPU 时尽量放到 GPU 加速，不支持就用 CPU；0 仅 CPU 最稳但慢；手填层数越大越快但更吃显存。', tip: '自动=有 WebGPU 就加速、没有就 CPU；0 最稳但慢；层数越高越快但吃显存。推荐自动。' },
@@ -2066,7 +2069,12 @@ function loadSettings() {
     if (!s.threads || Number(s.threads) === 4) s.threads = defaultThreadsForDevice();
     s.schemaVersion = 7;
   }
-  s.schemaVersion = 7;
+  if (savedVersion < 8) {
+    // 11.5.0：上下文默认从 4096 再扩到原生上限 8192；旧版默认值一次性迁移（仍可手动选回 4096）
+    if (!Number.isFinite(Number(s.contextSize)) || Number(s.contextSize) <= 4096) s.contextSize = DEFAULT_CONTEXT_SIZE;
+    s.schemaVersion = 8;
+  }
+  s.schemaVersion = 8;
   s.compressRatio = Math.round(clampNumber(s.compressRatio, 50, 98, 90));
   s.systemPrompt = String(s.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   s.injectPrompt = String(s.injectPrompt || '');
@@ -2105,6 +2113,9 @@ function loadSettings() {
   s.contextMode = s.contextMode === 'custom' ? 'custom' : 'global';
   s.contextCustomCount = normalizeContextCustomCount(s.contextCustomCount);
   s.contextCompress = !(s.contextCompress === false || String(s.contextCompress) === 'false');
+  s.showStatusPanel = !(s.showStatusPanel === false || String(s.showStatusPanel) === 'false');
+  s.showDialogueOptions = !(s.showDialogueOptions === false || String(s.showDialogueOptions) === 'false');
+  s.novelStatusEnabled = !(s.novelStatusEnabled === false || String(s.novelStatusEnabled) === 'false');
   if (!(savedVersion < 2)) s.showForgetLine = !(s.showForgetLine === false || String(s.showForgetLine) === 'false');
   s.ttsMode = ['off', 'offline', 'api'].includes(String(s.ttsMode)) ? String(s.ttsMode) : 'off';
   s.ttsVoice = String(s.ttsVoice || '');
@@ -2141,7 +2152,7 @@ function loadSettings() {
       const cfg = typeof rawCfg === 'string' ? JSON.parse(rawCfg) : rawCfg;
       if (cfg && cfg.ok !== false) {
         // 11.4.0：旧版原生配置里的 ctx=1024 不能把刚迁移的 4096 又拉回去；模型加载后会自动把原生 ctx 扩到 4096
-        const migratingBigCtx = savedVersion < 7;
+        const migratingBigCtx = savedVersion < 8;
         if (cfg.ctx !== undefined && Number.isFinite(Number(cfg.ctx))) {
           const nativeCtx = normalizeCtxValue(Number(cfg.ctx));
           if (!migratingBigCtx || nativeCtx >= DEFAULT_CONTEXT_SIZE) s.contextSize = nativeCtx;
@@ -3400,24 +3411,208 @@ function renderEmptyState() {
   if (typeof updateTarkhUI === 'function') updateTarkhUI();
 }
 
+/* ============================================================
+ * 11.5.0：AI 角色状态面板 + 3 条对话选项（正文下方，可开关）
+ * ============================================================ */
+const SL_META_START = '<<<SILONG_META>>>';
+const SL_META_END = '<<<END_SILONG_META>>>';
+const SL_STATUS_FIELDS = [
+  ['mood', '❤️', '心情'],
+  ['action', '🎬', '动作'],
+  ['time', '🕒', '时间'],
+  ['place', '📍', '地点'],
+  ['weather', '🌤️', '天气'],
+  ['outfit', '👕', '着装'],
+  ['carry', '🎒', '携带'],
+  ['body', '🩺', '身体'],
+  ['spirit', '✨', '精神'],
+  ['goal', '🎯', '目标'],
+  ['relation', '🤝', '关系'],
+  ['note', '📝', '备注'],
+];
+const SL_STATUS_CN_KEYS = { '心情':'mood','动作':'action','时间':'time','地点':'place','天气':'weather','着装':'outfit','携带':'carry','身体':'body','精神':'spirit','目标':'goal','关系':'relation','备注':'note' };
+
+function slVisibleText(text) {
+  let s = String(text == null ? '' : text);
+  const i = s.indexOf(SL_META_START);
+  if (i >= 0) s = s.slice(0, i);
+  else {
+    const maxK = Math.min(SL_META_START.length - 1, s.length);
+    for (let k = maxK; k >= 3; k--) {
+      if (s.endsWith(SL_META_START.slice(0, k))) { s = s.slice(0, s.length - k); break; }
+    }
+  }
+  return s.replace(/\s+$/, '');
+}
+function slNormalizeMeta(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  const stRaw = raw.status && typeof raw.status === 'object' ? raw.status : null;
+  if (stRaw) {
+    const st = {};
+    SL_STATUS_FIELDS.forEach(([key]) => {
+      let v = stRaw[key];
+      if (v == null) {
+        for (const cn of Object.keys(SL_STATUS_CN_KEYS)) {
+          if (SL_STATUS_CN_KEYS[cn] === key && stRaw[cn] != null) { v = stRaw[cn]; break; }
+        }
+      }
+      if (v != null && String(v).trim()) st[key] = String(v).trim().replace(/\s+/g, ' ').slice(0, 40);
+    });
+    if (Object.keys(st).length) out.status = st;
+  }
+  const optRaw = Array.isArray(raw.options) ? raw.options : (Array.isArray(raw.choices) ? raw.choices : (Array.isArray(raw.dialogueOptions) ? raw.dialogueOptions : null));
+  if (optRaw) {
+    const opts = optRaw.map(x => typeof x === 'string' ? x : (x && (x.text || x.label || x.content || x.title)) || '')
+      .map(x => String(x).trim().replace(/^\s*(?:\d+[.、)）]|[①②③])\s*/, ''))
+      .filter(Boolean).slice(0, 3);
+    if (opts.length) out.options = opts;
+  }
+  return (out.status || out.options) ? out : null;
+}
+function slConsumeMeta(text) {
+  const raw = String(text == null ? '' : text);
+  const i = raw.indexOf(SL_META_START);
+  if (i < 0) return { text: slVisibleText(raw), meta: null, found: false };
+  const rest = raw.slice(i + SL_META_START.length);
+  const end = rest.indexOf(SL_META_END);
+  const tail = end >= 0 ? rest.slice(end + SL_META_END.length) : '';
+  let json = end >= 0 ? rest.slice(0, end) : rest;
+  json = String(json || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let meta = null;
+  try { meta = slNormalizeMeta(JSON.parse(json)); } catch (e) {
+    const m = json.match(/\{[\s\S]*\}/);
+    if (m) { try { meta = slNormalizeMeta(JSON.parse(m[0])); } catch (e2) {} }
+  }
+  const cleaned = (raw.slice(0, i) + (tail || '')).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: cleaned, meta, found: true };
+}
+function slConsumeMessageMeta(msg) {
+  if (!msg || typeof msg.content !== 'string') return;
+  if (msg.content.indexOf(SL_META_START) < 0) return;
+  const parsed = slConsumeMeta(msg.content);
+  msg.content = parsed.text;
+  if (parsed.meta) msg.meta = parsed.meta;
+}
+function slIsRoleplayScene() {
+  try {
+    const mode = typeof currentWorkMode === 'function' ? currentWorkMode() : 'chat';
+    if (mode === 'novel') return !!(state.settings && state.settings.novelStatusEnabled !== false);
+    const c = typeof activeCharacter === 'function' ? activeCharacter() : null;
+    if (c && c.id && c.id !== 'default') return true;
+    if (state.groupMode && typeof isGroupMode === 'function' && isGroupMode()) return true;
+    return false;
+  } catch (e) { return false; }
+}
+function slExtrasWantStatus() {
+  return !(state.settings && state.settings.showStatusPanel === false) && slIsRoleplayScene();
+}
+function slExtrasWantOptions() {
+  return !(state.settings && state.settings.showDialogueOptions === false);
+}
+function slExtrasPrompt() {
+  const wantStatus = slExtrasWantStatus();
+  const wantOpts = slExtrasWantOptions();
+  if (!wantStatus && !wantOpts) return '';
+  let out = '\n\n【界面扩展数据 · 必须遵守】正文全部写完后，另起一行输出且只输出一个隐藏数据块，格式严格为：\n' + SL_META_START + '{"status":{...},"options":["...","...","..."]}' + SL_META_END + '\n该数据块只用于应用界面显示，正文和正常回答中绝对不要提到它，也不要用 Markdown 代码块包裹它。';
+  if (wantStatus) out += '\nstatus 必须是对象，包含 12 个字段（短中文）：mood（心情）、action（当前动作）、time（时间）、place（地点）、weather（天气）、outfit（着装）、carry（携带）、body（身体状态）、spirit（精神状态）、goal（目标）、relation（与用户关系）、note（备注）。请根据本轮正文和场景实时生成，示例：{"mood":"平静","action":"倚窗翻书","time":"午后","place":"书房窗边","weather":"晴","outfit":"白衬衫","carry":"旧书","body":"良好","spirit":"清醒","goal":"等人","relation":"独处","note":"无"}。每轮数值可随剧情变化，不要固定套用示例。';
+  else out += '\n当前不需要 status 字段，请省略 status。';
+  if (wantOpts) out += '\noptions 必须是 3 个不同的短句字符串（每条 6~20 字，不要编号），概括用户接下来可以说的三个方向：角色扮演/剧情时用于推进剧情，日常办公/聊天时用于给出可点击的对话建议。';
+  else out += '\n当前不需要 options 字段，请省略 options。';
+  out += '\n整个数据块必须是一行合法 JSON。';
+  return out;
+}
+function renderStatusCardHtml(status) {
+  if (!status || typeof status !== 'object') return '';
+  const rows = SL_STATUS_FIELDS.map(([key, emoji, label]) => {
+    const v = status[key];
+    if (v == null || String(v).trim() === '') return '';
+    return `<div class="sl-status-row"><span class="sl-status-emoji">${emoji}</span><span class="sl-status-label">${label}：</span><span class="sl-status-val">${escapeHtml(String(v))}</span></div>`;
+  }).filter(Boolean).join('');
+  if (!rows) return '';
+  return `<section class="sl-status-card" aria-label="角色状态"><div class="sl-status-title">${tkIcon('agent')}<span>角色状态</span></div><div class="sl-status-grid">${rows}</div></section>`;
+}
+function renderMsgExtras(msg, index) {
+  if (!msg || msg.role !== 'assistant' || !msg.meta) return '';
+  const meta = msg.meta;
+  let html = '';
+  if (state.settings && state.settings.showStatusPanel !== false && slIsRoleplayScene() && meta.status) {
+    html += renderStatusCardHtml(meta.status);
+  }
+  if (state.settings && state.settings.showDialogueOptions !== false && Array.isArray(meta.options) && meta.options.length) {
+    html += `<section class="sl-dialog-options" aria-label="对话选项"><div class="sl-options-title">✨ 对话选项</div><div class="sl-options-list">` +
+      meta.options.slice(0, 3).map((opt, i) => `<button type="button" class="sl-option-btn" data-sl-opt-index="${index}" data-sl-opt-n="${i}"><b>${i + 1}</b><span>${escapeHtml(opt)}</span></button>`).join('') +
+      `</div></section>`;
+  }
+  return html ? `<div class="sl-msg-extras">${html}</div>` : '';
+}
+function slPickDialogueOption(index, n) {
+  const msg = state.messages[index];
+  const text = msg && msg.meta && msg.meta.options ? msg.meta.options[n] : '';
+  if (!text) return;
+  if (state.generating || state.loading) { showToast('正在生成中，稍等一下再点选项', 1800); return; }
+  if (els.input) { els.input.value = text; try { autoGrowInput(); } catch (e) {} }
+  try { sendMessage(); } catch (e) {}
+}
+function slUpdateChatExtrasBar() {
+  const bar = document.getElementById('slChatExtrasBar');
+  if (!bar) return;
+  const mode = typeof currentWorkMode === 'function' ? currentWorkMode() : 'chat';
+  const novelBtn = bar.querySelector('[data-sl-extra="novel"]');
+  if (novelBtn) novelBtn.hidden = mode !== 'novel';
+  const stOn = !(state.settings && state.settings.showStatusPanel === false);
+  const opOn = !(state.settings && state.settings.showDialogueOptions === false);
+  const nvOn = !(state.settings && state.settings.novelStatusEnabled === false);
+  const setBtn = (key, text) => {
+    const b = bar.querySelector(`[data-sl-extra="${key}"]`);
+    if (!b) return;
+    b.textContent = text;
+    b.classList.toggle('is-on', text.endsWith('开'));
+  };
+  setBtn('status', `角色状态：${stOn ? '开' : '关'}`);
+  setBtn('options', `对话选项：${opOn ? '开' : '关'}`);
+  setBtn('novel', `小说状态：${nvOn ? '开' : '关'}`);
+}
+function slEnsureChatExtrasBar() {
+  const wrap = document.querySelector('.composer-wrap');
+  if (!wrap || !els.composer) return;
+  if (document.getElementById('slChatExtrasBar')) { slUpdateChatExtrasBar(); return; }
+  const bar = document.createElement('div');
+  bar.id = 'slChatExtrasBar'; bar.className = 'sl-chat-extras-bar';
+  bar.innerHTML = `<button type="button" class="tk-chip sl-extra-toggle is-on" data-sl-extra="status">角色状态：开</button>` +
+    `<button type="button" class="tk-chip sl-extra-toggle is-on" data-sl-extra="options">对话选项：开</button>` +
+    `<button type="button" class="tk-chip sl-extra-toggle is-on" data-sl-extra="novel" hidden>小说状态：开</button>`;
+  wrap.insertBefore(bar, els.composer);
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sl-extra]'); if (!b) return;
+    const key = b.getAttribute('data-sl-extra');
+    if (key === 'status') state.settings.showStatusPanel = state.settings.showStatusPanel === false;
+    else if (key === 'options') state.settings.showDialogueOptions = state.settings.showDialogueOptions === false;
+    else if (key === 'novel') state.settings.novelStatusEnabled = state.settings.novelStatusEnabled === false;
+    try { writeSettings(); } catch (err) {}
+    slUpdateChatExtrasBar();
+    renderMessages();
+    const cur = b.textContent.split('：')[0];
+    showToast(`${cur}已${b.classList.contains('is-on') ? '开启' : '关闭'}`, 1500);
+  });
+  slUpdateChatExtrasBar();
+}
+
 function messageActionButtons(msg, index) {
   const hasText = !!String(msg.content || '').trim();
   const speaking = state.speakingIndex === index;
   const isAssistant = msg.role === 'assistant';
   if (msg.kind === 'novel') {
-    return `<button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
-      <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
+    return `<button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
       ${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
       <button class="copy-btn" type="button" data-copy-index="${index}">复制全文</button>
       <button class="copy-btn" type="button" data-export-novel="${index}">导出 TXT</button>`;
   }
   if (msg.kind === 'media') {
-    return `<button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
-      <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>`;
+    return `<button class="copy-btn" type="button" data-delete-index="${index}">删除</button>`;
   }
   const canZip = isAssistant && isPluginInstalled('code_studio') && extractPathCodeFiles(msg.content).length > 0;
   return `${isAssistant ? `<button class="copy-btn" type="button" data-regenerate-index="${index}">重新生成</button>` : ''}
-    <button class="copy-btn" type="button" data-fav-index="${index}">${msg.favorite === true ? '已收藏' : '收藏'}</button>
     <button class="copy-btn" type="button" data-edit-index="${index}">编辑</button>
     <button class="copy-btn" type="button" data-delete-index="${index}">删除</button>
     ${hasText ? `<button class="copy-btn${speaking ? ' is-speaking' : ''}" type="button" data-speak-index="${index}">${speaking ? '停止朗读' : '朗读'}</button>` : ''}
@@ -3477,7 +3672,8 @@ function messageRow(msg, index, opts = {}) {
     <div class="msg-avatar${char.avatar ? ' has-img' : ''}">${avatarInner(char, 'logo')}</div>
     <div class="msg-bubble">
       <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}${swipeHtml}</div>
-      <div class="msg-content">${renderMarkdown(msg.content)}</div>
+      <div class="msg-content">${renderMarkdown(slVisibleText(msg.content))}</div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">
         ${messageActionButtons(msg, index)}
@@ -3548,8 +3744,8 @@ function updateStreamingNode(index) {
   }
   const content = node.querySelector('.msg-content');
   if (content) content.innerHTML = state.generating
-    ? escapeHtml(msg.content).replace(/\n/g, '<br>')
-    : renderMarkdown(msg.content);
+    ? escapeHtml(slVisibleText(msg.content)).replace(/\n/g, '<br>')
+    : renderMarkdown(slVisibleText(msg.content));
   const stat = node.querySelector('.msg-stat');
   if (stat && msg.stats) stat.textContent = msg.stats;
   const errorEl = node.querySelector('.msg-error');
@@ -6539,6 +6735,8 @@ function buildSystemPrompt(char, persona) {
   if (currentWorkMode() === 'code') {
     sections.push('【编程模式 · 最高优先级】你是资深全栈工程师。编写或修改代码时：把完整代码放进围栏代码块（写明语言），正文区只写简短说明、变更点和用法；若用户上传了 HTML/代码文件，必须基于原文件修改并输出完整可运行的修改版。代码块要独立完整，不要把正文混进代码块。');
   }
+  const extrasPrompt = slExtrasPrompt();
+  if (extrasPrompt) sections.push(extrasPrompt);
   return sections.join('\n\n');
 }
 
@@ -7453,6 +7651,7 @@ async function runAssistantGeneration({ baseMessages, assistantMsg, index, previ
       assistantMsg.content = stripWebSearchTags(assistantMsg.content);
     }
   }
+  try { slConsumeMessageMeta(assistantMsg); } catch (e) {}
   return result;
 }
 
@@ -7630,6 +7829,7 @@ async function regenerateMessage(index) {
   msg.content = '';
   msg.error = '';
   msg.stats = '';
+  msg.meta = null;
   msg.swipes = undefined;
   msg.swipeIndex = undefined;
   if (!group && state.settings.fullyForget === true) {
@@ -11547,6 +11747,11 @@ function bindEvents() {
       openCodePreview(lang, raw);
       return;
     }
+    const optBtn = e.target.closest('[data-sl-opt-index]');
+    if (optBtn) {
+      slPickDialogueOption(Number(optBtn.getAttribute('data-sl-opt-index')), Number(optBtn.getAttribute('data-sl-opt-n') || 0));
+      return;
+    }
     const regenerateBtn = e.target.closest('[data-regenerate-index]');
     if (regenerateBtn) {
       regenerateMessage(Number(regenerateBtn.getAttribute('data-regenerate-index')));
@@ -12024,7 +12229,7 @@ function renderNovelSegmentsHtml(msg) {
         <time>${fmtNovelTime(sg.ts)}</time>
         <span>片段 ${i + 1}${on ? ' · 已选中（局部调整）' : ''}</span>
       </button>
-      <div class="novel-seg-body">${sg.content ? renderMarkdown(sg.content) : '<span class="muted">正在续写…</span>'}</div>
+      <div class="novel-seg-body">${sg.content ? renderMarkdown(slVisibleText(sg.content)) : '<span class="muted">正在续写…</span>'}</div>
     </div>`;
   }).join('');
 }
@@ -12045,6 +12250,7 @@ function renderNovelBubble(msg, index, char, opts) {
     <div class="msg-bubble">
       <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span>${stat}<span class="novel-badge">${tkIcon('novel')}小说创作 · 单气泡</span></div>
       <div class="novel-segments" data-novel-msg="${index}">${renderNovelSegmentsHtml(msg)}</div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
@@ -12086,7 +12292,7 @@ function renderCodeBubble(msg, index, char, opts) {
   const forgottenClass = opts && opts.forgotten ? ' msg--forgotten' : '';
   const isStreaming = state.generating && index === state.messages.length - 1;
   const stat = msg.stats ? `<span class="msg-stat">${escapeHtml(msg.stats)}</span>` : '';
-  const parts = splitCodeFences(msg.content || '');
+  const parts = splitCodeFences(slVisibleText(msg.content || ''));
   const codeHtml = parts.blocks.length
     ? parts.blocks.map((b, i) => codeBlockHtml(b, i)).join('')
     : `<div class="code-empty muted">${isStreaming ? '正在编写代码…' : '这条回复没有围栏代码块。'}</div>`;
@@ -12099,6 +12305,7 @@ function renderCodeBubble(msg, index, char, opts) {
         <div class="code-area">${codeHtml}</div>
         ${proseHtml ? `<div class="code-prose msg-content">${proseHtml}</div>` : '<div class="code-prose msg-content"></div>'}
       </div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
@@ -12136,7 +12343,8 @@ function renderAgentBubble(msg, index, char, opts) {
     <div class="msg-bubble">
       <div class="msg-meta"><strong>${escapeHtml(char.name)}</strong><span>${fmtTime(msg.ts)}</span><span class="novel-badge">${badge}</span></div>
       ${stepsHtml}
-      <div class="msg-content">${msg.content ? renderMarkdown(msg.content) : '<span class="muted">正在自主执行…</span>'}</div>
+      <div class="msg-content">${msg.content ? renderMarkdown(slVisibleText(msg.content)) : '<span class="muted">正在自主执行…</span>'}</div>
+      ${renderMsgExtras(msg, index)}
       ${msg.error ? `<div class="msg-error">${escapeHtml(msg.error)}</div>` : ''}
       <div class="msg-footer">${messageActionButtons(msg, index)}</div>
     </div>
@@ -12238,7 +12446,7 @@ async function sendNovelMessage(text, pending, pendingFile) {
     renderMessages();
     const priorText = segments.slice(0, -1).map((sg, i) => `【片段${i + 1} · ${fmtNovelTime(sg.ts)}】\n${sg.content || ''}`).join('\n\n');
     const messages = [
-      { role: 'system', content: '你是顶级中文小说创作AI。遵守【小说创作模式】规则：所有续写都发生在同一篇小说中，人物、世界观、文风、称呼前后一致；本次只输出新增的续写正文，不要重复已有段落，不要解释、不要标题、不要输出时间戳。用户要求调整细节时，自然融入后续正文；用户只要求续写时，把情节具体、有画面感地往下写，篇幅充足。' },
+      { role: 'system', content: '你是顶级中文小说创作AI。遵守【小说创作模式】规则：所有续写都发生在同一篇小说中，人物、世界观、文风、称呼前后一致；本次只输出新增的续写正文，不要重复已有段落，不要解释、不要标题、不要输出时间戳。用户要求调整细节时，自然融入后续正文；用户只要求续写时，把情节具体、有画面感地往下写，篇幅充足。' + slExtrasPrompt() },
     ];
     if (priorText) messages.push({ role: 'assistant', content: `【当前小说气泡已有正文】\n${priorText}` });
     messages.push({ role: 'user', content: `【本次写作/续写要求】${instruction}\n\n请直接输出本次新增的续写正文。` });
@@ -12250,9 +12458,12 @@ async function sendNovelMessage(text, pending, pendingFile) {
       signal: state.abortController ? state.abortController.signal : undefined,
       onDelta: (d) => { if (!d) return; acc += d; seg.content = acc; rebuildNovelContent(novelMsg); scheduleStreamUpdate(novelIndex); },
     });
-    const out = String((res && res.content) || acc || seg.content || '').trim();
+    const outRaw = String((res && res.content) || acc || seg.content || '').trim();
+    const parsedNovel = slConsumeMeta(outRaw);
+    const out = parsedNovel.text || slVisibleText(outRaw);
     if (!out) { seg.content = '（模型未返回内容，请重试或检查模型连接）'; throw new Error('模型未返回内容'); }
     seg.content = out;
+    if (parsedNovel.meta) novelMsg.meta = parsedNovel.meta;
     rebuildNovelContent(novelMsg);
     saveMessages();
     showToast(`已在同一小说气泡追加新片段（${fmtNovelTime(seg.ts)}）`, 2200);
@@ -12604,10 +12815,11 @@ function sl1090SyncUI() {
     panel.hidden = !['code', 'skyphone', 'agent', 'image', 'video', 'music', 'call', 'screen'].includes(mode);
     panel.querySelectorAll('[data-sl-panel]').forEach(p => { p.hidden = p.getAttribute('data-sl-panel') !== mode; });
   }
-  if (mode !== 'call' && slState.callActive) slCallStop();
-  if (mode !== 'screen' && slState.screenActive) slScreenStop();
+  if (mode !== 'call' && mode !== 'screen' && slState.callActive) slCallStop();
+  if (mode !== 'screen' && !slState.callActive && slState.screenActive) slScreenStop();
   if (mode === 'call') slCallRenderStatus();
   if (mode === 'screen') slScreenRenderStatus();
+  try { slUpdateChatExtrasBar(); } catch (e) {}
   if (mode === 'image' || mode === 'video' || mode === 'music') slRenderMediaNeed(mode);
 }
 
@@ -12875,21 +13087,31 @@ function sl1090BuildModeUI() {
         <div class="sl-status" id="slMusicStatus"></div>
       </div>
       <div class="sl-panel" data-sl-panel="call" hidden>
-        <div class="sl-panel-head"><b>${tkIcon('call')}语音模式</b><span class="sl-need" id="slCallNeed">需要大语言模型 + 语音引擎</span></div>
-        <div class="sl-voice-status-row"><div class="sl-call-status" id="slCallStatus">未开始语音模式。开始后可以直接说话，AI 会自动识别、回复并逐句朗读。</div><span class="sl-voice-badge" id="slVoiceBadge">Edge</span></div>
+        <div class="sl-panel-head"><b>${tkIcon('call')}语音通话</b><span class="sl-need" id="slCallNeed">需要大语言模型 + 语音引擎</span></div>
+        <div class="sl-call-hero">
+          <div class="sl-call-avatar" id="slCallAvatar">${tkIcon('call')}</div>
+          <div class="sl-call-hero-info">
+            <strong id="slCallPeerName">巳泷酒馆</strong>
+            <span id="slCallHeroState">未连接 · 点「开始语音通话」即可直接说话，也可以打字聊天</span>
+          </div>
+          <span class="sl-voice-badge" id="slVoiceBadge">Edge</span>
+        </div>
+        <div class="sl-voice-status-row"><div class="sl-call-status" id="slCallStatus">未开始语音通话。开始后可以直接说话，AI 会自动识别、回复并逐句朗读；通话中随时可打字，也可以共享屏幕。</div></div>
         <div class="sl-call-live" id="slCallLive" hidden></div>
         <div class="sl-voice-quick">
-          <button type="button" id="slCallStartBtn" class="tk-primary-pill">开始语音</button>
-          <button type="button" id="slCallStopBtn" class="btn btn--sm" hidden>结束语音</button>
+          <button type="button" id="slCallStartBtn" class="tk-primary-pill">开始语音通话</button>
+          <button type="button" id="slCallStopBtn" class="btn btn--sm" hidden>挂断</button>
           <button type="button" id="slVoiceInterruptBtn" class="btn btn--sm">打断并说</button>
+          <button type="button" id="slCallShareBtn" class="btn btn--sm">共享屏幕</button>
           <button type="button" id="slVoiceDraftSendBtn" class="btn btn--sm">发送草稿</button>
           <button type="button" id="slVoiceOpenSettings" class="btn btn--sm">语音设置</button>
         </div>
+        <div class="sl-call-share" id="slCallShareStatus">共享屏幕未开启：点「共享屏幕」后 AI 在通话里也能看到当前画面。</div>
         <div class="sl-voice-opts">
           <label class="sl-check"><input type="checkbox" id="slCallAutoSend" checked> 识别后自动发送</label>
           <label class="sl-check"><input type="checkbox" id="slCallShowText" checked> 实时字幕</label>
         </div>
-        <div class="sl-voice-hint" id="slCallPermHint">语音识别、逐句朗读和通话已打通；离线语音包与音色可在「语音设置」里切换。手机接管模式会参考 Skydive / SkyPhone 的读屏—决策—执行—确认循环。</div>
+        <div class="sl-voice-hint" id="slCallPermHint">通话中可直接对着麦克风说话，也可在下方输入框打字发送；离线语音识别与音色可在「语音设置」里切换。识别失败会自动回退系统语音识别。</div>
       </div>
       <div class="sl-panel" data-sl-panel="screen" hidden>
         <div class="sl-panel-head"><b>${tkIcon('screen')}共享屏幕模式</b><span class="sl-need" id="slScreenNeed">需要视觉模型</span></div>
@@ -12932,6 +13154,7 @@ function sl1090BuildModeUI() {
       sel.value = state.loadRole || 'chat';
     }
   }
+  slEnsureChatExtrasBar();
   sl1090BindPanels();
 }
 
@@ -13579,6 +13802,7 @@ async function slScreenStart() {
     const a0 = document.getElementById('slScreenStartBtn'), b0 = document.getElementById('slScreenCaptureBtn'), c0 = document.getElementById('slScreenStopBtn');
     if (a0) a0.hidden = true; if (b0) b0.hidden = false; if (c0) c0.hidden = false;
     slScreenRenderStatus();
+    try { if (slState.callActive) slCallRenderStatus(); } catch (e) {}
     showToast('共享屏幕已开启：AI 现在可以实时看到当前屏幕', 2600);
     if (slState.screenPreviewTimer) clearInterval(slState.screenPreviewTimer);
     slState.screenPreviewTimer = setInterval(slScreenPreviewTick, 1600);
@@ -13609,6 +13833,7 @@ function slScreenStop() {
   const a = document.getElementById('slScreenStartBtn'), b = document.getElementById('slScreenCaptureBtn'), c = document.getElementById('slScreenStopBtn');
   if (a) a.hidden = false; if (b) b.hidden = true; if (c) c.hidden = true;
   slScreenRenderStatus();
+  try { if (slState.callActive) slCallRenderStatus(); } catch (e) {}
 }
 function slScreenRenderStatus() {
   const el = document.getElementById('slScreenStatus'); if (!el) return;
@@ -13634,6 +13859,7 @@ async function slScreenAnalyze(userText, quiet) {
     const ans = await slVisionAsk(userText || '请识别当前屏幕画面并回答用户的问题。', shot, uiText);
     slState.screenLast = ans;
     if (resultEl) resultEl.textContent = ans || '视觉模型没有返回内容';
+    try { if (slState.callActive) slCallRenderStatus(); } catch (e) {}
     if (!quiet && state._screenGlobalThis) {}
     if (!quiet) {
       state.messages.push({ role: 'user', content: userText, ts: Date.now() }, { role: 'assistant', content: ans || '（没有识别到内容）', ts: Date.now() });
@@ -13775,7 +14001,7 @@ let slVpMicHoldTimer = null;
 let slVpHolding = false;
 let slVpHoldTriggered = false;
 
-function slVpSave() { try { localStorage.setItem(SL_VP_KEY, JSON.stringify(slVpState)); } catch (e) {} }
+function slVpSave() { try { lsSet(SL_VP_KEY, JSON.stringify(slVpState)); } catch (e) {} }
 function slVpGet() { return slVpState; }
 function slVpEdgeLabel(key) { const v = SL_VP_EDGE_VOICES.find(x => x.key === key); return v ? v.name : key; }
 function slVpVitsLabel(sid) { const v = SL_VP_VITS_SPEAKERS.find(x => x.sid === Number(sid)); return v ? v.name : ('音色 ' + sid); }
@@ -14084,6 +14310,21 @@ async function slVpUploadFileList(fileList) {
     setTimeout(() => { try { slVpRefreshModelStatus(); } catch (e) {} }, 700);
     if (hint) hint.textContent = `已上传 ${uploaded} 个文件${skipped ? `，跳过 ${skipped} 个不支持的文件` : ''}，已保存到应用私有目录，刷新或重启无需重新上传。模型目录：${lastDir || '/data/data/silong.gay/files/models/tts/vits-zh-ll'}`;
     showToast('本地语音文件已上传并保存，刷新或重进会自动加载', 3600);
+    setTimeout(async () => {
+      try {
+        const st = await slDeviceAction({ action: 'tts_model_status', modelId: slVpState.vitsModel || SL_VP_MODEL_DIRNAME });
+        if (!st || st.ok === false) return;
+        if (st.ready) {
+          if (hint) hint.textContent += '（已校验：模型文件完整，重启后仍会常驻自动加载）';
+          showToast('离线语音模型已校验就绪，已永久保存', 2800);
+          try { slDeviceAction({ action: 'tts_warm', modelId: slVpState.vitsModel || SL_VP_MODEL_DIRNAME }).catch(() => {}); } catch (e) {}
+        } else if (st.missing) {
+          const msg = `已上传 ${uploaded} 个文件，但还缺：${st.missing}；补齐其余文件后即可离线朗读，已上传的文件不会丢。`;
+          if (hint) hint.textContent = msg;
+          showToast(msg, 4200);
+        }
+      } catch (e) {}
+    }, 900);
   } catch (e) {
     const msg = String(e && e.message ? e.message : e);
     if (hint) hint.textContent = '上传失败：' + msg;
@@ -14123,7 +14364,24 @@ function slVpCleanSpoken(text) {
 }
 function slVpSplitSpeech(text) {
   const full = slVpPrepareSpeechText(text);
-  return full ? [{ text: full, pauseMs: 0 }] : [];
+  if (!full) return [];
+  const out = [];
+  let cur = '';
+  const hard = '。！？!?；;\n';
+  const soft = '，,、：:';
+  const maxLen = 72;
+  for (let i = 0; i < full.length; i++) {
+    const c = full[i];
+    if (c === '\n' && !cur.trim()) continue;
+    cur += c;
+    const len = cur.trim().length;
+    if ((hard.includes(c) && len >= 2) || (soft.includes(c) && len >= 16) || len >= maxLen) {
+      const t = cur.trim(); if (t) out.push({ text: t, pauseMs: 0 });
+      cur = '';
+    }
+  }
+  const tail = cur.trim(); if (tail) out.push({ text: tail, pauseMs: 0 });
+  return out.length ? out : [{ text: full, pauseMs: 0 }];
 }
 // 兼容旧调用名
 function slVpSplitSentences(text) { return slVpSplitSpeech(text).map(x => x.text); }
@@ -14250,7 +14508,27 @@ async function slVpSpeakNative(text, engine) {
   const payload = { action: 'tts_speak', engine, text, jobId, voice: slVpState.edgeVoice, modelId: slVpState.vitsModel, sid: slVpState.vitsSid, rate: slVpState.rate, speed: slVpState.rate };
   const r = JSON.parse(window.Android.deviceAction(JSON.stringify(payload)));
   if (!r || !r.ok) throw new Error((r && (r.error || r.message)) || '语音引擎启动失败');
-  return slVpWaitTts(jobId, 18000 + Math.min(180000, text.length * 380));
+  // 11.5.0：原生边合成边播；轮询 tts_status 直到队列播完（不依赖可能丢失的 ttsDone 事件）
+  const t0 = Date.now();
+  const limit = 24000 + Math.min(300000, String(text || '').length * 520);
+  let errMsg = '', offline = 0, sawStatus = false;
+  while (Date.now() - t0 < limit) {
+    await slVpSleep(140);
+    let st = null;
+    try { st = JSON.parse(window.Android.deviceAction(JSON.stringify({ action: 'tts_status' }))); } catch (e) { st = null; }
+    if (!st || st.ok === false) { offline++; if (offline >= 4) break; continue; }
+    offline = 0; sawStatus = true;
+    if (typeof st.synthesizing !== 'boolean') break; // 旧版热更没有该字段，退回事件等待
+    if (st.lastJobId === jobId) {
+      if (st.error && st.synthesizing) errMsg = String(st.error);
+      if (!st.playing && !st.synthesizing) {
+        if (st.lastJobOk === false) return { ok: false, message: st.error || errMsg || '语音播报失败' };
+        return { ok: true };
+      }
+    }
+  }
+  if (sawStatus && errMsg) return { ok: false, message: errMsg };
+  return slVpWaitTts(jobId, 6000);
 }
 async function slVpSpeakBridge(text, engine, myEpoch) {
   const jobId = 'vp' + (++slVpJobSeq);
@@ -14351,20 +14629,41 @@ async function slVpSpeakQueue(text, opts) {
   const caption = `正在朗读：${full.slice(0, 90)}${full.length > 90 ? '…' : ''}`;
   slVpSetCaption(slState.callActive ? 'AI 正在说' : '正在朗读', full, 'speak', true);
   if (slState.callActive && slVpState.captions) slCallShowLive('AI：' + full);
-  if (opts.onSentence) { try { opts.onSentence(full, 0, 1); } catch (e) {} }
-  let r;
-  try { r = await slVpSpeakOne(full, { epoch: my, engine: opts.engine || undefined }); }
-  catch (e) { r = { ok: false, message: String(e && e.message ? e.message : e) }; }
-  const cancelled = my !== slVpEpoch;
+  // 应用内/本机桥：整段交给原生，由原生按句一边合成一边播放；纯浏览器：按句拆开依次播放
+  const engine = opts.engine || slVpState.engine;
+  const hasNative = slHasNativeHost();
+  let hasBridge = false;
+  if (!hasNative) { try { hasBridge = !!(await slDiscoverLocalBridge(false)); } catch (e) {} }
+  const nativeStream = (hasNative || hasBridge) && (engine === 'edge' || engine === 'vits');
+  const parts = nativeStream ? [{ text: full }] : slVpSplitSpeech(full);
+  let total = parts.length, failed = 0, cancelled = false, lastMessage = '', okAll = true;
+  for (let i = 0; i < parts.length; i++) {
+    if (my !== slVpEpoch) { cancelled = true; break; }
+    const partText = parts[i].text;
+    if (opts.onSentence) { try { opts.onSentence(partText, i, total); } catch (e) {} }
+    if (!nativeStream) {
+      slVpSetCaption(slState.callActive ? 'AI 正在说' : '正在朗读', partText, 'speak', true);
+      if (slState.callActive && slVpState.captions) slCallShowLive('AI：' + full.slice(0, Math.max(80, full.length)) );
+    }
+    let r;
+    try { r = await slVpSpeakOne(partText, { epoch: my, engine: opts.engine || undefined }); }
+    catch (e) { r = { ok: false, message: String(e && e.message ? e.message : e) }; }
+    if (my !== slVpEpoch) { cancelled = true; break; }
+    if (r && r.cancelled) { cancelled = true; break; }
+    if (!r || r.ok === false) {
+      okAll = false; failed++; lastMessage = (r && r.message) || '所选音色未能播放';
+      break;
+    }
+  }
   if (!cancelled) {
     slVpSpeaking = false;
     slVpUpdatePanels();
     if (!slState.callActive) slVoiceBarHide();
   }
-  if (!cancelled && r && r.ok === false) {
-    try { if (typeof showToast === 'function') showToast('朗读失败：' + ((r && r.message) || '所选音色未能播放'), 3400); } catch (e) {}
+  if (!cancelled && !okAll) {
+    try { if (typeof showToast === 'function') showToast('朗读失败：' + (lastMessage || '所选音色未能播放'), 3400); } catch (e) {}
   }
-  return { ok: !!(r && r.ok && !cancelled), message: r && r.message, total: 1, failed: r && r.ok ? 0 : 1, cancelled };
+  return { ok: !!(okAll && !cancelled), message: lastMessage, total, failed, cancelled };
 }
 function slVoiceBar(stateText, caption, live, speak) {
   const bar = $('tkVoiceBar'); if (!bar) return;
@@ -14441,6 +14740,7 @@ function slVpBindUI() {
   if (upDir && !upDir.__vpBound) { upDir.__vpBound = true; upDir.addEventListener('change', () => { if (upDir.files && upDir.files.length) slVpUploadFileList(upDir.files); }); }
   bindClick('vpOpenVoiceMode', () => { try { closeModal('settings'); } catch (e) {} setWorkMode('call'); setTimeout(() => { try { const p = document.querySelector('.composer-wrap'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (e) {} }, 180); });
   bindClick('tkVoiceBtn', () => {}); // pointer handlers below
+  bindClick('slCallEntryBtn', () => { try { slCallEntryToggle(); } catch (e) {} });
   const mic = $('tkVoiceBtn');
   if (mic && !mic.__vpPointer) {
     mic.__vpPointer = true;
@@ -14455,7 +14755,7 @@ function slVpBindUI() {
         mic.classList.add('is-active');
         slCallShowLive('正在听你说，松手发送…');
         slVoiceBar('按住说话', '松手后自动发送', true, false);
-        if (window.Android && typeof window.Android.speechStart === 'function') { try { window.Android.speechStart(); } catch (err) {} }
+        try { slSpeechStartCapture(); } catch (err) {}
       }, 330);
     });
     const endHold = (e) => {
@@ -14463,14 +14763,16 @@ function slVpBindUI() {
       if (slVpHoldTriggered) {
         slVpHoldTriggered = false; slVpHolding = false; mic.classList.remove('is-active');
         try { if (window.Android && window.Android.speechStop) window.Android.speechStop(); } catch (err) {}
+        try { slStopHotAsr(false); } catch (err) {}
         try { if (slState.callRecog) { slState.callRecog.stop(); } } catch (err) {}
         slCallShowLive('正在识别…');
         if (e && e.pointerType) e.preventDefault();
         return;
       }
       if (!e || e.type === 'pointercancel') return;
+      if (slState.callActive) { slCallStop(); return; }
       if (currentWorkMode() !== 'call') setWorkMode('call');
-      if (slState.callActive) slCallStop(); else slCallStart();
+      slCallStart();
     };
     mic.addEventListener('pointerup', endHold);
     mic.addEventListener('pointercancel', endHold);
@@ -14553,10 +14855,23 @@ function slVpVoiceReady() {
 function slCallRenderStatus() {
   const st = document.getElementById('slCallStatus'); if (!st) return;
   st.textContent = slState.callActive
-    ? '语音模式进行中：说话后自动识别，AI 回复由当前音色整条朗读；可随时说话打断或点停止。'
-    : '未开始。支持单击连续对话、按住说话、单次对话；也可以直接打字发送。';
+    ? '通话中：直接说话即可，识别后自动发送，AI 会边合成边朗读；可随时开口打断，也可在下方输入框打字聊天。'
+    : '未开始语音通话。点「开始语音通话」后可以直接说话，AI 自动识别、回复并逐句朗读；通话中也可以打字和共享屏幕。';
+  const hero = document.getElementById('slCallHeroState');
+  if (hero) hero.textContent = slState.callActive
+    ? (slState.callBusy ? 'AI 正在思考 / 回复…' : '通话中 · 正在聆听，可直接说话或打字')
+    : '未连接 · 点「开始语音通话」即可直接说话，也可以打字聊天';
+  const av = document.getElementById('slCallAvatar'); if (av) av.classList.toggle('is-live', !!slState.callActive);
   const startBtn = document.getElementById('slCallStartBtn'), stopBtn = document.getElementById('slCallStopBtn');
   if (startBtn) startBtn.hidden = slState.callActive; if (stopBtn) stopBtn.hidden = !slState.callActive;
+  const shareBtn = document.getElementById('slCallShareBtn');
+  if (shareBtn) shareBtn.textContent = slState.screenActive ? '停止共享屏幕' : '共享屏幕';
+  const entry = document.getElementById('slCallEntryBtn');
+  if (entry) { entry.textContent = slState.callActive ? '挂断' : '语音通话'; entry.classList.toggle('is-active', !!slState.callActive); }
+  const shareSt = document.getElementById('slCallShareStatus');
+  if (shareSt) shareSt.textContent = slState.screenActive
+    ? ('屏幕共享中' + (slState.screenLast ? ' · ' + String(slState.screenLast).slice(0, 120) : ' · AI 正在实时看屏'))
+    : '共享屏幕未开启：点「共享屏幕」后 AI 在通话里也能看到当前画面。';
   slRenderMediaNeed('voice');
   const need = document.getElementById('slCallNeed');
   if (need) {
@@ -14572,7 +14887,12 @@ function slCallRenderStatus() {
   }
   slVpUpdatePanels();
 }
-async function slCallStart(fromHold) {
+async function slCallEntryToggle() {
+  if (slState.callActive) { slCallStop(); return; }
+  if (currentWorkMode() !== 'call') setWorkMode('call');
+  slCallStart();
+}
+function slCallStart(fromHold) {
   if (slState.callActive) return;
   if (!hasConnection()) { slMissingModel('chat', '语音对话需要先装上大语言模型（聊天模型）。点「前往下载模型」下载加载，或配置 API 后再回来开始。'); return; }
   if (!slVpVoiceReady()) { slMissingModel('voice', '当前环境没有可用的语音识别能力。请在 APP 内使用语音模式，或使用支持语音识别的浏览器。'); return; }
@@ -14589,6 +14909,7 @@ function slCallStop() {
   slState.callActive = false; slState.callBusy = false; slState.callAwaitWake = false;
   slState.callEpoch = (slState.callEpoch || 0) + 1;
   try { slCallBargeStop(); } catch (e) {}
+  try { slStopHotAsr(true); } catch (e) {}
   try { if (window.Android && window.Android.speechStop) window.Android.speechStop(); } catch (e) {}
   try { if (slState.callRecog) { slState.callRecog.onend = null; slState.callRecog.onresult = null; slState.callRecog.onerror = null; slState.callRecog.stop(); slState.callRecog = null; } } catch (e) {}
   try { if (typeof slVpStopAll === 'function') slVpStopAll(); } catch (e) {}
@@ -14669,6 +14990,127 @@ function slVoiceHandleBarge(text, final) {
   try { slCallShowLive('你：' + rest + '\nAI 正在思考…'); } catch (e) {}
   setTimeout(() => { if (slState.callActive) slCallProcess(rest); }, 70);
 }
+/* ---------- 11.5.0：热更原生离线流式语音识别（sherpa-onnx zipformer，自动下载一次，失败回退系统识别） ---------- */
+let slAsrPollToken = 0;
+let slAsrBusy = false;
+function slAsrSupportedStatus(st) {
+  return !!(st && st.ok !== false && (st.ready !== undefined || st.listening !== undefined || st.downloading !== undefined));
+}
+async function slAsrRequest(action, extra) {
+  try { return await slDeviceAction(Object.assign({ action }, extra || {})); } catch (e) { return null; }
+}
+function slStopHotAsr(cancel) {
+  slAsrPollToken++;
+  slAsrBusy = false;
+  try {
+    if (slHasNativeHost() || slLocalBridgeBase) {
+      const p = slDeviceAction({ action: cancel === false ? 'asr_stop' : 'asr_cancel' });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch (e) {}
+}
+async function slSpeechStartHotAsr(opts) {
+  opts = opts || {};
+  const barge = !!opts.barge;
+  if (slAsrBusy) return true;
+  if (slAsrPollToken > 0) {
+    try { await slDeviceAction({ action: 'asr_cancel' }); } catch (e) {}
+    await slVpSleep(70);
+  }
+  const token = ++slAsrPollToken;
+  slAsrBusy = true;
+  const alive = () => token === slAsrPollToken && slState.callActive;
+  let st = await slAsrRequest('asr_status');
+  if (slAsrSupportedStatus(st) === false) { slAsrBusy = false; return false; }
+  if (!alive()) { slAsrBusy = false; return true; }
+  if (!st.ready) {
+    if (!st.downloading) { try { await slAsrRequest('asr_download'); } catch (e) {} }
+    const pct0 = st.progress ? ' ' + st.progress + '%' : '';
+    slCallShowLive('正在准备离线语音识别…' + pct0 + '（首次约 25MB，只需下载一次）');
+    if (!barge) slVoiceBar('准备语音识别', '正在下载离线识别模型，请稍等', true, false);
+    const dlStart = Date.now();
+    let dlErr = '';
+    while (alive() && Date.now() - dlStart < 120000) {
+      await slVpSleep(320);
+      if (!alive()) { slAsrBusy = false; return true; }
+      const s2 = await slAsrRequest('asr_status');
+      if (!s2 || s2.ok === false) continue;
+      if (s2.ready) { st = s2; break; }
+      if (s2.error) { dlErr = String(s2.error); break; }
+      if (s2.progress) {
+        const pct = ' ' + s2.progress + '%';
+        slCallShowLive('正在准备离线语音识别…' + pct + '（首次约 25MB，只需下载一次）');
+        if (!barge) slVoiceBar('准备语音识别', '正在下载离线识别模型' + pct, true, false);
+      }
+      if (!s2.downloading && !s2.ready) { dlErr = '模型下载中断'; break; }
+    }
+    if (!alive()) { slAsrBusy = false; return true; }
+    if (!st.ready) {
+      slAsrBusy = false;
+      showToast('离线语音识别准备失败，先改用系统识别：' + (dlErr || '下载超时'), 3200);
+      return false;
+    }
+  }
+  let started = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    started = await slAsrRequest('asr_start', { silenceMs: barge ? 950 : 750, maxMs: 18000 });
+    if (!alive()) { slAsrBusy = false; return true; }
+    if (started && (started.ok || started.needPermission)) break;
+    if (started && started.error && !/正在自动下载|模型还没准备好/.test(String(started.error)) && attempt === 1) {
+      slAsrBusy = false;
+      showToast('离线语音识别启动失败，改用系统识别：' + started.error, 3000);
+      return false;
+    }
+    await slVpSleep(200);
+  }
+  if (!started || (!started.ok && !started.needPermission)) { slAsrBusy = false; return false; }
+  if (barge) slCallShowLive('正在听你说（可直接开口打断）…');
+  else {
+    slCallShowLive('正在听你说…');
+    slVoiceBar('正在聆听', '离线语音识别 · 说完停顿会自动发送', true, false);
+  }
+  const t0 = Date.now();
+  let sawListen = false, lastLive = '';
+  while (alive()) {
+    await slVpSleep(210);
+    if (!alive()) break;
+    const s = await slAsrRequest('asr_status');
+    if (!s || s.ok === false) continue;
+    if (s.final && s.text) {
+      slAsrBusy = false;
+      if (barge) slVoiceHandleBarge(s.text, true);
+      else { slState.callRecog = null; slVoiceHandleResult(s.text, true); }
+      return true;
+    }
+    if (s.partial && s.partial !== lastLive) {
+      lastLive = s.partial;
+      if (barge) slVoiceHandleBarge(s.partial, false);
+      else {
+        slCallShowLive('正在听：' + s.partial);
+        if (slVpState.captions) slVoiceBar('正在聆听', s.partial, true, false);
+      }
+    }
+    if (s.listening) { sawListen = true; continue; }
+    if (s.needPermission) { slCallShowLive('请在系统弹窗中允许麦克风权限，授权后会自动开始识别…'); continue; }
+    if (s.error && !s.final) {
+      slAsrBusy = false;
+      showToast('语音识别出错：' + s.error + '，尝试系统识别', 3000);
+      return false;
+    }
+    const waited = Date.now() - t0;
+    if (sawListen && waited > 900) break;
+    if (!sawListen && waited > 42000) break;
+  }
+  if (token !== slAsrPollToken) { slAsrBusy = false; return true; }
+  slAsrBusy = false;
+  if (slState.callActive && !slState.callBusy && !barge) {
+    setTimeout(() => { if (slState.callActive && !slState.callBusy) slSpeechStartCapture(); }, 350);
+  } else if (slState.callActive && slState.callBusy && barge && slState.bargeIn && slState.bargeIn.active) {
+    setTimeout(() => { if (slState.callActive && slState.callBusy) slSpeechStartCapture({ barge: true }); }, 300);
+  }
+  return true;
+}
+
 async function slSpeechNativeLocalBridge(opts) {
   const barge = !!opts.barge;
   const r = await slDeviceAction({ action: 'speech_start' });
@@ -14694,6 +15136,12 @@ async function slSpeechStartCapture(opts) {
   if (!slState.callActive) return;
   if (slState.callBusy && !barge) return;
   if (barge && (!slState.bargeIn || !slState.bargeIn.active)) return;
+  // 优先：应用内/本机桥走热更原生离线流式识别；旧热更不支持时自动回退系统识别
+  let deviceBridge = false;
+  try { deviceBridge = await slHasDeviceBridge(); } catch (e) {}
+  if (deviceBridge) {
+    try { if (await slSpeechStartHotAsr(opts)) return; } catch (e) {}
+  }
   if (!window.Android) {
     const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!WebSR) {
@@ -14788,6 +15236,7 @@ async function slCallProcess(text) {
   if (!text || slState.callBusy) return;
   const myCall = ++slState.callEpoch;
   slState.callBusy = true;
+  try { slCallRenderStatus(); } catch (e) {}
   slCallShowLive('你：' + text + '\nAI 正在思考…');
   slVoiceBar('AI 正在思考', '你：' + text.slice(0, 60), false, false);
   if (slState.callShowText || true) { state.messages.push({ role: 'user', content: text, ts: Date.now(), call: true }); saveMessages(); renderMessages(); scrollToBottom(false); }
@@ -14825,6 +15274,7 @@ function slCallSpeak(text) {
 function slVoiceAfterReply() {
   if (!slState.callActive) return;
   slState.callBusy = false;
+  try { slCallRenderStatus(); } catch (e) {}
   if (slVpState.mode === 'once') {
     slCallStop();
     showToast('单次对话已结束', 2000);
@@ -14947,6 +15397,11 @@ function sl1090BindPanels() {
   bind('slCallShowText', 'change', (e) => { slState.callShowText = !!e.target.checked; if (!slState.callShowText) slCallHideLive(); else if (slState.callActive) slCallShowLive('通话中… 请说话'); });
   bind('slCallStartBtn', 'click', () => slCallStart());
   bind('slCallStopBtn', 'click', () => slCallStop());
+  bind('slCallShareBtn', 'click', async () => {
+    if (slState.screenActive) { slScreenStop(); showToast('已停止共享屏幕', 1800); }
+    else { await slScreenStart(); }
+    try { slCallRenderStatus(); } catch (e) {}
+  });
   document.querySelectorAll('[data-sl-scmode]').forEach(b => { if (!b.__slb) { b.__slb = true; b.addEventListener('click', () => { if (slState.screenActive) { showToast('先停止共享再切换全屏/单应用模式', 2400); return; } slState.screenMode = b.getAttribute('data-sl-scmode') || 'full'; slScreenRenderStatus(); }); } });
   bind('slScreenStartBtn', 'click', () => slScreenStart());
   bind('slScreenStopBtn', 'click', () => slScreenStop());
@@ -15148,6 +15603,27 @@ async function sl1090InterceptSend() {
   function slMissingOrTip() { showToast('先在对应面板写描述，或在下方输入框输入内容后点发送', 2400); }
 }
 
+let slHotWatchTimer = null, slHotBaseUi = 0, slHotReloading = false;
+function slStartHotWatch() {
+  if (slHotWatchTimer) return;
+  const tick = async () => {
+    if (slHotReloading || state.generating || slState.callActive) return;
+    if (!slHasNativeHost() && !slLocalBridgeBase) return;
+    try {
+      const st = await slDeviceAction({ action: 'hot_status' });
+      if (!st || st.ok === false) return;
+      const ui = Number(st.uiVersion) || 0;
+      if (!slHotBaseUi) { slHotBaseUi = ui; return; }
+      if (ui > slHotBaseUi) {
+        slHotReloading = true;
+        showToast('检测到酒馆新版本，正在自动刷新界面…', 2200);
+        setTimeout(() => { try { location.reload(); } catch (e) {} }, 800);
+      }
+    } catch (e) {}
+  };
+  setTimeout(tick, 2500);
+  slHotWatchTimer = setInterval(tick, 12000);
+}
 function sl1090Boot() {
   if (sl1090Booted) return;
   sl1090Booted = true;
@@ -15170,9 +15646,11 @@ function sl1090Boot() {
   if (slWorkMode === 'image' || slWorkMode === 'video' || slWorkMode === 'music') slRenderMediaNeed(slWorkMode);
   try { slVpBoot(); } catch (e) { console.warn('voice plugin boot failed', e); }
   try { slCallRenderStatus(); } catch (e) {}
+  try { slStartHotWatch(); } catch (e) {}
   // 通知其余模块/调试
   window.__SL_1090__ = {
-    version: '11.2.1', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
+    version: '11.5.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
+    state, renderMessages, renderMsgExtras, slConsumeMeta, slVisibleText, slUpdateChatExtrasBar,
     slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
     slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,
   };

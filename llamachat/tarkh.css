@@ -1361,3 +1361,135 @@ html[data-theme="dark"] .tk-chip, html[data-theme="dark"] .sl-panel, html[data-t
 @media (prefers-color-scheme: light) {
   .context-scope-opt small { color: #52525b; }
 }
+
+/* ============================================================
+ * 11.5.0：聊天气泡按钮水平排齐（移除收藏后全部按钮一行排开）
+ * ============================================================ */
+.msg--user .msg-footer {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  white-space: nowrap !important;
+}
+.msg--assistant .msg-footer {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  white-space: nowrap !important;
+}
+.msg-footer::-webkit-scrollbar { display: none; }
+.msg--assistant .msg-footer .copy-btn,
+.msg--assistant .msg-footer .copy-btn:not([data-regenerate-index]),
+.msg--user .msg-footer .copy-btn,
+.msg-footer button.copy-btn {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  white-space: nowrap !important;
+  padding: 3px 8px !important;
+  border-radius: 999px !important;
+  background: rgba(255,255,255,.05) !important;
+  border: 1px solid rgba(255,255,255,.08) !important;
+  color: #a1a1aa !important;
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+}
+.msg--assistant .msg-footer .copy-btn[data-regenerate-index]::before { content: "↻ "; }
+.msg--assistant .msg-footer .copy-btn:hover,
+.msg--user .msg-footer .copy-btn:hover { color: #fafafa !important; background: rgba(255,255,255,.1) !important; }
+
+/* 11.5.0：状态面板 / 对话选项 / 聊天气泡附加开关 */
+.sl-chat-extras-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 2px;
+  scrollbar-width: none;
+}
+.sl-chat-extras-bar::-webkit-scrollbar { display: none; }
+.sl-extra-toggle { flex: 0 0 auto; white-space: nowrap; opacity: .62; }
+.sl-extra-toggle.is-on { opacity: 1; border-color: rgba(255,255,255,.22); }
+.sl-msg-extras { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.sl-status-card {
+  border: 1px solid rgba(255,255,255,.1);
+  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.025));
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.sl-status-title, .sl-options-title {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: .02em;
+  color: var(--tk-muted, #a1a1aa); margin-bottom: 8px;
+}
+.sl-status-title .tk-ico { width: 14px; height: 14px; }
+.sl-status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.sl-status-row { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-size: 12.5px; line-height: 1.55; color: #e4e4e7; }
+.sl-status-emoji { flex: 0 0 auto; line-height: 1.55; }
+.sl-status-label { flex: 0 0 auto; color: #a1a1aa; white-space: nowrap; }
+.sl-status-val { min-width: 0; word-break: break-word; color: #f4f4f5; }
+.sl-dialog-options { display: flex; flex-direction: column; gap: 6px; }
+.sl-options-list { display: flex; flex-direction: column; gap: 6px; }
+.sl-option-btn {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
+  padding: 9px 11px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.12);
+  background: rgba(255,255,255,.045);
+  color: #f4f4f5; font-size: 13px; line-height: 1.5; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+.sl-option-btn:hover { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.24); }
+.sl-option-btn:active { transform: scale(.995); }
+.sl-option-btn b {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.12); color: #fafafa; font-size: 11px; font-weight: 700;
+}
+.sl-option-btn span { min-width: 0; word-break: break-word; }
+@media (max-width: 360px) { .sl-status-grid { grid-template-columns: 1fr; } }
+
+/* 11.5.0：语音通话卡片 + 通话内共享屏幕 */
+.sl-call-hero {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px; margin-bottom: 8px;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,.1);
+  background: radial-gradient(circle at 12% 20%, rgba(129,140,248,.22), transparent 55%), rgba(255,255,255,.035);
+}
+.sl-call-avatar {
+  flex: 0 0 auto; width: 46px; height: 46px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.09); color: #fafafa;
+}
+.sl-call-avatar .tk-ico { width: 22px; height: 22px; }
+.sl-call-avatar.is-live { box-shadow: 0 0 0 0 rgba(74,222,128,.55); animation: slCallPulse 1.8s infinite; background: rgba(74,222,128,.18); color: #bbf7d0; }
+@keyframes slCallPulse {
+  0% { box-shadow: 0 0 0 0 rgba(74,222,128,.45); }
+  70% { box-shadow: 0 0 0 12px rgba(74,222,128,0); }
+  100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); }
+}
+.sl-call-hero-info { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.sl-call-hero-info strong { font-size: 14px; color: #fafafa; }
+.sl-call-hero-info span { font-size: 11.5px; color: #a1a1aa; line-height: 1.45; word-break: break-word; }
+.sl-panel[data-sl-panel="call"] .sl-call-live {
+  font-size: 15px; line-height: 1.65; padding: 12px 13px; border-radius: 14px;
+  background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.09);
+  white-space: pre-wrap; word-break: break-word; margin-bottom: 8px;
+}
+.sl-call-share {
+  margin: 6px 0 4px; padding: 8px 10px; border-radius: 11px;
+  background: rgba(255,255,255,.035); border: 1px dashed rgba(255,255,255,.12);
+  font-size: 11.5px; color: #a1a1aa; line-height: 1.5; word-break: break-word;
+}
