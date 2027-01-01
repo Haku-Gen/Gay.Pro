@@ -56,6 +56,8 @@
   let current = { raw: "", parsed: null, mode: "idle", source: "" };
   let timelineState = null;
   let detailState = null;
+  let lightbox = null;
+  const followingState = { open: false, sort: "default", query: "", profiles: {}, pending: {} };
 
   function extUrl(url) {
     const u = String(url || "");
@@ -355,7 +357,428 @@
     }
   }
 
-  function renderMediaItem(item, status, index) {
+  /* ---------------------------------------------------------------------
+   * 关注列表：读取 twitter-following.js，支持默认顺序 / 拼音升序 / 降序 / 快速搜索
+   * ------------------------------------------------------------------- */
+  let followingReorderTimer = 0;
+  followingState.cardRefs = {};
+  followingState.gen = 0;
+  const pinyinCollator = (() => {
+    try { return new Intl.Collator("zh-CN-u-co-pinyin", { sensitivity: "base", numeric: true }); }
+    catch (_e1) {
+      try { return new Intl.Collator("zh-CN", { sensitivity: "base", numeric: true }); }
+      catch (_e2) { return null; }
+    }
+  })();
+
+  function readFollowingConfig() {
+    const raw = window.SL_TWITTER_FOLLOWING;
+    const arr = Array.isArray(raw) ? raw : raw && Array.isArray(raw.authors) ? raw.authors : [];
+    const seen = Object.create(null);
+    const authors = [];
+    arr.forEach((entry) => {
+      const handleRaw = typeof entry === "string" ? entry : entry && (entry.handle || entry.id || entry.id_str || entry.screen_name);
+      const handle = String(handleRaw || "").trim().replace(/^@+/, "");
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return;
+      const key = handle.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      authors.push({
+        handle: handle,
+        name: entry && typeof entry === "object" ? String(entry.name || entry.display_name || "").trim() : "",
+        note: entry && typeof entry === "object" ? String(entry.note || "").trim() : "",
+      });
+    });
+    const title = raw && !Array.isArray(raw) && raw.title ? String(raw.title) : "巳泷的关注列表";
+    return { title: title, authors: authors };
+  }
+
+  function followingProfile(entry) {
+    const key = entry.handle.toLowerCase();
+    if (!followingState.profiles[key]) {
+      followingState.profiles[key] = {
+        handle: entry.handle,
+        name: entry.name || entry.handle,
+        avatar: "",
+        _placeholder: true,
+      };
+    }
+    return followingState.profiles[key];
+  }
+
+  function followingDisplayName(entry) {
+    const prof = followingState.profiles[entry.handle.toLowerCase()];
+    return (prof && prof.name) || entry.name || entry.handle;
+  }
+
+  function followingFilteredSorted(cfg) {
+    const q = followingState.query.trim().toLowerCase();
+    let items = cfg.authors.slice();
+    if (q) {
+      items = items.filter((entry) => {
+        const text = [followingDisplayName(entry), entry.name, entry.handle, entry.note].join(" ").toLowerCase();
+        return text.indexOf(q) >= 0;
+      });
+    }
+    if (followingState.sort === "asc" || followingState.sort === "desc") {
+      const dir = followingState.sort === "desc" ? -1 : 1;
+      items.sort((a, b) => {
+        const na = followingDisplayName(a);
+        const nb = followingDisplayName(b);
+        let c = pinyinCollator ? pinyinCollator.compare(na, nb) : na.localeCompare(nb);
+        if (c === 0) c = a.handle.toLowerCase().localeCompare(b.handle.toLowerCase());
+        return c * dir;
+      });
+    }
+    return items;
+  }
+
+  function loadFollowingProfiles() {
+    const cfg = readFollowingConfig();
+    const gen = followingState.gen;
+    cfg.authors.forEach((entry) => {
+      const key = entry.handle.toLowerCase();
+      if (followingState.pending[key]) return;
+      const cur = followingState.profiles[key];
+      if (cur && !cur._placeholder) return;
+      followingState.pending[key] = true;
+      Promise.resolve()
+        .then(() => api.fetchProfile(entry.handle))
+        .then((profile) => {
+          if (gen !== followingState.gen) return;
+          if (profile) {
+            followingState.profiles[key] = Object.assign({}, profile, {
+              handle: profile.handle || entry.handle,
+              name: profile.name || entry.name || entry.handle,
+            });
+          } else if (!followingState.profiles[key]) {
+            followingState.profiles[key] = { handle: entry.handle, name: entry.name || entry.handle, avatar: "", _placeholder: true };
+          }
+          if (followingState.open) {
+            if (followingState.sort !== "default") {
+              clearTimeout(followingReorderTimer);
+              followingReorderTimer = setTimeout(() => { if (followingState.open) renderFollowingGrid(); }, 80);
+            } else {
+              updateFollowingCard(entry);
+            }
+          }
+        })
+        .catch(() => {
+          if (gen !== followingState.gen) return;
+          if (!followingState.profiles[key]) {
+            followingState.profiles[key] = { handle: entry.handle, name: entry.name || entry.handle, avatar: "", _placeholder: true };
+          }
+        })
+        .finally(() => {
+          if (gen === followingState.gen) delete followingState.pending[key];
+        });
+    });
+  }
+
+  function updateFollowingCard(entry) {
+    const key = entry.handle.toLowerCase();
+    const paint = followingState.cardRefs && followingState.cardRefs[key];
+    if (paint) paint();
+  }
+
+  function renderFollowingGrid() {
+    const grid = followingState.gridEl;
+    if (!grid) return;
+    const cfg = readFollowingConfig();
+    const items = followingFilteredSorted(cfg);
+    grid.replaceChildren();
+    followingState.cardRefs = {};
+    if (!cfg.authors.length) {
+      grid.appendChild(h("div.sl-tw__following-empty", null,
+        SL.icon("users", "ico--sm"),
+        h("span", null, "关注列表还是空的：打开仓库里的 ", h("code", null, "twitter-following.js"), "，在 authors 里按格式添加作者即可。")
+      ));
+      return;
+    }
+    if (!items.length) {
+      grid.appendChild(h("div.sl-tw__following-empty", null,
+        SL.icon("search", "ico--sm"),
+        h("span", null, "没有找到匹配的作者，换个名字或 @ID 搜索试试。")
+      ));
+      return;
+    }
+    items.forEach((entry) => {
+      const key = entry.handle.toLowerCase();
+      const avatarSlot = h("span.sl-tw__follow-avatar-slot");
+      const nameSlot = h("span.sl-tw__follow-name");
+      const card = h("button.sl-tw__follow-card", {
+        type: "button",
+        title: "查看 @" + entry.handle + " 的公开时间线",
+        dataset: { handle: entry.handle },
+        onclick: () => {
+          toggleFollowing(false);
+          selectQuery("@" + entry.handle);
+        },
+      },
+        avatarSlot,
+        h("span.sl-tw__follow-info", null,
+          nameSlot,
+          h("span.sl-tw__follow-handle", null, "@" + entry.handle),
+          entry.note ? h("span.sl-tw__follow-note", null, entry.note) : null
+        ),
+        SL.icon("chevron-right", "ico--sm")
+      );
+      const paint = () => {
+        const prof = followingProfile(entry);
+        const name = (prof && prof.name) || entry.name || entry.handle;
+        avatarSlot.replaceChildren(renderAvatar({ name: name, handle: entry.handle, avatar: prof && prof.avatar }, "md"));
+        const nameKids = [document.createTextNode(name)];
+        const vm = verifiedMark(prof);
+        if (vm) nameKids.push(vm);
+        nameSlot.replaceChildren.apply(nameSlot, nameKids);
+      };
+      followingState.cardRefs[key] = paint;
+      paint();
+      grid.appendChild(card);
+    });
+  }
+
+  function renderFollowingPanel() {
+    const panel = els && els.followingPanel;
+    if (!panel) return;
+    const cfg = readFollowingConfig();
+    const queryInput = h("input.sl-tw__follow-input", {
+      type: "search",
+      value: followingState.query,
+      placeholder: "快速找作者：名字 / @ID",
+      "aria-label": "搜索关注列表",
+      autocomplete: "off",
+      spellcheck: "false",
+    });
+    queryInput.addEventListener("input", () => {
+      followingState.query = queryInput.value;
+      renderFollowingGrid();
+    });
+    const sortBtn = (value, label, title) => h("button.sl-tw__sortbtn", {
+      type: "button",
+      "aria-pressed": String(followingState.sort === value),
+      title: title,
+      onclick: () => {
+        followingState.sort = value;
+        Array.from(sortGroup.children).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === value)));
+        renderFollowingGrid();
+      },
+      dataset: { sort: value },
+    }, label);
+    const sortGroup = h("div.sl-tw__sortgroup", { role: "group", "aria-label": "关注列表排序" },
+      sortBtn("default", "默认", "按文件顺序：第一个是 @NaOH2778，新加的排下面"),
+      sortBtn("asc", "名字升序", "按名字拼音 A → Z 排序"),
+      sortBtn("desc", "名字降序", "按名字拼音 Z → A 排序")
+    );
+    const refreshBtn = h("button.sl-tw__btn", {
+      type: "button",
+      title: "重新读取作者头像和昵称",
+      onclick: () => {
+        followingState.gen += 1;
+        followingState.profiles = {};
+        followingState.pending = {};
+        renderFollowingGrid();
+        loadFollowingProfiles();
+      },
+    }, SL.icon("refresh", "ico--sm"), "刷新");
+    const closeBtn = h("button.sl-tw__btn", {
+      type: "button",
+      title: "收起关注列表",
+      onclick: () => toggleFollowing(false),
+    }, SL.icon("close", "ico--sm"), "收起");
+    const head = h("div.sl-tw__following-head", null,
+      h("div.sl-tw__following-title", null,
+        h("h4", null, SL.icon("users", "ico--sm"), cfg.title, h("span.sl-tw__follow-total", null, cfg.authors.length + " 位作者")),
+        h("p", null, "点作者头像或名字直接进入 TA 的主页时间线；可切换拼音升序/降序，默认按文件顺序（@NaOH2778 排第一，新加的排后面）。")
+      ),
+      h("div.sl-tw__following-tools", null,
+        h("label.sl-tw__follow-search", null, SL.icon("search", "ico--sm"), queryInput),
+        sortGroup,
+        refreshBtn,
+        closeBtn
+      )
+    );
+    const grid = h("div.sl-tw__following-grid");
+    followingState.gridEl = grid;
+    panel.replaceChildren(head, grid);
+    renderFollowingGrid();
+  }
+
+  function toggleFollowing(force) {
+    followingState.open = typeof force === "boolean" ? force : !followingState.open;
+    if (!els) return;
+    if (els.followingPanel) els.followingPanel.hidden = !followingState.open;
+    if (els.followToggle) {
+      els.followToggle.setAttribute("aria-expanded", String(followingState.open));
+      els.followToggle.classList.toggle("is-open", followingState.open);
+    }
+    if (followingState.open) {
+      renderFollowingPanel();
+      loadFollowingProfiles();
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+   * 媒体详情查看器（图片全图 / 视频播放，都在当前页面内，不跳转到 X）
+   * ------------------------------------------------------------------- */
+  function closeMediaLightbox() {
+    if (!lightbox) return;
+    const lb = lightbox;
+    lightbox = null;
+    if (lb.keyHandler) document.removeEventListener("keydown", lb.keyHandler);
+    if (lb.video) {
+      try { lb.video.pause(); } catch (_e) {}
+    }
+    if (lb.overlay && lb.overlay.parentNode) lb.overlay.parentNode.removeChild(lb.overlay);
+    document.body.classList.remove("sl-tw-lb-open");
+  }
+
+  function openMediaLightbox(rawItems, startIndex, status) {
+    const list = (Array.isArray(rawItems) ? rawItems : [rawItems]).filter(
+      (it) => it && (extUrl(it.url) || (it.poster && extUrl(it.poster)))
+    );
+    if (!list.length) return;
+    closeMediaLightbox();
+    let index = Math.max(0, Math.min(list.length - 1, Number(startIndex) || 0));
+    const author = (status && status.author) || {};
+    const overlay = h("div.sl-tw-lb", { role: "dialog", "aria-modal": "true", "aria-label": "媒体详情" });
+    const titleEl = h("div.sl-tw-lb__title");
+    const counterEl = h("span.sl-tw-lb__counter");
+    const msgBox = h("div.sl-tw-lb__msg", { hidden: true });
+    const dlBtn = h("button.sl-tw-lb__icon", {
+      type: "button",
+      title: "下载当前媒体",
+      "aria-label": "下载当前媒体",
+      onclick: () => downloadMediaItem(list[index], status, index, dlBtn, msgBox),
+    }, SL.icon("download"));
+    const origLink = h("a.sl-tw-lb__icon", {
+      title: "打开原始文件链接",
+      "aria-label": "打开原始文件链接",
+      target: "_blank",
+      rel: "noopener noreferrer",
+    }, SL.icon("external"));
+    origLink.addEventListener("click", (e) => e.stopPropagation());
+    const closeBtn = h("button.sl-tw-lb__icon", {
+      type: "button",
+      title: "关闭（Esc）",
+      "aria-label": "关闭媒体详情",
+      onclick: closeMediaLightbox,
+    }, SL.icon("close"));
+    const top = h("div.sl-tw-lb__top", null,
+      h("div.sl-tw-lb__captions", null, titleEl, counterEl),
+      h("div.sl-tw-lb__actions", null, origLink, dlBtn, closeBtn)
+    );
+    const mediaHost = h("div.sl-tw-lb__media");
+    const prevBtn = h("button.sl-tw-lb__nav.sl-tw-lb__nav--prev", {
+      type: "button", "aria-label": "上一张", title: "上一张（←）",
+      onclick: (e) => { e.stopPropagation(); show(index - 1); },
+    }, SL.icon("chevron-left"));
+    const nextBtn = h("button.sl-tw-lb__nav.sl-tw-lb__nav--next", {
+      type: "button", "aria-label": "下一张", title: "下一张（→）",
+      onclick: (e) => { e.stopPropagation(); show(index + 1); },
+    }, SL.icon("chevron-right"));
+    const stage = h("div.sl-tw-lb__stage", null, prevBtn, mediaHost, nextBtn);
+    overlay.append(top, stage, msgBox);
+    if (list.length <= 1) {
+      prevBtn.hidden = true;
+      nextBtn.hidden = true;
+    }
+    function show(i) {
+      index = (i + list.length) % list.length;
+      const item = list[index];
+      if (lightbox && lightbox.video) {
+        try { lightbox.video.pause(); } catch (_e) {}
+        lightbox.video = null;
+      }
+      mediaHost.replaceChildren();
+      mediaHost.classList.remove("is-zoomed");
+      msgBox.hidden = true;
+      msgBox.replaceChildren();
+      const url = extUrl(item.url);
+      origLink.href = url || "#";
+      origLink.hidden = !url;
+      const kind = item.type === "video" ? "视频" : "图片";
+      titleEl.textContent = (author.name ? author.name + " · " : "") + (author.handle ? "@" + author.handle + " · " : "") + (item.alt || kind);
+      counterEl.textContent = list.length > 1 ? (index + 1) + " / " + list.length + " · " + kind : kind;
+      if (item.type === "video") {
+        const video = h("video.sl-tw-lb__video", {
+          controls: true,
+          playsinline: true,
+          autoplay: true,
+          preload: "metadata",
+          poster: item.poster ? imageProxyUrl(item.poster) : null,
+          "aria-label": item.alt || "视频",
+        });
+        if (item.isGif) {
+          video.muted = true;
+          video.loop = true;
+          video.autoplay = true;
+        }
+        if (url) video.appendChild(h("source", { src: url }));
+        video.addEventListener("error", () => {
+          if (lightbox) showDownloadMessage(msgBox, item.url, "视频无法直接播放，可点原始链接打开：");
+        });
+        video.addEventListener("click", (e) => e.stopPropagation());
+        mediaHost.appendChild(video);
+        if (lightbox) lightbox.video = video;
+        try {
+          const p = video.play && video.play();
+          if (p && p.catch) p.catch(() => {});
+        } catch (_e) {}
+      } else {
+        const rawUrl = url || extUrl(item.poster);
+        const displayUrl = imageProxyUrl(rawUrl) || rawUrl;
+        const img = h("img.sl-tw-lb__img", {
+          src: displayUrl,
+          alt: item.alt || "图片",
+          referrerpolicy: "no-referrer",
+          title: "点击图片可放大 / 还原",
+        });
+        let triedOriginal = displayUrl === rawUrl;
+        img.addEventListener("error", () => {
+          if (!triedOriginal && rawUrl) {
+            triedOriginal = true;
+            img.src = rawUrl;
+          } else {
+            showDownloadMessage(msgBox, rawUrl, "图片无法显示，可点原始链接打开：");
+          }
+        });
+        img.addEventListener("click", (e) => {
+          e.stopPropagation();
+          mediaHost.classList.toggle("is-zoomed");
+        });
+        mediaHost.appendChild(img);
+      }
+      prevBtn.hidden = list.length <= 1;
+      nextBtn.hidden = list.length <= 1;
+    }
+    show(index);
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); closeMediaLightbox(); }
+      else if (e.key === "ArrowLeft" && list.length > 1) { e.preventDefault(); show(index - 1); }
+      else if (e.key === "ArrowRight" && list.length > 1) { e.preventDefault(); show(index + 1); }
+    };
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay || e.target === stage || e.target === mediaHost) closeMediaLightbox();
+    });
+    document.body.appendChild(overlay);
+    document.body.classList.add("sl-tw-lb-open");
+    document.addEventListener("keydown", onKey);
+    lightbox = { overlay: overlay, keyHandler: onKey, video: null };
+    // show() 在 lightbox 建立前执行了，这里补挂当前视频引用，确保关闭时能停止播放
+    const v = mediaHost.querySelector("video");
+    if (v) lightbox.video = v;
+    if (closeBtn && closeBtn.focus) {
+      try { closeBtn.focus(); } catch (_e) {}
+    }
+  }
+
+  function renderMediaItem(item, status, index, siblings) {
+    const list = (Array.isArray(siblings) && siblings.length ? siblings : [item]).filter(
+      (it) => it && (extUrl(it.url) || (it.poster && extUrl(it.poster)))
+    );
+    const safeItems = list.length ? list : [item];
+    const safeIndex = typeof index === "number" ? Math.max(0, Math.min(safeItems.length - 1, index)) : 0;
     const fig = h("figure.sl-tw__media", { dataset: { mediaType: item.type || "photo" } });
     const msgBox = h("div.sl-tw__dlmsg", { hidden: true });
     const isVideo = item.type === "video";
@@ -363,43 +786,53 @@
       type: "button",
       title: isVideo ? "下载视频" : "下载原图",
       "aria-label": isVideo ? "下载视频" : "下载原图",
-      dataset: { action: "download", mediaIndex: String(index) },
+      dataset: { action: "download", mediaIndex: String(safeIndex) },
       onclick: (e) => {
         e.stopPropagation();
-        downloadMediaItem(item, status, index, dlBtn, msgBox);
+        downloadMediaItem(item, status, safeIndex, dlBtn, msgBox);
       },
     }, SL.icon("download", "ico--sm"));
+    const openDetail = (e) => {
+      if (e) e.stopPropagation();
+      openMediaLightbox(safeItems, safeIndex, status);
+    };
 
     if (isVideo) {
-      const video = h("video", {
-        controls: !item.isGif,
-        playsinline: true,
-        preload: "metadata",
-        poster: item.poster ? imageProxyUrl(item.poster) : null,
-        "aria-label": item.alt || "视频",
-      });
-      if (item.isGif) {
-        video.muted = true;
-        video.loop = true;
-        video.autoplay = true;
-        video.controls = false;
-      }
-      const source = h("source", { src: item.url });
-      video.appendChild(source);
-      const videoMsg = msgBox;
-      video.addEventListener("error", () => {
-        showDownloadMessage(videoMsg, item.url, "视频无法直接播放，可能被网络拦截。");
-      });
-      video.addEventListener("click", (e) => e.stopPropagation());
-      fig.appendChild(video);
-    } else {
-      const img = makeImg(item.url, item.alt || `图片 ${index + 1}`);
-      if (img) {
-        img.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const u = extUrl(item.url);
-          if (u) window.open(u, "_blank", "noopener,noreferrer");
+      if (item.poster && extUrl(item.poster)) {
+        const poster = makeImg(item.poster, item.alt || "视频封面", { eager: false });
+        if (poster) {
+          poster.className = "sl-tw__video-poster";
+          poster.addEventListener("click", openDetail);
+          fig.appendChild(poster);
+        }
+      } else {
+        const video = h("video.sl-tw__video-inline", {
+          controls: false,
+          playsinline: true,
+          preload: "metadata",
+          muted: true,
+          tabindex: "-1",
+          "aria-hidden": "true",
         });
+        if (item.url) video.appendChild(h("source", { src: item.url }));
+        video.addEventListener("click", openDetail);
+        fig.appendChild(video);
+      }
+      const playBtn = h("button.sl-tw__play", {
+        type: "button",
+        title: "打开视频详情",
+        "aria-label": "打开视频详情",
+        onclick: openDetail,
+      }, SL.icon("play"));
+      fig.appendChild(playBtn);
+      fig.addEventListener("click", (e) => {
+        if (e.target.closest(".sl-tw__dl, .sl-tw__dlmsg, .sl-tw__play, .sl-tw__video-poster, .sl-tw__video-inline")) return;
+        openDetail(e);
+      });
+    } else {
+      const img = makeImg(item.url, item.alt || `图片 ${safeIndex + 1}`);
+      if (img) {
+        img.addEventListener("click", openDetail);
         fig.appendChild(img);
       }
     }
@@ -414,7 +847,7 @@
     const items = Array.isArray(media.items) ? media.items : [];
     if (items.length) {
       const grid = h("div.sl-tw__media-grid", { dataset: { count: String(Math.min(4, items.length)) } });
-      items.forEach((item, idx) => grid.appendChild(renderMediaItem(item, status, idx)));
+      items.forEach((item, idx) => grid.appendChild(renderMediaItem(item, status, idx, items)));
       wrap.appendChild(grid);
     }
     if (media.external && media.external.url) {
@@ -435,7 +868,8 @@
     if (textNode) box.appendChild(textNode);
     if (a.cover) {
       const coverWrap = h("div.sl-tw__article-cover");
-      const fig = renderMediaItem({ type: "photo", url: a.cover, alt: a.title || "文章封面" }, status, "cover");
+      const coverItem = { type: "photo", url: a.cover, alt: a.title || "文章封面" };
+      const fig = renderMediaItem(coverItem, status, 0, [coverItem]);
       coverWrap.appendChild(fig);
       box.appendChild(coverWrap);
     }
@@ -1248,27 +1682,43 @@
       headActions
     );
     const sourceBadge = h("span.sl-tw__badge.sl-tw__badge--accent", null, "数据源：fxtwitter");
+    const followCfg = readFollowingConfig();
+    const followToggle = h("button.sl-tw__badge.sl-tw__follow-toggle", {
+      type: "button",
+      "aria-expanded": "false",
+      title: "打开 " + followCfg.title,
+      onclick: () => toggleFollowing(),
+    },
+      SL.icon("users", "ico--sm"),
+      h("span", null, followCfg.title),
+      h("span.sl-tw__follow-count", null, String(followCfg.authors.length))
+    );
     const meta = h("div.sl-tw__meta", null,
       h("span.sl-tw__badge", null, SL.icon("lock", "ico--sm"), "只读"),
       h("span.sl-tw__badge", null, SL.icon("shield", "ico--sm"), "匿名"),
       sourceBadge,
       h("span.sl-tw__badge", null, SL.icon("users", "ico--sm"), "默认 @" + (api.getConfig().defaultHandle || "SI_LONG_NN09")),
+      followToggle,
       h("span.sl-tw__hint", null, "支持：推文链接 / @ID / 作者名")
     );
+    const followingPanel = h("section.sl-tw__following", { hidden: true, "aria-label": followCfg.title });
     const body = h("div.sl-tw__body", { "aria-live": "polite" });
     const viewInfo = h("span", null, "");
     const footer = h("footer.sl-tw__footer", null,
       viewInfo,
       "只读公开内容，不保存登录信息、不绕过受保护内容；数据来自 fxtwitter 公开接口及备用公开源，图片代理仅用于显示/下载兜底。"
     );
-    root.append(head, meta, body, footer);
+    root.append(head, meta, followingPanel, body, footer);
     // 避免 viewInfo 与说明文字粘在一起
     footer.replaceChildren(
       h("span", { class: "sl-tw__sub", style: "display:block;margin-bottom:2px" }, "内容版权归原作者所有 · 仅作匿名只读查看"),
       document.createTextNode("数据来自 fxtwitter 公开接口及备用公开源；不发送 Cookie、不用官方 API Key、不绕过受保护内容。")
     );
     host.replaceChildren(root);
-    els = { root, body, sourceBadge, viewInfo: null };
+    els = { root, body, sourceBadge, viewInfo: null, followingPanel, followToggle };
+    followingState.open = false;
+    followingState.gridEl = null;
+    followingState.cardRefs = {};
     mounted = true;
     renderIdle();
   }
@@ -1289,6 +1739,8 @@
         try { abortCtrl.abort(); } catch (_e) {}
         abortCtrl = null;
       }
+      closeMediaLightbox();
+      if (followingState.open) toggleFollowing(false);
       if (hostEl) hostEl.hidden = true;
     },
     search,
@@ -1297,6 +1749,7 @@
       if (abortCtrl) {
         try { abortCtrl.abort(); } catch (_e) {}
       }
+      closeMediaLightbox();
       current = { raw: "", parsed: null, mode: "idle", source: "" };
       timelineState = null;
       detailState = null;

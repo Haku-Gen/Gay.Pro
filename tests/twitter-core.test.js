@@ -355,7 +355,7 @@ test("媒体下载按钮：渲染层创建右上角下载按钮，样式全部�
   assert.match(viewer, /h\("button\.sl-tw__dl"/);
   assert.match(viewer, /dataset:\s*\{\s*action:\s*"download"/);
   assert.match(viewer, /title:\s*isVideo\s*\?\s*"下载视频"\s*:\s*"下载原图"/);
-  assert.match(viewer, /downloadMediaItem\(item, status, index, dlBtn, msgBox\)/);
+  assert.match(viewer, /downloadMediaItem\(item, status, safeIndex, dlBtn, msgBox\)/);
   assert.match(viewer, /sl-tw__dlmsg/);
   assert.match(viewer, /打开原始链接/);
   assert.match(viewer, /showDownloadMessage/);
@@ -387,4 +387,48 @@ test("首页接入：全站旁边有推特入口，默认账号可配置，脚�
   assert.match(cfgExample, /XMD_BASE_URL/);
   assert.match(cfgExample, /defaultHandle:\s*"SI_LONG_NN09"/);
   assert.match(cfgExample, /imageProxy/);
+});
+
+test("媒体展示：不裁剪、按原始比例完全展开，点击打开站内详情弹层", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.css"), "utf8");
+
+  assert.match(viewer, /function openMediaLightbox\(/);
+  assert.match(viewer, /openMediaLightbox\(safeItems, safeIndex, status\)/);
+  assert.match(viewer, /sl-tw-lb__img/);
+  assert.match(viewer, /sl-tw-lb__video/);
+  assert.match(viewer, /sl-tw__play/);
+  assert.match(viewer, /className = "sl-tw__video-poster"/);
+  assert.doesNotMatch(viewer, /window\.open\(u, "_blank", "noopener,noreferrer"\)/, "点击图片不应跳转到 X");
+
+  const mediaBlock = css.match(/\.sl-tw__media img,\s*\.sl-tw__media video\s*\{[\s\S]*?\}/);
+  assert.ok(mediaBlock, "应有 .sl-tw__media img/video 规则");
+  assert.match(mediaBlock[0], /height:\s*auto/);
+  assert.match(mediaBlock[0], /max-height:\s*none/);
+  assert.match(mediaBlock[0], /object-fit:\s*contain/);
+  assert.doesNotMatch(css, /\.sl-tw__media-grid\[data-count="[234]"\][^{]*\{[^}]*height:\s*\d+px/, "多图网格不应固定高度裁剪");
+  assert.doesNotMatch(css, /height:\s*250px|height:\s*290px|height:\s*180px/, "多图不应固定高度裁剪");
+  assert.match(css, /\.sl-tw-lb\s*\{[\s\S]*?position:\s*fixed/);
+  assert.match(css, /\.sl-tw-lb__img/);
+});
+
+test("关注列表：从 twitter-following.js 只填 ID，查看器自动读取名字/头像并按拼音排序搜索", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "js/twitter-viewer.js"), "utf8");
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const following = fs.readFileSync(path.join(ROOT, "twitter-following.js"), "utf8");
+  assert.match(following, /window\.SL_TWITTER_FOLLOWING\s*=/);
+  assert.match(following, /authors:\s*\[[\s\S]*"NaOH2778"/);
+  assert.match(html, /twitter-following\.js/);
+  assert.ok(html.indexOf('<script src="twitter-following.js') < html.indexOf('<script src="js/twitter-viewer.js'), "关注列表文件应在查看器脚本之前加载");
+  assert.match(viewer, /function readFollowingConfig\(/);
+  assert.match(viewer, /typeof entry === "string"/);
+  assert.match(viewer, /api\.fetchProfile\(entry\.handle\)/, "查看器应使用 ID 自动获取作者资料");
+  assert.match(viewer, /zh-CN-u-co-pinyin/);
+  assert.match(viewer, /sortBtn\("default",\s*"默认"/);
+  assert.match(viewer, /sortBtn\("asc",\s*"名字升序"/);
+  assert.match(viewer, /sortBtn\("desc",\s*"名字降序"/);
+  assert.match(viewer, /aria-pressed/);
+  assert.match(viewer, /sl-tw__follow-input/);
+  assert.match(viewer, /selectQuery\("@" \+ entry\.handle\)/);
+  assert.match(viewer, /sl-tw__follow-toggle/);
 });
