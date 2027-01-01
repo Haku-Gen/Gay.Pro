@@ -522,6 +522,7 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
 .nyx-theme-row small{font-size:11px;line-height:1.45;color:var(--text-2,rgba(255,255,255,.66))}
 .nyx-theme-row input[type=checkbox]{width:44px;height:24px;flex:none;accent-color:#d9a441;cursor:pointer}
 </style>
+<link rel="stylesheet" href="js/twitter-viewer.css?v=20270102">
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主要内容</a>
@@ -6432,16 +6433,28 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
   }
   function searchBar() {
     let scope = "site";
+    const DEF = "男同 成人 色情 gay";
+    const PH_SITE = "搜索本站收录的条目，输入即时显示";
+    const PH_ALBUM = "搜相册里的图片：文件名 / 相册名 / 分类名";
+    const PH_WEB = "全网结果在下方显示";
+    const PH_TW = "输入作者名字、@ID 或推文链接";
+    const twDefaultQuery = () => {
+      let hnd = "";
+      try {
+        hnd = SL.twitter && SL.twitter.getConfig ? SL.twitter.getConfig().defaultHandle : "";
+      } catch (_e) {}
+      return "@" + (hnd || "SI_LONG_NNO9");
+    };
     const input = SL.h("input.hsearch__input", {
         type: "search",
         enterkeyhint: "search",
         autocomplete: "off",
-        "aria-label": "\u9996\u9875\u641C\u7D22",
-        placeholder: "\u641C\u7D22\u672C\u7AD9\u6536\u5F55\u7684\u6761\u76EE\uFF0C\u8F93\u5165\u5373\u65F6\u663E\u793A",
+        "aria-label": "首页搜索",
+        placeholder: PH_SITE,
       }),
       clear = SL.h(
         "button.hsearch__clear",
-        { type: "button", "aria-label": "\u6E05\u7A7A", hidden: !0 },
+        { type: "button", "aria-label": "清空", hidden: !0 },
         SL.icon("close", "ico--sm"),
       ),
       seg = (cls, label, options, get, set) => {
@@ -6470,37 +6483,57 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
       },
       scopeSeg = seg(
         "hsearch__scope",
-        "\u641C\u7D22\u8303\u56F4",
+        "搜索范围",
         [
-          ["site", "\u7AD9\u5185"],
-          ["album", "\u56FE\u7247"],
+          ["site", "站内"],
+          ["album", "图片"],
           ["web", "全站"],
+          ["twitter", "推特"],
         ],
         () => scope,
         (v) => {
-          const DEF = "男同 成人 色情 gay",
-            family = document.documentElement.dataset.family === "on";
+          const family = document.documentElement.dataset.family === "on";
+          const twDef = twDefaultQuery();
           if (family && v === "album") return;
+          if (v === "twitter") {
+            if (!input.value.trim() || input.value === DEF || input.value === twDef) input.value = twDef;
+            clear.hidden = !input.value;
+            scope = v;
+            scopeSeg.paint();
+            form.classList.add("is-twitter");
+            matchSeg.hidden = true;
+            input.placeholder = PH_TW;
+            inline && inline.hide();
+            twitterBox.hidden = false;
+            ensureTwitterMount();
+            if (SL.twitterUI) SL.twitterUI.activate({ query: input.value.trim(), auto: true });
+            return;
+          }
+          if (scope === "twitter") {
+            form.classList.remove("is-twitter");
+            matchSeg.hidden = false;
+            twitterBox.hidden = true;
+            if (SL.twitterUI) SL.twitterUI.deactivate();
+            if (input.value === twDef) {
+              input.value = "";
+              clear.hidden = true;
+            }
+          }
           if (input.value === DEF && v !== "web") input.value = "";
           if (v === "web" && !input.value.trim() && !family) input.value = DEF;
           clear.hidden = !input.value;
-          ((scope = v),
-            scopeSeg.paint(),
-            (input.placeholder =
-              v === "site"
-                ? "\u641C\u7D22\u672C\u7AD9\u6536\u5F55\u7684\u6761\u76EE\uFF0C\u8F93\u5165\u5373\u65F6\u663E\u793A"
-                : v === "album"
-                  ? "\u641C\u76F8\u518C\u91CC\u7684\u56FE\u7247\uFF1A\u6587\u4EF6\u540D / \u76F8\u518C\u540D / \u5206\u7C7B\u540D"
-                  : "\u5168\u7F51\u7ED3\u679C\u5728\u4E0B\u65B9\u663E\u793A"),
-            input.value.trim() || v === "album" ? run(!1) : inline.hide());
+          scope = v;
+          scopeSeg.paint();
+          input.placeholder = v === "site" ? PH_SITE : v === "album" ? PH_ALBUM : PH_WEB;
+          input.value.trim() || v === "album" ? run(!1) : inline.hide();
         },
       ),
       matchSeg = seg(
         "hsearch__match",
-        "\u5339\u914D\u65B9\u5F0F",
+        "匹配方式",
         [
-          ["fuzzy", "\u6A21\u7CCA"],
-          ["exact", "\u7CBE\u786E"],
+          ["fuzzy", "模糊"],
+          ["exact", "精确"],
         ],
         () => SL.search.state.match,
         (v) => {
@@ -6508,7 +6541,38 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
         },
       );
     SL.on("search:state", () => matchSeg.paint());
+
+    function leaveTwitter() {
+      if (scope !== "twitter") return;
+      form.classList.remove("is-twitter");
+      matchSeg.hidden = false;
+      twitterBox.hidden = true;
+      if (SL.twitterUI) SL.twitterUI.deactivate();
+      if (input.value === twDefaultQuery()) {
+        input.value = "";
+        clear.hidden = true;
+      }
+      scope = "site";
+      scopeSeg.paint();
+      input.placeholder = PH_SITE;
+      inline && inline.hide();
+      input.focus();
+    }
+
     function run(live) {
+      if (scope === "twitter") {
+        if (live) return;
+        const q = input.value.trim() || twDefaultQuery();
+        if (!input.value.trim()) {
+          input.value = q;
+          clear.hidden = false;
+        }
+        inline && inline.hide();
+        twitterBox.hidden = false;
+        ensureTwitterMount();
+        if (SL.twitterUI) SL.twitterUI.search(q);
+        return;
+      }
       const raw = input.value.trim();
       if (!raw && scope !== "album") {
         inline.hide();
@@ -6532,15 +6596,33 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
       (scope === "site" || scope === "album") && run(!0);
     }, 180);
     (input.addEventListener("input", () => {
-      ((clear.hidden = !input.value), input.value.trim() ? liveRun() : inline.hide());
+      clear.hidden = !input.value;
+      if (scope === "twitter") {
+        if (!input.value.trim() && SL.twitterUI) SL.twitterUI.reset();
+        return;
+      }
+      input.value.trim() ? liveRun() : inline.hide();
     }),
       input.addEventListener("keydown", (e) => {
-        e.key === "Escape" &&
-          input.value &&
-          (e.preventDefault(), (input.value = ""), (clear.hidden = !0), inline.hide());
+        if (e.key !== "Escape" || !input.value) return;
+        e.preventDefault();
+        input.value = "";
+        clear.hidden = !0;
+        if (scope === "twitter") {
+          if (SL.twitterUI) SL.twitterUI.reset();
+        } else {
+          inline.hide();
+        }
       }),
       clear.addEventListener("click", () => {
-        ((input.value = ""), (clear.hidden = !0), inline.hide(), input.focus());
+        input.value = "";
+        clear.hidden = !0;
+        if (scope === "twitter") {
+          if (SL.twitterUI) SL.twitterUI.reset();
+        } else {
+          inline.hide();
+        }
+        input.focus();
       }));
     const form = SL.h(
       "form.hsearch",
@@ -6548,34 +6630,84 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
       scopeSeg,
       SL.h("div.hsearch__field", null, SL.icon("search"), input, clear),
       matchSeg,
-      SL.h("button.btn.btn--primary.hsearch__go", { type: "submit" }, "\u641C\u7D22"),
+      SL.h("button.btn.btn--primary.hsearch__go", { type: "submit" }, "搜索"),
     );
     form.addEventListener("submit", (e) => {
       (e.preventDefault(), liveRun.cancel(), run(!1), input.value.trim() || input.focus());
     });
     const box = SL.h("div.inline", { hidden: !0, "aria-live": "polite" });
+    const twitterBox = SL.h("div.sl-tw-host", { hidden: !0, "aria-live": "polite" });
+    function ensureTwitterMount() {
+      if (!SL.twitterUI || !SL.twitterUI.mount || twitterBox.dataset.mounted === "1") return;
+      twitterBox.dataset.mounted = "1";
+      SL.twitterUI.mount(twitterBox, {
+        onBack: leaveTwitter,
+        onSelectQuery: (q) => {
+          input.value = q;
+          clear.hidden = !q;
+          run(false);
+        },
+      });
+    }
+    const bootMount = () => {
+      ensureTwitterMount();
+      if (!SL.twitterUI) {
+        setTimeout(ensureTwitterMount, 200);
+        setTimeout(() => {
+          if (!SL.twitterUI && !twitterBox.childNodes.length) {
+            twitterBox.appendChild(SL.stateBox("error", "推特模块未加载", "请刷新页面后重试，或检查 js/twitter-core.js 与 js/twitter-viewer.js 是否可访问。", "", []));
+          }
+        }, 1200);
+      }
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootMount, { once: true });
+    else setTimeout(bootMount, 0);
     return (
       (inline = SL.results.inline(box, {
         onClose: () => {
-          ((input.value = ""), (clear.hidden = !0));
+          if (scope !== "twitter") {
+            input.value = "";
+            clear.hidden = !0;
+          }
         },
       })),
       (externalSearch = (q, nextScope) => {
-        ((scope = nextScope === "site" ? "site" : nextScope === "album" ? "album" : "web"),
-          scopeSeg.paint(),
-          (input.value = q),
-          (clear.hidden = !q),
-          run(!1),
-          SL.router.enter("home"),
-          requestAnimationFrame(() =>
-            SL.scrollToY(form.getBoundingClientRect().top + window.scrollY - SL.navHeight() - 12),
-          ));
+        const v = nextScope === "site" ? "site" : nextScope === "album" ? "album" : nextScope === "twitter" ? "twitter" : "web";
+        if (scope === "twitter" && v !== "twitter") {
+          form.classList.remove("is-twitter");
+          matchSeg.hidden = false;
+          twitterBox.hidden = true;
+          if (SL.twitterUI) SL.twitterUI.deactivate();
+        }
+        scope = v;
+        scopeSeg.paint();
+        input.value = q;
+        clear.hidden = !q;
+        if (v === "twitter") {
+          form.classList.add("is-twitter");
+          matchSeg.hidden = true;
+          twitterBox.hidden = false;
+          input.placeholder = PH_TW;
+          inline && inline.hide();
+          ensureTwitterMount();
+          if (SL.twitterUI) SL.twitterUI.activate({ query: q || twDefaultQuery(), auto: true });
+        } else {
+          form.classList.remove("is-twitter");
+          matchSeg.hidden = false;
+          twitterBox.hidden = true;
+          input.placeholder = v === "site" ? PH_SITE : v === "album" ? PH_ALBUM : PH_WEB;
+          run(!1);
+        }
+        SL.router.enter("home");
+        requestAnimationFrame(() =>
+          SL.scrollToY(form.getBoundingClientRect().top + window.scrollY - SL.navHeight() - 12),
+        );
       }),
       (SL.focusSearch = () => {
         SL.router.enter("home");
         input.focus();
       }),
-      [form, box]
+      [form, box, twitterBox]
     );
   }
   const DOCK_ROW = 4;
@@ -18244,6 +18376,8 @@ html[data-theme=sakura] .btn--primary,html[data-theme=sakura] .hsearch__go{color
 <script src="js/sl-comments.js?v=8.8.8"></script>
 <script src="js/sl-image-search.js?v=10.6.3"></script>
 <script src="js/sl-webapp.js?v=10.6.4"></script>
+<script src="js/twitter-core.js?v=20270102"></script>
+<script src="js/twitter-viewer.js?v=20270102"></script>
 <script>/* 巳泷 主题场景动画 v1：纯装饰层，不拦截点击 */
 (function(){
 "use strict";

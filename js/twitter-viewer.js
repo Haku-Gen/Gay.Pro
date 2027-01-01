@@ -1,0 +1,1308 @@
+/*
+ * 巳泷资源库 · 推特只读查看器 — 渲染层 + 界面交互层
+ * 依赖：全局 SL（资源库核心）、SLTwitterCore（js/twitter-core.js）
+ * 结构：UI state -> view renderers (profile / timeline / detail / states) -> actions (search/download/settings)
+ * 所有颜色来自主题 CSS 变量（见 js/twitter-viewer.css），不写死颜色。
+ */
+(function () {
+  "use strict";
+  const SL = window.SL;
+  const Core = window.SLTwitterCore;
+  if (!SL || !Core) return;
+
+  const STORE_KEY = "twitter:config";
+  const h = SL.h;
+  const cfgWindow = typeof window.SL_TWITTER_CONFIG === "object" && window.SL_TWITTER_CONFIG ? window.SL_TWITTER_CONFIG : {};
+
+  function readStored() {
+    const v = SL.store && SL.store.get ? SL.store.get(STORE_KEY, {}) : {};
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  }
+  function buildConfigInput() {
+    return Object.assign({}, cfgWindow, readStored());
+  }
+
+  const api = Core.createAPI({ config: buildConfigInput() });
+  api.parseInput = Core.parseInput;
+  api.friendlyError = Core.friendlyError;
+  api.saveUserConfig = function (patch) {
+    const stored = readStored();
+    Object.assign(stored, patch || {});
+    if (SL.store) SL.store.set(STORE_KEY, stored);
+    api.setConfig(Object.assign({}, cfgWindow, stored));
+    api.clearCache();
+    return api.getConfig();
+  };
+  api.resetUserConfig = function () {
+    if (SL.store && SL.store.remove) SL.store.remove(STORE_KEY);
+    api.resetConfig(Object.assign({}, cfgWindow));
+    api.clearCache();
+    return api.getConfig();
+  };
+  SL.twitter = api;
+
+  /* ---------------------------------------------------------------------
+   * 小型工具
+   * ------------------------------------------------------------------- */
+  let hostEl = null;
+  let mounted = false;
+  let opts = {};
+  let els = null;
+  let seq = 0;
+  let abortCtrl = null;
+  let current = { raw: "", parsed: null, mode: "idle", source: "" };
+  let timelineState = null;
+  let detailState = null;
+
+  function extUrl(url) {
+    const u = String(url || "");
+    if (!u) return "";
+    return SL.safeUrl ? SL.safeUrl(u) : /^https?:\/\//i.test(u) ? u : "";
+  }
+  function extProps(url) {
+    const u = extUrl(url);
+    return u ? { href: u, target: "_blank", rel: "noopener noreferrer" } : { href: "#", onclick: (e) => e.preventDefault() };
+  }
+  function imageProxyUrl(url) {
+    const raw = String(url || "");
+    if (!raw) return "";
+    const proxy = (api.getConfig().imageProxy || "").trim();
+    if (!proxy) return raw;
+    return proxy.indexOf("{url}") >= 0 ? proxy.replace("{url}", encodeURIComponent(raw)) : proxy + encodeURIComponent(raw);
+  }
+  function makeImg(rawUrl, alt, opts2) {
+    const o = opts2 || {};
+    const original = extUrl(rawUrl);
+    if (!original) return null;
+    const display = o.noProxy ? original : imageProxyUrl(original) || original;
+    const img = h("img", {
+      src: display,
+      alt: alt || "",
+      loading: o.eager ? "eager" : "lazy",
+      decoding: "async",
+      referrerpolicy: "no-referrer",
+    });
+    let triedOriginal = display === original;
+    img.addEventListener("error", () => {
+      if (triedOriginal) {
+        img.style.visibility = "hidden";
+        return;
+      }
+      triedOriginal = true;
+      img.src = original;
+    });
+    return img;
+  }
+  function safeText(v) {
+    return v == null ? "" : String(v);
+  }
+  function formatCount(n) {
+    const v = Number(n) || 0;
+    if (v >= 100000000) return (v / 100000000).toFixed(1).replace(/\.0$/, "") + "亿";
+    if (v >= 10000) return (v / 10000).toFixed(1).replace(/\.0$/, "") + "万";
+    if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return String(v);
+  }
+  function formatTime(ts, createdAt) {
+    const d = ts ? new Date(ts) : createdAt ? new Date(createdAt) : null;
+    if (!d || isNaN(d.getTime())) return createdAt || "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const diff = Date.now() - d.getTime();
+    let rel = "";
+    if (diff > 0) {
+      if (diff < 86400000) rel = Math.max(1, Math.floor(diff / 3600000)) + " 小时前";
+      else if (diff < 86400000 * 30) rel = Math.floor(diff / 86400000) + " 天前";
+    }
+    return `${y}-${m}-${day} ${hh}:${mm}${rel ? " · " + rel : ""}`;
+  }
+  function formatJoined(str) {
+    if (!str) return "";
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return str;
+    return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月加入`;
+  }
+  function initials(name, handle) {
+    const s = String(name || handle || "?").trim();
+    return (s[0] || "?").toUpperCase();
+  }
+  function richText(text) {
+    const frag = document.createDocumentFragment();
+    const raw = safeText(text);
+    const re = /(https?:\/\/[^\s<>"'）)】]+|[@#][A-Za-z0-9_\u00C0-\uFFFF]+)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(raw))) {
+      if (m.index > last) frag.appendChild(document.createTextNode(raw.slice(last, m.index)));
+      const token = m[0];
+      if (/^https?:/i.test(token)) {
+        const a = h("a", Object.assign({}, extProps(token)), token.length > 48 ? token.slice(0, 45) + "…" : token);
+        a.addEventListener("click", (e) => e.stopPropagation());
+        frag.appendChild(a);
+      } else if (token[0] === "@") {
+        const handle = token.slice(1);
+        const a = h("a", Object.assign({}, extProps(`https://x.com/${encodeURIComponent(handle)}`)), token);
+        a.addEventListener("click", (e) => e.stopPropagation());
+        frag.appendChild(a);
+      } else {
+        const tag = token.slice(1);
+        const a = h("a", Object.assign({}, extProps(`https://x.com/hashtag/${encodeURIComponent(tag)}`)), token);
+        a.addEventListener("click", (e) => e.stopPropagation());
+        frag.appendChild(a);
+      }
+      last = m.index + token.length;
+    }
+    if (last < raw.length) frag.appendChild(document.createTextNode(raw.slice(last)));
+    return frag;
+  }
+  function updateSourceBadge(source) {
+    if (!els) return;
+    const map = {
+      fxtwitter: "fxtwitter",
+      "x-md": "备用源 x-md",
+      "fxtwitter-media": "备用源（媒体）",
+      "fxtwitter-articles": "备用源（文章）",
+      "fxtwitter-search": "fxtwitter",
+    };
+    const label = map[source] || source || "fxtwitter";
+    els.sourceBadge.textContent = "数据源：" + label;
+    if (source && source !== "fxtwitter") els.sourceBadge.classList.add("sl-tw__badge--warn");
+    else els.sourceBadge.classList.remove("sl-tw__badge--warn");
+  }
+  function setBannerText(t) {
+    if (els && els.viewInfo) els.viewInfo.textContent = t || "";
+  }
+  function clearBody() {
+    if (!els) return;
+    els.body.replaceChildren();
+    setBannerText("");
+  }
+  function showToast(msg, type) {
+    if (SL.toast) SL.toast(msg, { type: type || "info" });
+  }
+  function abortCurrent() {
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch (_e) {}
+    }
+    abortCtrl = new AbortController();
+    return abortCtrl.signal;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 渲染层：头像 / 作者 / 正文 / 媒体 / 卡片 / 资料 / 状态
+   * ------------------------------------------------------------------- */
+  function renderAvatar(author, size) {
+    const a = author || {};
+    const cls = "sl-tw__avatar" + (size ? " sl-tw__avatar--" + size : "");
+    const box = h("div", { class: cls, "aria-hidden": "true" }, initials(a.name, a.handle));
+    if (a.avatar) {
+      const img = makeImg(a.avatar, "", { eager: !!size });
+      if (img) {
+        img.addEventListener("load", () => box.classList.add("has-img"));
+        box.appendChild(img);
+      }
+    }
+    return box;
+  }
+  function verifiedMark(author) {
+    if (!author || !author.verified) return null;
+    return h("span.sl-tw__verified", { title: "已认证账号", "aria-label": "已认证账号" }, SL.icon("check", "ico--sm"));
+  }
+  function renderTextBlock(text, limit) {
+    const raw = safeText(text);
+    if (!raw.trim()) return null;
+    const wrap = h("div.sl-tw__textwrap");
+    const body = h("div.sl-tw__text");
+    body.appendChild(richText(raw));
+    wrap.appendChild(body);
+    const tooLong = raw.length > (limit || 420) || raw.split("\n").length > 8;
+    if (!tooLong) return wrap;
+    wrap.classList.add("is-collapsed");
+    const btn = h("button.sl-tw__more", {
+      type: "button",
+      onclick: (e) => {
+        e.stopPropagation();
+        const collapsed = wrap.classList.toggle("is-collapsed");
+        btn.textContent = collapsed ? "展开全文" : "收起";
+      },
+    }, "展开全文");
+    wrap.appendChild(btn);
+    return wrap;
+  }
+
+  function showDownloadMessage(msgBox, originalUrl, prefix) {
+    if (!msgBox) return;
+    const url = extUrl(originalUrl);
+    msgBox.hidden = false;
+    msgBox.replaceChildren(document.createTextNode(prefix || "无法直接下载，已提供原始链接："));
+    if (url) {
+      const a = h("a", Object.assign({}, extProps(url)), "打开原始链接");
+      a.addEventListener("click", (e) => e.stopPropagation());
+      msgBox.appendChild(a);
+      const copyBtn = h("button", {
+        type: "button",
+        onclick: async (e) => {
+          e.stopPropagation();
+          if (SL.copyWithToast) await SL.copyWithToast(url, "原始链接");
+          else showToast("已复制链接", "success");
+        },
+      }, "复制链接");
+      msgBox.appendChild(copyBtn);
+    }
+  }
+
+  function fetchBlobWithTimeout(url, ms) {
+    return new Promise((resolve, reject) => {
+      const ctrl = new AbortController();
+      let timer = setTimeout(() => {
+        try { ctrl.abort(); } catch (_e) {}
+        reject(new Error("timeout"));
+      }, ms || 60000);
+      fetch(url, { mode: "cors", credentials: "omit", signal: ctrl.signal, cache: "force-cache" })
+        .then((res) => {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.blob();
+        })
+        .then((blob) => {
+          clearTimeout(timer);
+          timer = 0;
+          resolve(blob);
+        })
+        .catch((err) => {
+          if (timer) clearTimeout(timer);
+          reject(err);
+        });
+    });
+  }
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => {
+      try { URL.revokeObjectURL(url); } catch (_e) {}
+    }, 10000);
+  }
+  function extFromUrl(url, fallback) {
+    const m = String(url || "").match(/\.(jpe?g|png|webp|gif|mp4|webm)(?:$|[?#])/i);
+    if (m) return m[1].toLowerCase().replace("jpeg", "jpg");
+    return fallback || "jpg";
+  }
+  function sanitizeFileName(s) {
+    return String(s || "twitter").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 80);
+  }
+  async function downloadMediaItem(item, status, index, btn, msgBox) {
+    if (!item || !item.url) return;
+    const cfg = api.getConfig();
+    const original = extUrl(item.url);
+    if (!original) {
+      showDownloadMessage(msgBox, item.url, "下载地址无效：");
+      return;
+    }
+    const isVideo = item.type === "video";
+    const handle = status && status.author && status.author.handle ? status.author.handle : "twitter";
+    const id = status && status.id ? status.id : "status";
+    const ext = isVideo ? "mp4" : extFromUrl(original, "jpg");
+    const filename = sanitizeFileName(`${handle}_${id}_${index + 1}`) + "." + ext;
+    // 图片：优先走图片代理（pbs.twimg.com 通常不允许浏览器跨域 fetch，直连会失败；代理仍返回原图）
+    const candidates = [];
+    if (!isVideo) {
+      const proxied = imageProxyUrl(original);
+      if (proxied && proxied !== original) candidates.push(proxied);
+    }
+    candidates.push(original);
+    const perTryTimeout = Math.min(cfg.downloadTimeoutMs, isVideo ? 20000 : 12000);
+    btn.disabled = true;
+    btn.classList.add("is-busy");
+    if (msgBox) msgBox.hidden = true;
+    let ok = false;
+    let lastErr = null;
+    for (const url of candidates) {
+      try {
+        const blob = await fetchBlobWithTimeout(url, perTryTimeout);
+        triggerBlobDownload(blob, filename);
+        ok = true;
+        break;
+      } catch (err) {
+        lastErr = err;
+        // 尝试下一个候选地址（图片代理 → 原图）
+      }
+    }
+    btn.disabled = false;
+    btn.classList.remove("is-busy");
+    if (ok) {
+      showToast(isVideo ? "视频已开始下载" : "图片已开始下载", "success");
+    } else {
+      showDownloadMessage(
+        msgBox,
+        original,
+        isVideo
+          ? "视频直接下载被拦截或超时，可点原始链接保存（" + (/^HTTP \d+/.test((lastErr && lastErr.message) || "") ? "服务返回 " + String(lastErr.message).replace(/^HTTP\s*/i, "") : "网络受限或跨域限制") + "）："
+          : "图片直接下载被拦截或超时，可点原始链接保存："
+      );
+      showToast("直接下载失败，已给出原始链接", "error");
+    }
+  }
+
+  function renderMediaItem(item, status, index) {
+    const fig = h("figure.sl-tw__media", { dataset: { mediaType: item.type || "photo" } });
+    const msgBox = h("div.sl-tw__dlmsg", { hidden: true });
+    const isVideo = item.type === "video";
+    const dlBtn = h("button.sl-tw__dl", {
+      type: "button",
+      title: isVideo ? "下载视频" : "下载原图",
+      "aria-label": isVideo ? "下载视频" : "下载原图",
+      dataset: { action: "download", mediaIndex: String(index) },
+      onclick: (e) => {
+        e.stopPropagation();
+        downloadMediaItem(item, status, index, dlBtn, msgBox);
+      },
+    }, SL.icon("download", "ico--sm"));
+
+    if (isVideo) {
+      const video = h("video", {
+        controls: !item.isGif,
+        playsinline: true,
+        preload: "metadata",
+        poster: item.poster ? imageProxyUrl(item.poster) : null,
+        "aria-label": item.alt || "视频",
+      });
+      if (item.isGif) {
+        video.muted = true;
+        video.loop = true;
+        video.autoplay = true;
+        video.controls = false;
+      }
+      const source = h("source", { src: item.url });
+      video.appendChild(source);
+      const videoMsg = msgBox;
+      video.addEventListener("error", () => {
+        showDownloadMessage(videoMsg, item.url, "视频无法直接播放，可能被网络拦截。");
+      });
+      video.addEventListener("click", (e) => e.stopPropagation());
+      fig.appendChild(video);
+    } else {
+      const img = makeImg(item.url, item.alt || `图片 ${index + 1}`);
+      if (img) {
+        img.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const u = extUrl(item.url);
+          if (u) window.open(u, "_blank", "noopener,noreferrer");
+        });
+        fig.appendChild(img);
+      }
+    }
+    fig.appendChild(dlBtn);
+    if (msgBox) fig.appendChild(msgBox);
+    return fig;
+  }
+
+  function renderMedia(status) {
+    const wrap = document.createDocumentFragment();
+    const media = status && status.media ? status.media : { items: [], external: null };
+    const items = Array.isArray(media.items) ? media.items : [];
+    if (items.length) {
+      const grid = h("div.sl-tw__media-grid", { dataset: { count: String(Math.min(4, items.length)) } });
+      items.forEach((item, idx) => grid.appendChild(renderMediaItem(item, status, idx)));
+      wrap.appendChild(grid);
+    }
+    if (media.external && media.external.url) {
+      const card = h("a.sl-tw__extcard", Object.assign({}, extProps(media.external.url)), SL.icon("video", "ico--sm"),
+        h("span", null, media.external.title || "外部视频链接"));
+      card.addEventListener("click", (e) => e.stopPropagation());
+      wrap.appendChild(card);
+    }
+    return wrap;
+  }
+
+  function renderArticle(status) {
+    const a = status && status.article;
+    if (!a) return null;
+    const box = h("div.sl-tw__article");
+    if (a.title) box.appendChild(h("h4.sl-tw__article-title", null, a.title));
+    const textNode = renderTextBlock(a.text || a.preview || "", 620);
+    if (textNode) box.appendChild(textNode);
+    if (a.cover) {
+      const coverWrap = h("div.sl-tw__article-cover");
+      const fig = renderMediaItem({ type: "photo", url: a.cover, alt: a.title || "文章封面" }, status, "cover");
+      coverWrap.appendChild(fig);
+      box.appendChild(coverWrap);
+    }
+    return box;
+  }
+
+  function renderQuote(status) {
+    const q = status && status.quote;
+    if (!q) return null;
+    const box = h("div.sl-tw__quote");
+    const author = q.author || {};
+    const head = h("div.sl-tw__quote-head", null,
+      renderAvatar(author, "sm"),
+      h("span.sl-tw__name", null, author.name || "未知用户"),
+      author.verified ? verifiedMark(author) : null,
+      author.handle ? h("span.sl-tw__handle", null, "@" + author.handle) : null,
+      q.timestamp ? h("span.sl-tw__time", null, formatTime(q.timestamp, q.createdAt)) : null
+    );
+    box.appendChild(head);
+    const textNode = renderTextBlock(q.text, 300);
+    if (textNode) box.appendChild(textNode);
+    const mediaNode = renderMedia(q);
+    if (mediaNode.childNodes.length) box.appendChild(mediaNode);
+    return box;
+  }
+
+  function renderPoll(status) {
+    const p = status && status.poll;
+    if (!p || !p.choices.length) return null;
+    const box = h("div.sl-tw__poll");
+    p.choices.forEach((c) => {
+      const pct = Math.max(0, Math.min(100, Number(c.percentage) || 0));
+      const opt = h("div.sl-tw__poll-opt", null,
+        h("div.sl-tw__poll-top", null,
+          h("span", null, c.label),
+          h("span", null, pct.toFixed(1).replace(/\.0$/, "") + "%")
+        ),
+        h("div.sl-tw__poll-bar", null, h("div.sl-tw__poll-fill", { style: `width:${pct}%` }))
+      );
+      box.appendChild(opt);
+    });
+    box.appendChild(h("div.sl-tw__poll-meta", null, `共 ${formatCount(p.totalVotes)} 票${p.timeLeft ? " · " + p.timeLeft : ""}`));
+    return box;
+  }
+
+  function statNode(iconName, label, value, extraClass) {
+    return h("span", { class: "sl-tw__stat" + (extraClass ? " " + extraClass : "") }, SL.icon(iconName, "ico--sm"), formatCount(value), label ? " " + label : "");
+  }
+
+  function renderTweetCard(status, options) {
+    const o = options || {};
+    const author = status.author || { name: "未知用户", handle: "", avatar: "" };
+    const cls = "sl-tw__tweet" + (o.focus ? " sl-tw__tweet--focus" : "") + (o.context ? " sl-tw__tweet--context" : "") + (o.clickable ? " sl-tw__tweet--clickable" : "");
+    const card = h("article", { class: cls, dataset: { tweetId: status.id || "" } });
+
+    const head = h("div.sl-tw__tweet-head", null,
+      renderAvatar(author),
+      h("div.sl-tw__tweet-author", null,
+        h("div.sl-tw__name-line", null,
+          h("span.sl-tw__name", null, author.name || "未知用户"),
+          verifiedMark(author),
+          author.handle ? h("span.sl-tw__handle", null, "@" + author.handle) : null
+        ),
+        h("span.sl-tw__time", null, formatTime(status.timestamp, status.createdAt))
+      )
+    );
+    const openLink = h("a.sl-tw__tweet-open", Object.assign({}, extProps(status.url), { title: "在 X 打开原推" }),
+      SL.icon("external", "ico--sm"), "原推");
+    openLink.addEventListener("click", (e) => e.stopPropagation());
+    head.appendChild(openLink);
+    card.appendChild(head);
+
+    const textNode = renderTextBlock(status.text, o.limit || (o.context ? 300 : 460));
+    if (textNode) card.appendChild(textNode);
+    const articleNode = renderArticle(status);
+    if (articleNode) card.appendChild(articleNode);
+    const quoteNode = renderQuote(status);
+    if (quoteNode) card.appendChild(quoteNode);
+    card.appendChild(renderMedia(status));
+    const pollNode = renderPoll(status);
+    if (pollNode) card.appendChild(pollNode);
+
+    const stats = h("div.sl-tw__stats", null,
+      statNode("heart", "", status.likes),
+      statNode("refresh", "", status.reposts),
+      statNode("chat", "", status.replies),
+      statNode("eye", "", status.views, "sl-tw__stat--views")
+    );
+    const actions = h("div.sl-tw__actions");
+    const copyBtn = h("button.sl-tw__btn", {
+      type: "button",
+      title: "复制推文链接",
+      onclick: async (e) => {
+        e.stopPropagation();
+        const url = status.url || `https://x.com/i/status/${status.id}`;
+        if (SL.copyWithToast) await SL.copyWithToast(url, "推文链接");
+        else showToast("已复制链接", "success");
+      },
+    }, SL.icon("link", "ico--sm"), "链接");
+    actions.appendChild(copyBtn);
+    if (o.onOpen) {
+      const detailBtn = h("button.sl-tw__btn.sl-tw__btn--primary", {
+        type: "button",
+        onclick: (e) => {
+          e.stopPropagation();
+          o.onOpen();
+        },
+      }, SL.icon("chat", "ico--sm"), "查看详情");
+      actions.appendChild(detailBtn);
+    }
+    card.appendChild(h("div.sl-tw__foot", null, stats, actions));
+
+    if (o.clickable && o.onOpen) {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("a,button,video,img")) return;
+        o.onOpen();
+      });
+    }
+    return card;
+  }
+
+  function renderProfileCard(profile, state) {
+    const p = profile || {};
+    const card = h("section.sl-tw__profile", { "aria-label": "作者资料" });
+    if (p.banner) {
+      const banner = makeImg(p.banner, "", { eager: true });
+      if (banner) {
+        banner.className = "sl-tw__banner";
+        banner.addEventListener("error", () => {
+          banner.style.display = "none";
+        });
+        card.appendChild(banner);
+      }
+    } else {
+      card.appendChild(h("div.sl-tw__banner"));
+    }
+    const inner = h("div.sl-tw__profile-inner");
+    const actions = h("div.sl-tw__profile-actions", null,
+      p.url ? h("a.sl-tw__btn", Object.assign({}, extProps(p.url), { onclick: (e) => e.stopPropagation() }), SL.icon("external", "ico--sm"), "打开主页") : null,
+      h("button.sl-tw__btn", {
+        type: "button",
+        onclick: (e) => {
+          e.stopPropagation();
+          if (state && state.handle) loadTimeline(state.handle, { fresh: true, raw: current.raw });
+        },
+      }, SL.icon("refresh", "ico--sm"), "刷新")
+    );
+    const top = h("div.sl-tw__profile-top", null, renderAvatar(p, "lg"), actions);
+    inner.appendChild(top);
+    inner.appendChild(h("div.sl-tw__name-line", null,
+      h("span.sl-tw__name.sl-tw__profile-name", null, p.name || (state && state.handle) || "未知用户"),
+      verifiedMark(p)
+    ));
+    if (p.handle) inner.appendChild(h("div.sl-tw__handle", null, "@" + p.handle));
+    if (p.description) inner.appendChild(h("p.sl-tw__bio", null, p.description));
+    const meta = h("div.sl-tw__profile-meta");
+    if (p.location) meta.appendChild(h("span", null, SL.icon("pin", "ico--sm"), p.location));
+    if (p.website && extUrl(p.website)) {
+      const a = h("a", Object.assign({ class: "sl-tw__link", onclick: (e) => e.stopPropagation() }, extProps(p.website)), p.website.replace(/^https?:\/\//i, "").slice(0, 48));
+      meta.appendChild(h("span", null, SL.icon("link", "ico--sm"), a));
+    }
+    if (p.joined) meta.appendChild(h("span", null, SL.icon("clock", "ico--sm"), formatJoined(p.joined)));
+    if (p.protected) meta.appendChild(h("span", null, SL.icon("lock", "ico--sm"), "受保护账号"));
+    if (meta.childNodes.length) inner.appendChild(meta);
+    inner.appendChild(h("div.sl-tw__profile-stats", null,
+      h("span", null, h("b", null, formatCount(p.statuses)), "帖子"),
+      h("span", null, h("b", null, formatCount(p.following)), "关注"),
+      h("span", null, h("b", null, formatCount(p.followers)), "粉丝")
+    ));
+    card.appendChild(inner);
+    return card;
+  }
+
+  function renderNotice(text, variant) {
+    if (!text) return null;
+    return h("div", { class: "sl-tw__notice sl-tw__notice--" + (variant || "info") }, SL.icon("info", "ico--sm"), h("span", null, text));
+  }
+
+  function renderStateBox(kind, title, text, actions, extraNode) {
+    const list = (actions || []).filter(Boolean);
+    const box = SL.stateBox(kind, title, text || "", "", list);
+    box.classList.add("sl-tw__statebox");
+    if (extraNode) {
+      const act = box.querySelector(".state__actions");
+      const wrap = h("div", { class: "sl-tw__state-extra" }, extraNode);
+      if (act) box.insertBefore(wrap, act);
+      else box.appendChild(wrap);
+    }
+    return box;
+  }
+
+  function renderLoading(kind, label) {
+    clearBody();
+    const wrap = h("div.sl-tw__sk", { role: "status", "aria-live": "polite" });
+    wrap.appendChild(h("div.sl-tw__loading-label", null, h("span.sl-tw__spinner"), label || "正在加载公开内容…"));
+    const rows = kind === "timeline" ? 3 : 1;
+    for (let i = 0; i < rows; i++) {
+      const row = h("div.sl-tw__sk-row", null,
+        h("div.sl-tw__sk-avatar"),
+        h("div.sl-tw__sk-lines", null,
+          h("div.sl-tw__sk-line"),
+          h("div.sl-tw__sk-line.sl-tw__sk-line--lg"),
+          h("div.sl-tw__sk-line.sl-tw__sk-line--md")
+        )
+      );
+      wrap.appendChild(row);
+      if (i === 0 && kind !== "timeline") wrap.appendChild(h("div.sl-tw__sk-block"));
+    }
+    els.body.appendChild(wrap);
+  }
+
+  function renderIdle() {
+    clearBody();
+    updateSourceBadge("fxtwitter");
+    const def = "@" + (api.getConfig().defaultHandle || "SI_LONG_NNO9");
+    const intro = h("div.sl-tw__intro", null,
+      h("div.sl-tw__intro-head", null,
+        h("div.sl-tw__intro-icon", null, SL.icon("search", "ico--sm")),
+        h("div", null,
+          h("h4", null, "搜一条推文，或看某个作者的公开时间线"),
+          h("p", null, "输入框里默认填好了 " + def + "，切到「推特」就会自动搜索；也可以直接粘贴推文链接、@ID 或作者名。"),
+        ),
+      ),
+      h("div.sl-tw__intro-grid", null,
+        h("div.sl-tw__feature", null, h("b", null, SL.icon("link", "ico--sm"), "推文链接"), h("span", null, "自动识别 x.com / twitter.com 单帖，展示长文、图片、视频、线程和回复。")),
+        h("div.sl-tw__feature", null, h("b", null, SL.icon("users", "ico--sm"), "作者 @ID / 名称"), h("span", null, "查看该账号的公开时间线；每条帖子可点开查看线程与评论。")),
+        h("div.sl-tw__feature", null, h("b", null, SL.icon("alert", "ico--sm"), "关键词搜索"), h("span", null, "fxtwitter 公开搜索暂不可用，界面会如实说明并提供外部搜索入口。"))
+      ),
+      h("div.sl-tw__quickrow", null,
+        h("button.sl-tw__quick", { type: "button", onclick: () => selectQuery(def) }, SL.icon("spark", "ico--sm"), "看 " + def + " 的时间线"),
+        h("button.sl-tw__quick", { type: "button", onclick: () => selectQuery("@jack") }, SL.icon("users", "ico--sm"), "示例 @jack"),
+        h("span.sl-tw__hint", null, "也可直接粘贴 https://x.com/…/status/… 链接")
+      )
+    );
+    els.body.appendChild(intro);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 视图渲染：时间线 / 单帖详情 / 关键词提示 / 错误
+   * ------------------------------------------------------------------- */
+  function renderTimelineView(options) {
+    clearBody();
+    if (!timelineState) return renderIdle();
+    const st = timelineState;
+    updateSourceBadge(st.source);
+    const titleText = st.handle ? "作者时间线 · @" + st.handle : "作者时间线";
+    const bar = h("div.sl-tw__viewbar", null,
+      h("div.sl-tw__viewbar-left", null, h("span.sl-tw__viewtitle", null, titleText)),
+      h("div.sl-tw__viewbar-right", null,
+        st.handle ? h("a.sl-tw__btn", Object.assign({}, extProps(`https://x.com/${st.handle}`)), SL.icon("external", "ico--sm"), "在 X 打开") : null,
+        h("button.sl-tw__btn", {
+          type: "button",
+          onclick: () => loadTimeline(st.handle, { fresh: true, raw: current.raw }),
+        }, SL.icon("refresh", "ico--sm"), "刷新")
+      )
+    );
+    els.body.appendChild(bar);
+    if (st.profile) els.body.appendChild(renderProfileCard(st.profile, st));
+    if (options && options.error) els.body.appendChild(renderNotice("时间线加载失败：" + options.error, "warn"));
+    if (st.notice) els.body.appendChild(renderNotice(st.notice, st.partial || st.source !== "fxtwitter" ? "warn" : "info"));
+
+    if (!st.posts.length) {
+      els.body.appendChild(renderStateBox(
+        "empty",
+        st.handle ? "@" + st.handle + " 还没有可显示的公开帖子" : "没有可显示的公开帖子",
+        "可能是该账号暂无公开推文、设为受保护，或公开接口当前只返回了空列表。",
+        [
+          h("button.sl-tw__btn", { type: "button", onclick: () => loadTimeline(st.handle, { fresh: true, raw: current.raw }) }, SL.icon("refresh", "ico--sm"), "重新加载"),
+          h("a.sl-tw__btn", Object.assign({}, extProps(`https://x.com/${st.handle}`)), SL.icon("external", "ico--sm"), "在 X 查看主页"),
+        ]
+      ));
+      return;
+    }
+
+    const list = h("div.sl-tw__list");
+    st.posts.forEach((post) => {
+      const card = renderTweetCard(post, {
+        clickable: true,
+        limit: 320,
+        onOpen: () => openDetail(post.id, true),
+      });
+      list.appendChild(card);
+    });
+    els.body.appendChild(list);
+
+    if (st.nextCursor) {
+      const moreWrap = h("div.sl-tw__loadmore");
+      const moreBtn = h("button.sl-tw__btn", { type: "button" }, "加载更多");
+      moreBtn.addEventListener("click", async () => {
+        if (!st.nextCursor || moreBtn.disabled) return;
+        moreBtn.disabled = true;
+        moreBtn.textContent = "加载中…";
+        try {
+          const res = await api.fetchTimeline(st.handle, { cursor: st.nextCursor, limit: 20 });
+          const seen = new Set(st.posts.map((p) => p.id));
+          const fresh = (res.posts || []).filter((p) => p && p.id && !seen.has(p.id));
+          fresh.forEach((post) => {
+            st.posts.push(post);
+            list.appendChild(renderTweetCard(post, { clickable: true, limit: 320, onOpen: () => openDetail(post.id, true) }));
+          });
+          st.nextCursor = res.nextCursor || "";
+          if (!st.nextCursor || !fresh.length) {
+            moreWrap.remove();
+            if (!fresh.length && st.nextCursor) showToast("这一页没有新的公开帖子", "info");
+          } else {
+            moreBtn.disabled = false;
+            moreBtn.textContent = "加载更多";
+          }
+        } catch (err) {
+          moreBtn.disabled = false;
+          moreBtn.textContent = "加载更多";
+          if (err && err.code !== "ABORTED") {
+            if (!moreWrap.querySelector(".sl-tw__notice")) {
+              moreWrap.insertBefore(renderNotice("加载更多失败：" + Core.friendlyError(err), "warn"), moreBtn);
+            }
+            showToast(Core.friendlyError(err), "error");
+          }
+        }
+      });
+      moreWrap.appendChild(moreBtn);
+      els.body.appendChild(moreWrap);
+    }
+  }
+
+  function renderDetailView() {
+    clearBody();
+    if (!detailState) return renderIdle();
+    const d = detailState;
+    const res = d.res;
+    updateSourceBadge(res.source);
+    const bar = h("div.sl-tw__viewbar", null,
+      h("div.sl-tw__viewbar-left", null,
+        d.back ? h("button.sl-tw__btn", {
+          type: "button",
+          onclick: () => {
+            if (d.back) d.back();
+          },
+        }, SL.icon("arrow-left", "ico--sm"), "返回时间线") : null,
+        h("span.sl-tw__viewtitle", null, "推文详情")
+      ),
+      h("div.sl-tw__viewbar-right", null,
+        res.status && res.status.url ? h("a.sl-tw__btn", Object.assign({}, extProps(res.status.url)), SL.icon("external", "ico--sm"), "在 X 打开") : null,
+        h("button.sl-tw__btn", { type: "button", onclick: () => openDetail(d.id, !!d.back) }, SL.icon("refresh", "ico--sm"), "刷新")
+      )
+    );
+    els.body.appendChild(bar);
+    if (res.source && res.source !== "fxtwitter") {
+      els.body.appendChild(renderNotice("主接口暂时不可用，当前内容来自备用公开源（" + res.source + "）。", "warn"));
+    }
+    if (res.thread && res.thread.length) {
+      els.body.appendChild(h("div.sl-tw__section-title", null, "推文串上下文"));
+      const threadWrap = h("div.sl-tw__thread");
+      res.thread.forEach((item) => {
+        threadWrap.appendChild(renderTweetCard(item, { context: true, limit: 320, onOpen: null }));
+      });
+      els.body.appendChild(threadWrap);
+    }
+    const focusCard = renderTweetCard(res.status, { focus: true, limit: 900 });
+    els.body.appendChild(focusCard);
+
+    const replies = d.replies || [];
+    els.body.appendChild(h("div.sl-tw__section-title", null, "回复 · " + formatCount(replies.length)));
+    if (!replies.length) {
+      els.body.appendChild(h("div.sl-tw__state", null,
+        h("p.sl-tw__state-text", null, res.source === "x-md" ? "备用公开源只返回了单帖内容，回复串请点上方「在 X 打开」查看。" : "这条推文暂时没有可见的公开回复。")
+      ));
+      return;
+    }
+    const replyList = h("div.sl-tw__replies");
+    replies.forEach((r, i) => replyList.appendChild(renderTweetCard(r, { context: true, limit: 260, onOpen: null })));
+    // 只显示前 8 条，其余可继续加载/在 X 查看，避免一次渲染过多
+    const VISIBLE = 8;
+    Array.from(replyList.children).forEach((el, i) => { if (i >= VISIBLE) el.hidden = true; });
+    els.body.appendChild(replyList);
+
+    const moreWrap = h("div.sl-tw__loadmore");
+    const moreBtn = h("button.sl-tw__btn", { type: "button" }, "显示更多回复");
+    let shown = Math.min(VISIBLE, replies.length);
+    let fetching = false;
+    const refreshBtnLabel = () => {
+      if (shown < (d.replies ? d.replies.length : 0)) moreBtn.textContent = "显示更多回复";
+      else if (d.cursor) moreBtn.textContent = "加载更多回复";
+      else moreWrap.remove();
+    };
+    if (!(shown < replies.length || d.cursor)) {
+      // 没有更多回复，也不追加按钮
+      return;
+    }
+    moreBtn.addEventListener("click", async () => {
+      if (fetching) return;
+      fetching = true;
+      moreBtn.disabled = true;
+      moreBtn.textContent = "加载中…";
+      try {
+        if (shown < d.replies.length) {
+          const next = d.replies.slice(shown, shown + 8);
+          next.forEach((r) => replyList.appendChild(renderTweetCard(r, { context: true, limit: 260, onOpen: null })));
+          shown += next.length;
+          refreshBtnLabel();
+        } else if (d.cursor) {
+          const more = await api.fetchMoreReplies(d.id, d.cursor);
+          const seen = new Set(d.replies.map((x) => x.id));
+          const fresh = (more.replies || []).filter((x) => x && x.id && !seen.has(x.id));
+          fresh.forEach((r) => {
+            d.replies.push(r);
+            replyList.appendChild(renderTweetCard(r, { context: true, limit: 260, onOpen: null }));
+          });
+          shown = d.replies.length;
+          d.cursor = more.cursor || "";
+          if (!fresh.length && d.cursor) showToast("这一页没有新的公开回复", "info");
+          refreshBtnLabel();
+        }
+      } catch (err) {
+        if (err && err.code !== "ABORTED") {
+          if (!moreWrap.querySelector(".sl-tw__notice")) moreWrap.insertBefore(renderNotice("加载回复失败：" + Core.friendlyError(err), "warn"), moreBtn);
+          showToast(Core.friendlyError(err), "error");
+        }
+      } finally {
+        fetching = false;
+        moreBtn.disabled = false;
+      }
+    });
+    moreWrap.appendChild(moreBtn);
+    els.body.appendChild(moreWrap);
+  }
+
+  function renderKeywordNotice(query) {
+    clearBody();
+    updateSourceBadge("fxtwitter");
+    const op = "site:x.com " + query;
+    const bing = h("a.sl-tw__btn.sl-tw__btn--primary", Object.assign({}, extProps("https://cn.bing.com/search?q=" + encodeURIComponent(op))), SL.icon("search", "ico--sm"), "用 Bing 搜 site:x.com");
+    const baidu = h("a.sl-tw__btn", Object.assign({}, extProps("https://www.baidu.com/s?wd=" + encodeURIComponent(op))), SL.icon("search", "ico--sm"), "用百度搜 site:x.com");
+    const copy = h("button.sl-tw__btn", {
+      type: "button",
+      onclick: async () => {
+        if (SL.copyWithToast) await SL.copyWithToast(op, "搜索式");
+        else showToast("已复制搜索式", "success");
+      },
+    }, SL.icon("copy", "ico--sm"), "复制搜索式");
+    const box = renderStateBox(
+      "empty",
+      Core.ERROR_TEXT.SEARCH_DISABLED,
+      "fxtwitter 的公开搜索端点 /2/search 目前被上游禁用（返回 503），本页不会伪造结果。你可以先到外部搜索引擎搜下面的搜索式，找到推文链接后再贴回上方输入框查看。",
+      [bing, baidu, copy],
+      h("code.sl-tw__code", null, op)
+    );
+    els.body.appendChild(box);
+  }
+
+  function renderError(err, meta) {
+    clearBody();
+    updateSourceBadge(meta && meta.source ? meta.source : current.source || "fxtwitter");
+    const m = meta || {};
+    const is404 = err && (err.status === 404 || err.code === "NOT_FOUND");
+    const title = is404 ? "没有找到内容" : "加载失败";
+    const text = is404 && m.handle
+      ? `没有找到 @${m.handle}。账号可能改名、设为受保护、尚未公开，或公开接口暂时没有收录；请确认 ID 是否正确。`
+      : Core.friendlyError(err);
+    const actions = [];
+    if (m.retry) {
+      actions.push(h("button.sl-tw__btn.sl-tw__btn--primary", { type: "button", onclick: m.retry }, SL.icon("refresh", "ico--sm"), "重试"));
+    }
+    if (m.handle) {
+      actions.push(h("a.sl-tw__btn", Object.assign({}, extProps(`https://x.com/${m.handle}`)), SL.icon("external", "ico--sm"), "在 X 打开 @" + m.handle));
+    }
+    if (m.id) {
+      actions.push(h("a.sl-tw__btn", Object.assign({}, extProps(`https://x.com/i/status/${m.id}`)), SL.icon("external", "ico--sm"), "在 X 打开推文"));
+    }
+    if (m.back) {
+      actions.push(h("button.sl-tw__btn", { type: "button", onclick: m.back }, SL.icon("arrow-left", "ico--sm"), "返回"));
+    }
+    els.body.appendChild(renderStateBox("error", title, text, actions));
+  }
+
+  function renderSearchResults(res) {
+    clearBody();
+    updateSourceBadge(res.source);
+    els.body.appendChild(h("div.sl-tw__viewbar", null,
+      h("div.sl-tw__viewbar-left", null, h("span.sl-tw__viewtitle", null, "关键词搜索 · " + res.query))
+    ));
+    if (!res.posts || !res.posts.length) {
+      els.body.appendChild(renderStateBox("empty", "没有搜到相关推文", "当前公开搜索结果为空，可以换个关键词再试。", []));
+      return;
+    }
+    const list = h("div.sl-tw__list");
+    res.posts.forEach((p) => list.appendChild(renderTweetCard(p, { clickable: true, limit: 300, onOpen: () => openDetail(p.id, false) })));
+    els.body.appendChild(list);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 搜索动作
+   * ------------------------------------------------------------------- */
+  function selectQuery(q) {
+    if (opts.onSelectQuery) opts.onSelectQuery(q);
+    else search(q);
+  }
+
+  async function loadTimeline(handle, options2) {
+    const o = options2 || {};
+    const hnd = Core.normalizeHandle(handle);
+    const raw = o.raw || current.raw || "@" + hnd;
+    const mySeq = ++seq;
+    const signal = abortCurrent();
+    current = { raw: raw, parsed: { type: "profile", handle: hnd }, mode: "timeline", source: "fxtwitter" };
+    renderLoading("timeline", "正在读取 @" + hnd + " 的公开时间线…");
+    try {
+      const [tl, pf] = await Promise.allSettled([
+        api.fetchTimeline(hnd, { signal, fresh: !!o.fresh }),
+        api.fetchProfile(hnd, { signal }),
+      ]);
+      if (mySeq !== seq) return;
+      if (tl.status === "rejected") {
+        const prof = pf.status === "fulfilled" ? pf.value : null;
+        if (prof && !(tl.reason && (tl.reason.status === 404 || tl.reason.code === "NOT_FOUND"))) {
+          timelineState = { handle: hnd, profile: prof, posts: [], nextCursor: "", source: "fxtwitter", partial: false, notice: "" };
+          current.mode = "timeline";
+          renderTimelineView({ error: Core.friendlyError(tl.reason) });
+          return;
+        }
+        throw tl.reason;
+      }
+      const data = tl.value;
+      const profile = (pf.status === "fulfilled" && pf.value) || data.profile || null;
+      timelineState = {
+        handle: data.handle || hnd,
+        profile: profile,
+        posts: data.posts || [],
+        nextCursor: data.nextCursor || "",
+        source: data.source || "fxtwitter",
+        partial: !!data.partial,
+        notice: data.notice || "",
+      };
+      current = { raw: raw, parsed: { type: "profile", handle: hnd }, mode: "timeline", source: timelineState.source };
+      renderTimelineView();
+    } catch (err) {
+      if (mySeq !== seq || (err && err.code === "ABORTED")) return;
+      current.mode = "error";
+      renderError(err, {
+        handle: hnd,
+        source: "fxtwitter",
+        retry: () => loadTimeline(hnd, { fresh: true, raw: raw }),
+      });
+    }
+  }
+
+  async function openDetail(id, fromTimeline, options2) {
+    const sid = String(id || "");
+    const mySeq = ++seq;
+    const signal = abortCurrent();
+    const back = fromTimeline && timelineState ? () => renderTimelineView() : null;
+    renderLoading("detail", "正在读取推文、线程与回复…");
+    try {
+      const res = await api.fetchStatus(sid, { signal });
+      if (mySeq !== seq) return;
+      detailState = {
+        id: sid,
+        res: res,
+        replies: (res.replies || []).slice(),
+        cursor: res.cursor || "",
+        back: back,
+      };
+      current = { raw: current.raw || "@" + sid, parsed: { type: "status", id: sid }, mode: "detail", source: res.source, id: sid };
+      renderDetailView();
+    } catch (err) {
+      if (mySeq !== seq || (err && err.code === "ABORTED")) return;
+      current.mode = "error";
+      renderError(err, {
+        id: sid,
+        source: "fxtwitter",
+        retry: () => openDetail(sid, fromTimeline),
+        back: back,
+      });
+    }
+  }
+
+  async function search(rawInput) {
+    const raw = Core.cleanInput(rawInput);
+    if (!raw) {
+      renderIdle();
+      return;
+    }
+    const parsed = Core.parseInput(raw);
+    current.raw = raw;
+    current.parsed = parsed;
+    if (parsed.type === "status") {
+      loadDetailFromParse(parsed, raw);
+      return;
+    }
+    if (parsed.type === "profile") {
+      loadTimeline(parsed.handle, { raw: raw });
+      return;
+    }
+    if (parsed.type === "keyword") {
+      const mySeq = ++seq;
+      abortCurrent();
+      renderLoading("search", "正在检查公开搜索能力…");
+      try {
+        const res = await api.search(parsed.query);
+        if (mySeq !== seq) return;
+        current.mode = "search";
+        current.source = res.source;
+        if (res.disabled) {
+          renderKeywordNotice(parsed.query);
+        } else {
+          renderSearchResults(res);
+        }
+      } catch (err) {
+        if (mySeq !== seq || (err && err.code === "ABORTED")) return;
+        if (err && err.code === "SEARCH_DISABLED") {
+          current.mode = "keyword-notice";
+          renderKeywordNotice(parsed.query);
+        } else {
+          current.mode = "error";
+          renderError(err, { retry: () => search(raw) });
+        }
+      }
+      return;
+    }
+    renderIdle();
+  }
+
+  function loadDetailFromParse(parsed, raw) {
+    const mySeq = ++seq;
+    const signal = abortCurrent();
+    renderLoading("detail", "正在读取推文、线程与回复…");
+    api.fetchStatus(parsed.id, { signal }).then((res) => {
+      if (mySeq !== seq) return;
+      detailState = { id: parsed.id, res: res, replies: (res.replies || []).slice(), cursor: res.cursor || "", back: null };
+      current = { raw: raw, parsed: parsed, mode: "detail", source: res.source, id: parsed.id };
+      renderDetailView();
+    }).catch((err) => {
+      if (mySeq !== seq || (err && err.code === "ABORTED")) return;
+      current.mode = "error";
+      renderError(err, { id: parsed.id, source: "fxtwitter", retry: () => loadDetailFromParse(parsed, raw) });
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 设置弹窗：集中修改镜像地址、超时、限速、图片代理等
+   * ------------------------------------------------------------------- */
+  function openSettings() {
+    if (!SL.layer || !SL.layer.open) {
+      showToast("当前页面不支持设置弹窗", "error");
+      return;
+    }
+    const cfg = api.getConfig();
+    const field = (labelText, inputEl, hintText) =>
+      h("div.sl-tw-set__field", null,
+        h("label", null, labelText),
+        inputEl,
+        hintText ? h("small", null, hintText) : null
+      );
+    const mkText = (value, placeholder) => h("input", { type: "text", value: value || "", placeholder: placeholder || "", spellcheck: "false", autocomplete: "off" });
+    const mkNum = (value, min, max, step) => {
+      const input = h("input", { type: "number", value: String(value), min: String(min), max: String(max), step: String(step || 1) });
+      return input;
+    };
+    const fxInput = mkText(cfg.FX_BASE_URL, "https://api.fxtwitter.com");
+    const xmdInput = mkText(cfg.XMD_BASE_URL, "https://mdfromx.com");
+    const timeoutInput = mkNum(cfg.timeoutMs, 1000, 60000, 500);
+    const concurrencyInput = mkNum(cfg.rateLimit.concurrency, 1, 2, 1);
+    const intervalInput = mkNum(cfg.rateLimit.minIntervalMs, 0, 10000, 100);
+    const imageProxyInput = mkText(cfg.imageProxy, "https://wsrv.nl/?url={url}");
+    const proxyInput = mkText(cfg.proxy, "可选：https://proxy.example/?url={url}");
+    const handleInput = mkText(cfg.defaultHandle, "SI_LONG_NNO9");
+    const errEl = h("div.sl-tw-set__err", { role: "alert" });
+
+    const body = h("div.sl-tw-set__body", null,
+      field("fxtwitter 主数据源（FX_BASE_URL）", fxInput, "默认 https://api.fxtwitter.com，可换成兼容 fxtwitter v2 的镜像/自建地址，末尾不要带 /。"),
+      field("备用公开源（XMD_BASE_URL）", xmdInput, "默认 https://mdfromx.com；主时间线异常时自动兜底，留空可关闭。"),
+      h("div.sl-tw-set__grid", null,
+        field("请求超时（毫秒）", timeoutInput, "默认 10000，即 10 秒。"),
+        field("最大并发（1~2）", concurrencyInput, "默认 2，不会超过 2。"),
+        field("请求间隔（毫秒）", intervalInput, "默认 1000，两次请求至少间隔 1 秒。"),
+        field("默认搜索的 @ID", handleInput, "切换到「推特」时自动搜索的账号，不需要写 @。")
+      ),
+      field("图片代理模板（可选，可为空）", imageProxyInput, "用于 pbs.twimg.com 直连不了时显示/下载图片；{url} 会被替换成编码后的图片地址。"),
+      field("API 代理模板（可选，可为空）", proxyInput, "默认直连、不依赖加速器；只有需要自建代理时才填写，格式同上。"),
+      errEl
+    );
+
+    const handle = SL.layer.open({
+      id: "sl-tw-settings",
+      variant: "modal",
+      group: "panel",
+      panel: h("div.panel.sl-tw-set", { role: "dialog", "aria-label": "推特数据源设置" },
+        h("div.sl-tw-set__head", null,
+          h("div", null,
+            h("h3", null, "推特数据源设置"),
+            h("p", null, "只读公开内容，不发送 Cookie，不用官方 API Key。设置保存在本机浏览器，保存后会清空推特缓存。")
+          ),
+          h("button.btn.btn--ghost.btn--sm", { type: "button", "aria-label": "关闭设置", onclick: () => handle.close() }, SL.icon("close", "ico--sm"))
+        ),
+        body,
+        h("div.sl-tw-set__foot", null,
+          h("button.btn.btn--ghost.btn--sm", {
+            type: "button",
+            onclick: () => {
+              api.resetUserConfig();
+              handle.close();
+              updateSourceBadge("fxtwitter");
+              showToast("已恢复默认数据源设置", "success");
+              if (current.raw) search(current.raw);
+              else renderIdle();
+            },
+          }, "恢复默认"),
+          h("div.sl-tw-set__foot-right", null,
+            h("button.btn.btn--sm", { type: "button", onclick: () => handle.close() }, "取消"),
+            h("button.btn.btn--primary.btn--sm", {
+              type: "button",
+              onclick: () => {
+                const cleanUrl = (v) => v.trim().replace(/\/+$/, "");
+                const fx = cleanUrl(fxInput.value);
+                const xmd = cleanUrl(xmdInput.value);
+                if (!fx) {
+                  errEl.textContent = "fxtwitter 主数据源不能为空。";
+                  fxInput.focus();
+                  return;
+                }
+                if (!/^https?:\/\//i.test(fx)) {
+                  errEl.textContent = "主数据源地址需要以 http:// 或 https:// 开头。";
+                  fxInput.focus();
+                  return;
+                }
+                if (xmd && !/^https?:\/\//i.test(xmd)) {
+                  errEl.textContent = "备用公开源地址需要以 http:// 或 https:// 开头，或者留空。";
+                  xmdInput.focus();
+                  return;
+                }
+                const imageProxy = imageProxyInput.value.trim();
+                if (imageProxy && !/^https?:\/\//i.test(imageProxy)) {
+                  errEl.textContent = "图片代理需要以 http:// 或 https:// 开头，或者留空。";
+                  imageProxyInput.focus();
+                  return;
+                }
+                const proxy = proxyInput.value.trim();
+                if (proxy && !/^https?:\/\//i.test(proxy)) {
+                  errEl.textContent = "API 代理需要以 http:// 或 https:// 开头，或者留空。";
+                  proxyInput.focus();
+                  return;
+                }
+                const timeoutMs = Number(timeoutInput.value);
+                const concurrency = Number(concurrencyInput.value);
+                const minIntervalMs = Number(intervalInput.value);
+                if (!Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 60000) {
+                  errEl.textContent = "超时时间需要在 1000~60000 毫秒之间。";
+                  timeoutInput.focus();
+                  return;
+                }
+                if (!Number.isFinite(concurrency) || concurrency < 1 || concurrency > 2) {
+                  errEl.textContent = "并发数只能是 1 或 2。";
+                  concurrencyInput.focus();
+                  return;
+                }
+                if (!Number.isFinite(minIntervalMs) || minIntervalMs < 0 || minIntervalMs > 10000) {
+                  errEl.textContent = "请求间隔需要在 0~10000 毫秒之间。";
+                  intervalInput.focus();
+                  return;
+                }
+                const defaultHandle = handleInput.value.trim().replace(/^@+/, "");
+                if (!/^[A-Za-z0-9_]{1,15}$/.test(defaultHandle)) {
+                  errEl.textContent = "默认 @ID 只能包含字母、数字和下划线，长度 1~15。";
+                  handleInput.focus();
+                  return;
+                }
+                api.saveUserConfig({
+                  FX_BASE_URL: fx,
+                  XMD_BASE_URL: xmd,
+                  timeoutMs: timeoutMs,
+                  rateLimit: Object.assign({}, cfg.rateLimit, { concurrency: concurrency, minIntervalMs: minIntervalMs }),
+                  imageProxy: imageProxy,
+                  proxy: proxy,
+                  defaultHandle: defaultHandle,
+                });
+                handle.close();
+                updateSourceBadge("fxtwitter");
+                showToast("设置已保存，缓存已清空", "success");
+                if (current.raw) search(current.raw);
+                else renderIdle();
+              },
+            }, "保存设置")
+          )
+        )
+      ),
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 挂载与对外接口
+   * ------------------------------------------------------------------- */
+  function mount(host, options2) {
+    if (!host) return;
+    if (mounted && hostEl !== host) {
+      // 重新挂载到新宿主
+      mounted = false;
+      hostEl = null;
+    }
+    opts = options2 || {};
+    hostEl = host;
+    const root = h("section.sl-tw", { "aria-label": "推特只读查看器" });
+    const mark = h("div.sl-tw__mark", null, "X");
+    const title = h("h3.sl-tw__title", null, "推特只读查看器");
+    const sub = h("p.sl-tw__sub", null, "只读公开内容 · 匿名直连 · 无 Cookie");
+    const headActions = h("div.sl-tw__head-actions", null,
+      h("button.sl-tw__btn", { type: "button", title: "数据源与限速设置", onclick: () => openSettings() }, SL.icon("sliders", "ico--sm"), "设置"),
+      h("button.sl-tw__btn", { type: "button", title: "返回首页搜索", onclick: () => { if (opts.onBack) opts.onBack(); } }, SL.icon("arrow-left", "ico--sm"), "返回")
+    );
+    const head = h("header.sl-tw__head", null,
+      h("div.sl-tw__brand", null, mark, h("div.sl-tw__brandtext", null, title, sub)),
+      headActions
+    );
+    const sourceBadge = h("span.sl-tw__badge.sl-tw__badge--accent", null, "数据源：fxtwitter");
+    const meta = h("div.sl-tw__meta", null,
+      h("span.sl-tw__badge", null, SL.icon("lock", "ico--sm"), "只读"),
+      h("span.sl-tw__badge", null, SL.icon("shield", "ico--sm"), "匿名"),
+      sourceBadge,
+      h("span.sl-tw__badge", null, SL.icon("users", "ico--sm"), "默认 @" + (api.getConfig().defaultHandle || "SI_LONG_NNO9")),
+      h("span.sl-tw__hint", null, "支持：推文链接 / @ID / 作者名")
+    );
+    const body = h("div.sl-tw__body", { "aria-live": "polite" });
+    const viewInfo = h("span", null, "");
+    const footer = h("footer.sl-tw__footer", null,
+      viewInfo,
+      "只读公开内容，不保存登录信息、不绕过受保护内容；数据来自 fxtwitter 公开接口及备用公开源，图片代理仅用于显示/下载兜底。"
+    );
+    root.append(head, meta, body, footer);
+    // 避免 viewInfo 与说明文字粘在一起
+    footer.replaceChildren(
+      h("span", { class: "sl-tw__sub", style: "display:block;margin-bottom:2px" }, "内容版权归原作者所有 · 仅作匿名只读查看"),
+      document.createTextNode("数据来自 fxtwitter 公开接口及备用公开源；不发送 Cookie、不用官方 API Key、不绕过受保护内容。")
+    );
+    host.replaceChildren(root);
+    els = { root, body, sourceBadge, viewInfo: null };
+    mounted = true;
+    renderIdle();
+  }
+
+  const UI = {
+    mount,
+    activate(params) {
+      const p = params || {};
+      if (!mounted) return;
+      if (hostEl) hostEl.hidden = false;
+      const q = p.query || "";
+      if (p.auto && q) search(q);
+      else if (!q) renderIdle();
+    },
+    deactivate() {
+      seq += 1;
+      if (abortCtrl) {
+        try { abortCtrl.abort(); } catch (_e) {}
+        abortCtrl = null;
+      }
+      if (hostEl) hostEl.hidden = true;
+    },
+    search,
+    reset() {
+      seq += 1;
+      if (abortCtrl) {
+        try { abortCtrl.abort(); } catch (_e) {}
+      }
+      current = { raw: "", parsed: null, mode: "idle", source: "" };
+      timelineState = null;
+      detailState = null;
+      renderIdle();
+    },
+    isMounted() { return mounted; },
+    getCurrent() { return current; },
+    _els: () => els,
+  };
+  SL.twitterUI = UI;
+  SL.twitter = api;
+})();

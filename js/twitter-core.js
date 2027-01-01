@@ -1,0 +1,1318 @@
+/*
+ * 巳泷资源库 · 推特只读查看器 — 核心层（配置 / 解析 / 缓存 / 限速 / 接口）
+ * 说明：只调用公开只读接口，不发送 Cookie，不使用官方 API Key，不抓取受保护内容。
+ * 结构：Config -> Parse -> Cache / Limiter -> API -> Error helpers
+ * 该文件不依赖 DOM，可直接被浏览器 <script> 引入，也可在 Node 中 require 做单元测试。
+ */
+(function (root, factory) {
+  "use strict";
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.SLTwitterCore = factory();
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const VERSION = "1.0.0";
+
+  /* ---------------------------------------------------------------------
+   * 1. 配置层：所有可调参数集中在这里，禁止在其他地方硬编码镜像地址
+   * ------------------------------------------------------------------- */
+  const DEFAULT_CONFIG = Object.freeze({
+    // fxtwitter 兼容的主接口，可改成自建/镜像域名（末尾不要带 /）
+    FX_BASE_URL: "https://api.fxtwitter.com",
+    // 可选的更多 fxtwitter 兼容镜像（按顺序尝试，默认空）
+    FX_BACKUP_BASE_URLS: [],
+    // 备用公开源（x-md 兼容接口），时间线异常时兜底
+    XMD_BASE_URL: "https://mdfromx.com",
+    timeoutMs: 10000,
+    downloadTimeoutMs: 60000,
+    rateLimit: {
+      concurrency: 2,
+      minIntervalMs: 1000,
+      maxRetries: 2,
+      retryBaseDelayMs: 600,
+      retryMaxDelayMs: 5000,
+    },
+    cache: {
+      statusTtlMs: 10 * 60 * 1000,
+      timelineTtlMs: 5 * 60 * 1000,
+      maxEntries: 120,
+    },
+    // 可选的 API 代理模板，例如 "https://proxy.example/?url={url}"；留空代表直连
+    proxy: "",
+    // 图片显示/下载兜底代理，用于 pbs.twimg.com 无法直连时；"{url}" 会被 URL 编码后的地址替换
+    imageProxy: "https://wsrv.nl/?url={url}",
+    defaultHandle: "SI_LONG_NNO9",
+    defaultLimit: 20,
+    // 上游 fxtwitter /2/search 当前返回 503；保持 false 以诚实提示，未来恢复后可改 true
+    enableKeywordSearch: false,
+  });
+
+  function isObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+  }
+
+  function clone(v) {
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function numOr(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function normalizeConfig(input) {
+    const out = clone(DEFAULT_CONFIG);
+    if (!isObj(input)) return out;
+
+    const src = clone(input);
+    if (typeof src.timeout === "number" && src.timeoutMs === undefined) src.timeoutMs = src.timeout;
+    if (typeof src.proxy === "string") out.proxy = src.proxy.trim();
+    if (typeof src.imageProxy === "string") out.imageProxy = src.imageProxy.trim();
+    if (typeof src.FX_BASE_URL === "string" && src.FX_BASE_URL.trim()) out.FX_BASE_URL = src.FX_BASE_URL.trim().replace(/\/+$/, "");
+    if (Array.isArray(src.FX_BACKUP_BASE_URLS)) {
+      out.FX_BACKUP_BASE_URLS = src.FX_BACKUP_BASE_URLS
+        .map((x) => String(x || "").trim().replace(/\/+$/, ""))
+        .filter(Boolean);
+    }
+    if (typeof src.XMD_BASE_URL === "string") out.XMD_BASE_URL = src.XMD_BASE_URL.trim().replace(/\/+$/, "");
+    if (src.timeoutMs !== undefined) out.timeoutMs = Math.max(200, numOr(src.timeoutMs));
+    if (src.downloadTimeoutMs !== undefined) out.downloadTimeoutMs = Math.max(1000, numOr(src.downloadTimeoutMs));
+    if (src.defaultHandle !== undefined) out.defaultHandle = String(src.defaultHandle || "").replace(/^@+/, "").trim();
+    if (src.defaultLimit !== undefined) out.defaultLimit = Math.max(1, Math.min(50, Math.round(numOr(src.defaultLimit))));
+    if (src.enableKeywordSearch !== undefined) out.enableKeywordSearch = !!src.enableKeywordSearch;
+
+    const rl = isObj(src.rateLimit) ? src.rateLimit : {};
+    if (src.concurrency !== undefined && rl.concurrency === undefined) rl.concurrency = src.concurrency;
+    if (src.minIntervalMs !== undefined && rl.minIntervalMs === undefined) rl.minIntervalMs = src.minIntervalMs;
+    if (src.maxRetries !== undefined && rl.maxRetries === undefined) rl.maxRetries = src.maxRetries;
+    if (rl.concurrency !== undefined) out.rateLimit.concurrency = Math.max(1, Math.min(2, Math.round(numOr(rl.concurrency))));
+    if (rl.minIntervalMs !== undefined) out.rateLimit.minIntervalMs = Math.max(0, numOr(rl.minIntervalMs));
+    if (rl.maxRetries !== undefined) out.rateLimit.maxRetries = Math.max(0, Math.min(5, Math.round(numOr(rl.maxRetries))));
+    if (rl.retryBaseDelayMs !== undefined) out.rateLimit.retryBaseDelayMs = Math.max(0, numOr(rl.retryBaseDelayMs));
+    if (rl.retryMaxDelayMs !== undefined) out.rateLimit.retryMaxDelayMs = Math.max(0, numOr(rl.retryMaxDelayMs));
+
+    const c = isObj(src.cache) ? src.cache : {};
+    if (c.statusTtlMs !== undefined) out.cache.statusTtlMs = Math.max(1000, numOr(c.statusTtlMs));
+    if (c.timelineTtlMs !== undefined) out.cache.timelineTtlMs = Math.max(1000, numOr(c.timelineTtlMs));
+    if (c.maxEntries !== undefined) out.cache.maxEntries = Math.max(10, Math.round(numOr(c.maxEntries)));
+    return out;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 2. 解析层：输入识别、帖子/用户/媒体/时间线规范化
+   * ------------------------------------------------------------------- */
+  const RESERVED_PATHS = new Set([
+    "home", "explore", "search", "i", "intent", "settings", "login", "logout", "tos", "privacy",
+    "share", "messages", "notifications", "compose", "signup", "account", "download", "about",
+  ]);
+
+  function cleanInput(raw) {
+    return String(raw == null ? "" : raw).replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  }
+
+  function parseInput(raw) {
+    const text = cleanInput(raw).replace(/[＠]/g, "@");
+    if (!text) return { type: "empty", query: "" };
+
+    // 推文链接：x.com / twitter.com / mobile.twitter.com，兼容 www./m. 与分享文本里的链接
+    // 支持 /user/status/<id>、/i/status/<id>、/i/web/status/<id>、/status/<id>，自动忽略 ?s=20&t=...
+    const statusRe = /(?:https?:\/\/)?(?:www\.|mobile\.|m\.)?(?:x\.com|twitter\.com)\/(?:([A-Za-z0-9_]{1,15})\/|i\/web\/)?status\/(\d{1,20})(?:[/?#][^\s]*)?/i;
+    const sm = text.match(statusRe);
+    if (sm) {
+      const id = sm[2];
+      const user = sm[1] && sm[1].toLowerCase() !== "i" ? sm[1] : "";
+      return {
+        type: "status",
+        id,
+        handle: user,
+        url: user ? `https://x.com/${user}/status/${id}` : `https://x.com/i/status/${id}`,
+        query: text,
+      };
+    }
+
+    // 个人主页链接：https://x.com/<handle>
+    const profileUrlRe = /^(?:https?:\/\/)?(?:www\.|mobile\.|m\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/?(?:[?#].*)?$/i;
+    const pm = text.match(profileUrlRe);
+    if (pm && !RESERVED_PATHS.has(pm[1].toLowerCase())) {
+      return { type: "profile", handle: pm[1], url: `https://x.com/${pm[1]}`, query: text };
+    }
+
+    // @handle
+    if (/^@[A-Za-z0-9_]{1,15}$/.test(text)) {
+      const handle = text.slice(1);
+      return { type: "profile", handle, url: `https://x.com/${handle}`, query: text };
+    }
+
+    // 纯作者名/ID（字母数字下划线，1~15 位）
+    if (/^[A-Za-z0-9_]{1,15}$/.test(text)) {
+      return { type: "profile", handle: text, url: `https://x.com/${text}`, query: text };
+    }
+
+    // 其他文本：关键词（fxtwitter 公开搜索目前 503，界面会如实提示）
+    return { type: "keyword", query: text };
+  }
+
+  function normalizeHandle(raw) {
+    return String(raw == null ? "" : raw).replace(/^@+/, "").trim();
+  }
+
+  function normalizeUser(u) {
+    if (!isObj(u)) return null;
+    const handle = String(u.screen_name || u.username || u.handle || "").replace(/^@+/, "").trim();
+    const name = String(u.name || handle || "").trim();
+    if (!handle && !name) return null;
+    const websiteRaw = u.website;
+    const website =
+      isObj(websiteRaw) ? String(websiteRaw.url || "").trim()
+        : typeof websiteRaw === "string" ? websiteRaw.trim() : "";
+    const verification = isObj(u.verification) ? u.verification : {};
+    return {
+      id: String(u.id || u.id_str || ""),
+      name: name || handle,
+      handle,
+      avatar: String(u.avatar_url || u.profile_image_url_https || u.profile_image_url || ""),
+      banner: String(u.banner_url || u.profile_banner_url || ""),
+      description: String(u.description || ""),
+      location: String(u.location || ""),
+      website,
+      url: handle ? `https://x.com/${handle}` : "",
+      followers: numOr(u.followers !== undefined ? u.followers : u.followers_count),
+      following: numOr(u.following !== undefined ? u.following : u.friends_count),
+      statuses: numOr(u.statuses !== undefined ? u.statuses : u.statuses_count),
+      likes: numOr(u.likes),
+      mediaCount: numOr(u.media_count),
+      joined: String(u.joined || u.created_at || ""),
+      protected: !!u.protected,
+      verified: !!u.verified || !!verification.verified,
+      verifiedType: String(verification.type || u.verified_type || ""),
+    };
+  }
+
+  function normalizePoll(poll) {
+    if (!isObj(poll) || !Array.isArray(poll.choices) || !poll.choices.length) return null;
+    return {
+      choices: poll.choices.map((c) => ({
+        label: String((c && c.label) || ""),
+        count: numOr(c && c.count),
+        percentage: Math.max(0, Math.min(100, numOr(c && c.percentage))),
+      })),
+      totalVotes: numOr(poll.total_votes),
+      endsAt: String(poll.ends_at || ""),
+      timeLeft: String(poll.time_left_en || ""),
+    };
+  }
+
+  function normalizeArticle(a) {
+    if (!isObj(a)) return null;
+    let text = String(a.preview_text || "").trim();
+    const blocks = a.content && Array.isArray(a.content.blocks) ? a.content.blocks : [];
+    if (blocks.length) {
+      const parts = [];
+      for (const b of blocks) {
+        const data = b && isObj(b.data) ? b.data : {};
+        const val = data.text || data.title || "";
+        if (val) parts.push(String(val).trim());
+      }
+      if (parts.join("").trim().length > text.length) text = parts.join("\n\n");
+    }
+    const coverInfo =
+      a.cover_media && a.cover_media.media_info && isObj(a.cover_media.media_info) ? a.cover_media.media_info : {};
+    const cover = String(coverInfo.original_img_url || a.cover_url || "");
+    const title = String(a.title || "").trim();
+    if (!title && !text && !cover) return null;
+    return {
+      id: String(a.id || ""),
+      title,
+      text,
+      preview: String(a.preview_text || ""),
+      cover,
+      createdAt: String(a.created_at || ""),
+      modifiedAt: String(a.modified_at || ""),
+    };
+  }
+
+  function pickBestVideoUrl(video) {
+    if (!isObj(video)) return "";
+    const candidates = [];
+    const add = (url, obj, index) => {
+      const u = String(url || "");
+      if (!/^https?:\/\//i.test(u)) return;
+      if (/\.m3u8(?:$|[?#])/i.test(u)) return;
+      const container = String((obj && obj.container) || "").toLowerCase();
+      const codec = String((obj && obj.codec) || "").toLowerCase();
+      const isMp4 = /mp4/i.test(container) || /\.mp4(?:$|[?#])/i.test(u);
+      const bitrate = numOr(obj && obj.bitrate);
+      const size = numOr(obj && obj.size) || numOr(obj && obj.filesize);
+      let score = bitrate || size / 8;
+      if (isMp4) score += 1e12;
+      if (codec && /avc|h264/i.test(codec)) score += 5e11;
+      if (/hevc|h265/i.test(codec)) score -= 5e10;
+      candidates.push({ url: u, score: score || 1, index: index || 0 });
+    };
+    if (Array.isArray(video.formats)) video.formats.forEach((f, i) => add(f && f.url, f, i));
+    if (video.url) add(video.url, { container: video.container, codec: video.codec }, 0);
+    if (!candidates.length) return String(video.url || "");
+    candidates.sort((a, b) => b.score - a.score || a.index - b.index);
+    return candidates[0].url;
+  }
+
+  function normalizeMedia(media) {
+    const result = { items: [], external: null };
+    if (!isObj(media)) return result;
+
+    const seen = new Set();
+    const pushItem = (raw, fallbackType) => {
+      if (!isObj(raw)) return;
+      const rawType = String(raw.type || fallbackType || "photo").toLowerCase();
+      const isGifType = rawType === "gif" || rawType === "animated_gif";
+      const isVideoType = rawType === "video" || isGifType;
+      const id = String(raw.id || raw.media_key || "");
+      let url = String(raw.url || raw.media_url_https || raw.media_url || "");
+      if (!url && isObj(raw.formats)) {
+        url = String(raw.formats.jpeg || raw.formats.webp || raw.formats.png || raw.formats.mp4 || "");
+      }
+      if (!url && isVideoType) url = pickBestVideoUrl(raw);
+      if (!url) return;
+      const dedupeKey = id || url.replace(/[?&](?:name|format)=[^&]+/g, "");
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+
+      if (rawType === "photo" || rawType === "image" || rawType === "mosaic_photo" || rawType === "mosaic") {
+        result.items.push({
+          type: "photo",
+          id,
+          url,
+          width: numOr(raw.width),
+          height: numOr(raw.height),
+          alt: String(raw.altText || raw.alt_text || raw.ext_alt_text || ""),
+        });
+        return;
+      }
+
+      const isGif = isGifType;
+      if (isVideoType) {
+        const playUrl = pickBestVideoUrl(raw);
+        const src = playUrl || url;
+        if (!src) return;
+        result.items.push({
+          type: "video",
+          id,
+          url: src,
+          poster: String(raw.thumbnail_url || raw.poster || ""),
+          duration: numOr(raw.duration),
+          width: numOr(raw.width),
+          height: numOr(raw.height),
+          isGif: isGif || /\.gif(?:$|[?#])/i.test(src),
+          formats: Array.isArray(raw.formats)
+            ? raw.formats.map((f) => ({
+                url: String((f && f.url) || ""),
+                container: String((f && f.container) || ""),
+                codec: String((f && f.codec) || ""),
+                bitrate: numOr(f && f.bitrate),
+                size: numOr(f && f.size),
+              }))
+            : [],
+          alt: String(raw.altText || raw.alt_text || raw.ext_alt_text || ""),
+        });
+        return;
+      }
+      // 未知类型按图片兜底
+      result.items.push({ type: "photo", id, url, width: numOr(raw.width), height: numOr(raw.height), alt: String(raw.altText || "") });
+    };
+
+    if (Array.isArray(media.all) && media.all.length) {
+      media.all.forEach((m) => pushItem(m));
+    } else {
+      if (Array.isArray(media.photos)) media.photos.forEach((m) => pushItem(m, "photo"));
+      if (Array.isArray(media.videos)) media.videos.forEach((m) => pushItem(m, "video"));
+      if (isObj(media.mosaic)) pushItem(media.mosaic, "mosaic_photo");
+      if (Array.isArray(media.mosaic)) media.mosaic.forEach((m) => pushItem(m, "mosaic_photo"));
+    }
+
+    if (isObj(media.external) && media.external.url) {
+      result.external = {
+        type: "external",
+        url: String(media.external.url),
+        thumbnail: String(media.external.thumbnail_url || ""),
+        title: String(media.external.title || "外部视频"),
+      };
+    }
+    return result;
+  }
+
+  function normalizeStatus(raw, depth) {
+    if (!isObj(raw)) return null;
+    const type = String(raw.type || "status").toLowerCase();
+    if (type === "tombstone" && !raw.text) return null;
+    const author = normalizeUser(raw.author);
+    const id = String(raw.id || raw.id_str || "");
+    const text = String(raw.text || (isObj(raw.raw_text) ? raw.raw_text.text : "") || "");
+    if (!id && !text) return null;
+    const screen = author && author.handle ? author.handle : "";
+    const createdAt = String(raw.created_at || "");
+    let timestamp = numOr(raw.created_timestamp) * 1000;
+    if (!timestamp && createdAt) timestamp = Date.parse(createdAt) || 0;
+
+    const status = {
+      id,
+      url: String(raw.url || (screen ? `https://x.com/${screen}/status/${id}` : id ? `https://x.com/i/status/${id}` : "")),
+      text,
+      createdAt,
+      timestamp,
+      author,
+      likes: numOr(raw.likes),
+      reposts: numOr(raw.reposts),
+      replies: numOr(raw.replies),
+      quotes: numOr(raw.quotes),
+      views: numOr(raw.views !== undefined ? raw.views : raw.views_count),
+      bookmarks: numOr(raw.bookmarks),
+      lang: String(raw.lang || ""),
+      isNote: !!raw.is_note_tweet,
+      replyingTo: raw.replying_to || null,
+      media: normalizeMedia(raw.media),
+      article: normalizeArticle(raw.article),
+      poll: normalizePoll(raw.poll),
+      translation: isObj(raw.translation) && raw.translation.text
+        ? { text: String(raw.translation.text), targetLang: String(raw.translation.target_lang || "") }
+        : null,
+      quote: null,
+      rawType: type,
+      threadCount: numOr(raw._threadCount),
+    };
+    if (depth !== false && raw.quote) status.quote = normalizeStatus(raw.quote, false);
+    return status;
+  }
+
+  function normalizeConversation(data, fallbackId) {
+    const src = isObj(data) ? data : {};
+    let focalRaw = src.status || src.tweet || null;
+    let status = normalizeStatus(focalRaw) || null;
+
+    const threadRaw = Array.isArray(src.thread) ? src.thread : [];
+    let thread = threadRaw.map((x) => normalizeStatus(x)).filter(Boolean);
+    const repliesRaw = Array.isArray(src.replies) ? src.replies : [];
+    const replies = repliesRaw.map((x) => normalizeStatus(x)).filter(Boolean);
+
+    if (!status && thread.length) status = thread[thread.length - 1];
+    const id = status ? status.id : String(fallbackId || "");
+    if (status && !status.id) status.id = id;
+    if (!status) {
+      return null;
+    }
+    // 线程里包含焦点帖时去重；回复里去掉焦点帖
+    thread = thread.filter((x, i, arr) => x.id !== status.id && arr.findIndex((y) => y.id === x.id) === i);
+    const filteredReplies = replies.filter((x, i, arr) => x.id !== status.id && arr.findIndex((y) => y.id === x.id) === i);
+
+    return {
+      id,
+      status,
+      author: normalizeUser(src.author) || status.author,
+      thread,
+      replies: filteredReplies,
+      cursor: src.cursor && src.cursor.bottom ? String(src.cursor.bottom) : "",
+      source: String(src.source || "fxtwitter"),
+    };
+  }
+
+  function normalizeTimeline(data, source, profile, handle) {
+    const src = isObj(data) ? data : {};
+    const rawList = Array.isArray(src.results) ? src.results : Array.isArray(src.posts) ? src.posts : [];
+    const posts = [];
+    const seen = new Set();
+    for (const entry of rawList) {
+      let st = null;
+      if (isObj(entry) && String(entry.type || "").toLowerCase() === "thread" && Array.isArray(entry.statuses) && entry.statuses.length) {
+        // v2 分组线程：取最新一条展示；其余属同一串
+        st = normalizeStatus(entry.statuses[entry.statuses.length - 1]);
+        if (st) st.threadCount = entry.statuses.length;
+      } else {
+        st = normalizeStatus(entry);
+      }
+      if (st && st.id && !seen.has(st.id)) {
+        seen.add(st.id);
+        posts.push(st);
+      }
+    }
+    let prof = normalizeUser(profile || src.profile);
+    if (!prof && posts.length && posts[0].author) prof = posts[0].author;
+    const cursorRaw = src.cursor && (src.cursor.bottom || src.cursor.top) ? src.cursor.bottom || "" : "";
+    const nextCursor = String(src.nextCursor || src.next_cursor || cursorRaw || "");
+    return {
+      handle: normalizeHandle(handle || (prof && prof.handle) || ""),
+      profile: prof,
+      posts,
+      nextCursor,
+      source: String(source || "fxtwitter"),
+      partial: false,
+      notice: "",
+    };
+  }
+
+  /* ---------------------------------------------------------------------
+   * 3. 缓存层：本地 TTL 缓存（单帖 10 分钟 / 时间线 5 分钟）
+   * ------------------------------------------------------------------- */
+  const CACHE_STORAGE_KEY = "sl.twitter.cache.v1";
+
+  function TTLCache(options) {
+    const opt = options || {};
+    this.ttlStatusMs = opt.statusTtlMs || DEFAULT_CONFIG.cache.statusTtlMs;
+    this.ttlTimelineMs = opt.timelineTtlMs || DEFAULT_CONFIG.cache.timelineTtlMs;
+    this.maxEntries = opt.maxEntries || DEFAULT_CONFIG.cache.maxEntries;
+    this.now = opt.now || (() => Date.now());
+    this.storageKey = opt.storageKey || CACHE_STORAGE_KEY;
+    let storage = opt.storage;
+    if (storage === undefined) {
+      try {
+        storage = typeof localStorage !== "undefined" ? localStorage : null;
+      } catch (_e) {
+        storage = null;
+      }
+    }
+    this.storage = storage || null;
+    this.map = new Map();
+    this._load();
+  }
+
+  TTLCache.prototype._load = function () {
+    if (!this.storage) return;
+    try {
+      const raw = this.storage.getItem(this.storageKey);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (!isObj(obj)) return;
+      const now = this.now();
+      Object.keys(obj).forEach((k) => {
+        const e = obj[k];
+        if (isObj(e) && typeof e.e === "number" && e.e > now) this.map.set(k, e);
+      });
+      this._prune();
+    } catch (_e) {
+      this.map.clear();
+    }
+  };
+
+  TTLCache.prototype._save = function () {
+    if (!this.storage) return;
+    try {
+      const obj = {};
+      this.map.forEach((v, k) => { obj[k] = v; });
+      this.storage.setItem(this.storageKey, JSON.stringify(obj));
+    } catch (_e) {
+      // 配额满或隐私模式：退回内存缓存，不影响使用
+    }
+  };
+
+  TTLCache.prototype._prune = function () {
+    const now = this.now();
+    const expired = [];
+    this.map.forEach((v, k) => { if (!v || typeof v.e !== "number" || v.e <= now) expired.push(k); });
+    expired.forEach((k) => this.map.delete(k));
+    while (this.map.size > this.maxEntries) {
+      const first = this.map.keys().next();
+      if (first.done) break;
+      this.map.delete(first.value);
+    }
+  };
+
+  TTLCache.prototype.get = function (key) {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    if (entry.e <= this.now()) {
+      this.map.delete(key);
+      this._save();
+      return undefined;
+    }
+    // 刷新 LRU 顺序
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry.v;
+  };
+
+  TTLCache.prototype.set = function (key, value, ttlMs) {
+    if (!key || value === undefined || value === null) return;
+    const ttl = typeof ttlMs === "number" && ttlMs > 0 ? ttlMs : this.ttlStatusMs;
+    this.map.set(key, { e: this.now() + ttl, v: value });
+    this._prune();
+    this._save();
+  };
+
+  TTLCache.prototype.delete = function (key) {
+    if (this.map.delete(key)) this._save();
+  };
+
+  TTLCache.prototype.clear = function () {
+    this.map.clear();
+    if (this.storage) {
+      try { this.storage.removeItem(this.storageKey); } catch (_e) {}
+    }
+  };
+
+  TTLCache.prototype.configure = function (opts) {
+    if (!opts) return;
+    if (opts.statusTtlMs) this.ttlStatusMs = opts.statusTtlMs;
+    if (opts.timelineTtlMs) this.ttlTimelineMs = opts.timelineTtlMs;
+    if (opts.maxEntries) this.maxEntries = opts.maxEntries;
+    this._prune();
+    this._save();
+  };
+
+  /* ---------------------------------------------------------------------
+   * 4. 限速层：并发 <= 2，请求间隔 >= minIntervalMs
+   * ------------------------------------------------------------------- */
+  function Limiter(options) {
+    const opt = options || {};
+    this.maxConcurrent = Math.max(1, Math.min(2, Math.round(numOr(opt.concurrency) || 2)));
+    this.minIntervalMs = Math.max(0, numOr(opt.minIntervalMs));
+    this.now = opt.now || (() => Date.now());
+    this.setTimer = opt.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+    this.active = 0;
+    this.nextStart = 0;
+    this.queue = [];
+    this._timer = null;
+  }
+
+  Limiter.prototype.setLimits = function (rateLimit) {
+    if (!rateLimit) return;
+    if (rateLimit.concurrency !== undefined) this.maxConcurrent = Math.max(1, Math.min(2, Math.round(numOr(rateLimit.concurrency) || 1)));
+    if (rateLimit.minIntervalMs !== undefined) this.minIntervalMs = Math.max(0, numOr(rateLimit.minIntervalMs));
+    this._pump();
+  };
+
+  Limiter.prototype.run = function (task) {
+    const self = this;
+    return new Promise((resolve, reject) => {
+      self.queue.push({ task, resolve, reject });
+      self._pump();
+    });
+  };
+
+  Limiter.prototype._pump = function () {
+    if (this._timer) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    while (this.active < this.maxConcurrent && this.queue.length) {
+      const wait = this.nextStart - this.now();
+      if (wait > 0) {
+        this._timer = this.setTimer(() => {
+          this._timer = null;
+          this._pump();
+        }, Math.ceil(wait));
+        return;
+      }
+      const job = this.queue.shift();
+      this.active += 1;
+      this.nextStart = this.now() + this.minIntervalMs;
+      Promise.resolve()
+        .then(job.task)
+        .then(job.resolve, job.reject)
+        .finally(() => {
+          this.active -= 1;
+          this._pump();
+        });
+    }
+  };
+
+  /* ---------------------------------------------------------------------
+   * 5. 接口层
+   * ------------------------------------------------------------------- */
+  function TwitterError(message, info) {
+    const i = info || {};
+    const e = Error.call(this, message);
+    this.name = "TwitterError";
+    this.message = message || "请求失败";
+    this.code = i.code || "ERR";
+    this.status = i.status || 0;
+    this.retryable = i.retryable !== undefined ? !!i.retryable : false;
+    this.retryAfterMs = i.retryAfterMs || 0;
+    this.detail = i.detail || "";
+    if (e.stack) this.stack = e.stack;
+  }
+  TwitterError.prototype = Object.create(Error.prototype);
+  TwitterError.prototype.constructor = TwitterError;
+
+  const ERROR_TEXT = {
+    NOT_FOUND: "没有找到对应内容（账号或帖子可能不存在、已删除、改名，或设为受保护）",
+    TIMEOUT: "请求超时，请检查网络后重试",
+    NETWORK: "连不上公开数据源，请检查网络或在设置里切换镜像地址",
+    RATE_LIMIT: "请求太频繁，请稍等一会儿再试",
+    UPSTREAM: "公开接口暂时不可用，请稍后重试，或切换镜像地址",
+    PROTECTED: "该内容可能受保护或未公开，无法只读查看",
+    BAD_RESPONSE: "公开接口返回的数据格式异常，请稍后重试",
+    ABORTED: "请求已取消",
+    SEARCH_DISABLED: "匿名直连模式下暂不支持全站关键词搜索",
+  };
+
+  function mapHttpStatus(status, retryAfterMs) {
+    if (status === 404) return new TwitterError(ERROR_TEXT.NOT_FOUND, { code: "NOT_FOUND", status: 404 });
+    if (status === 401 || status === 403) return new TwitterError(ERROR_TEXT.PROTECTED, { code: "PROTECTED", status });
+    if (status === 429) return new TwitterError(ERROR_TEXT.RATE_LIMIT, { code: "RATE_LIMIT", status: 429, retryable: true, retryAfterMs });
+    if (status >= 500) return new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM", status, retryable: true });
+    return new TwitterError(`公开接口返回错误（${status}），请稍后重试`, { code: "HTTP_" + status, status });
+  }
+
+  function friendlyError(err) {
+    if (!err) return "加载失败，请稍后重试";
+    if (typeof err === "string") return err;
+    if (err.code === "SEARCH_DISABLED") return ERROR_TEXT.SEARCH_DISABLED;
+    if (err.status === 404 || err.code === "NOT_FOUND") return ERROR_TEXT.NOT_FOUND;
+    if (err.code === "PROTECTED") return ERROR_TEXT.PROTECTED;
+    if (err.code === "TIMEOUT") return ERROR_TEXT.TIMEOUT;
+    if (err.code === "NETWORK") return ERROR_TEXT.NETWORK;
+    if (err.status === 429 || err.code === "RATE_LIMIT") return ERROR_TEXT.RATE_LIMIT;
+    if (err.status >= 500 || err.code === "UPSTREAM") return ERROR_TEXT.UPSTREAM;
+    if (err.code === "BAD_RESPONSE") return ERROR_TEXT.BAD_RESPONSE;
+    if (err.code === "ABORTED") return ERROR_TEXT.ABORTED;
+    return err.message || "加载失败，请稍后重试";
+  }
+
+  function parseRetryAfter(headers) {
+    if (!headers || typeof headers.get !== "function") return 0;
+    const raw = headers.get("retry-after");
+    if (!raw) return 0;
+    const sec = Number(raw);
+    if (Number.isFinite(sec) && sec > 0) return sec * 1000;
+    const date = Date.parse(raw);
+    if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+    return 0;
+  }
+
+  function encodeHandle(h) {
+    return encodeURIComponent(normalizeHandle(h));
+  }
+
+  function createAPI(options) {
+    const opt = options || {};
+    let config = normalizeConfig(opt.config || {});
+    const fetchImpl = opt.fetch || (typeof fetch === "function" ? (u, init) => fetch(u, init) : null);
+    const sleep = opt.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+    const now = opt.now || (() => Date.now());
+    const random = opt.random || Math.random;
+    const cache = opt.cache || new TTLCache({
+      statusTtlMs: config.cache.statusTtlMs,
+      timelineTtlMs: config.cache.timelineTtlMs,
+      maxEntries: config.cache.maxEntries,
+      storage: opt.storage,
+      now,
+    });
+    let limiter = new Limiter({
+      concurrency: config.rateLimit.concurrency,
+      minIntervalMs: config.rateLimit.minIntervalMs,
+      now,
+      setTimeout: opt.setTimeout,
+    });
+    const debugStats = { requests: 0, cacheHits: 0, retries: 0, errors: 0 };
+    const profileInflight = new Map();
+
+
+    function getConfig() {
+      return clone(config);
+    }
+
+    function setConfig(patch) {
+      config = normalizeConfig(Object.assign({}, config, patch || {}));
+      limiter.setLimits(config.rateLimit);
+      cache.configure(config.cache);
+      return getConfig();
+    }
+
+    function resetConfig(base) {
+      config = normalizeConfig(base || config);
+      limiter.setLimits(config.rateLimit);
+      cache.configure(config.cache);
+      return getConfig();
+    }
+
+    function buildRequestUrl(rawUrl) {
+      if (!config.proxy) return rawUrl;
+      const enc = encodeURIComponent(rawUrl);
+      return config.proxy.indexOf("{url}") >= 0
+        ? config.proxy.replace("{url}", enc)
+        : config.proxy + enc;
+    }
+
+    function fxBases() {
+      return [config.FX_BASE_URL].concat(config.FX_BACKUP_BASE_URLS || []).filter(Boolean);
+    }
+
+    async function doFetch(url) {
+      if (!fetchImpl) throw new TwitterError(ERROR_TEXT.NETWORK, { code: "NETWORK", retryable: false });
+      const ctrl = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try { ctrl.abort(); } catch (_e) {}
+      }, config.timeoutMs);
+      debugStats.requests += 1;
+      try {
+        let res;
+        try {
+          res = await fetchImpl(buildRequestUrl(url), {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            credentials: "omit",
+            mode: "cors",
+            cache: "no-store",
+            referrerPolicy: "no-referrer",
+            signal: ctrl.signal,
+          });
+        } catch (e) {
+          if (e && e.name === "AbortError" && !timedOut) throw new TwitterError(ERROR_TEXT.ABORTED, { code: "ABORTED" });
+          if (timedOut) throw new TwitterError(ERROR_TEXT.TIMEOUT, { code: "TIMEOUT", retryable: true });
+          throw new TwitterError(ERROR_TEXT.NETWORK, { code: "NETWORK", retryable: true });
+        }
+        let text = "";
+        try {
+          text = await res.text();
+        } catch (_e) {
+          if (timedOut) throw new TwitterError(ERROR_TEXT.TIMEOUT, { code: "TIMEOUT", retryable: true });
+          throw new TwitterError(ERROR_TEXT.NETWORK, { code: "NETWORK", retryable: true });
+        }
+        if (!res.ok) {
+          throw mapHttpStatus(res.status, parseRetryAfter(res.headers));
+        }
+        let data;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch (_e) {
+          throw new TwitterError(ERROR_TEXT.BAD_RESPONSE, { code: "BAD_RESPONSE", retryable: false });
+        }
+        if (data && typeof data.code === "number" && data.code >= 400) {
+          const err = mapHttpStatus(data.code, 0);
+          // 尽量保留上游对 404 的语义，但不把原始堆栈或无关信息展示给用户
+          throw err;
+        }
+        if (!data || typeof data !== "object") {
+          throw new TwitterError(ERROR_TEXT.BAD_RESPONSE, { code: "BAD_RESPONSE", retryable: false });
+        }
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function requestJson(url, reqOpts) {
+      const ro = reqOpts || {};
+      const maxRetries = ro.retries !== undefined ? Math.max(0, Math.min(5, ro.retries)) : config.rateLimit.maxRetries;
+      let attempt = 0;
+      for (;;) {
+        try {
+          if (ro.bypassLimiter) {
+            return await doFetch(url);
+          }
+          return await limiter.run(() => doFetch(url));
+        } catch (err) {
+          debugStats.errors += 1;
+          const retryable = !!err.retryable && err.code !== "ABORTED";
+          if (!retryable || attempt >= maxRetries || (ro.signal && ro.signal.aborted)) throw err;
+          attempt += 1;
+          debugStats.retries += 1;
+          let delay = Math.min(
+            config.rateLimit.retryMaxDelayMs,
+            config.rateLimit.retryBaseDelayMs * Math.pow(2, attempt - 1)
+          );
+          if (err.retryAfterMs) delay = Math.max(delay, Math.min(config.rateLimit.retryMaxDelayMs, err.retryAfterMs));
+          if (delay > 0) delay = Math.max(1, Math.round(delay * (0.85 + random() * 0.3)));
+          if (delay > 0) await sleep(delay);
+        }
+      }
+    }
+
+    async function tryBases(pathBuilder, reqOpts) {
+      const bases = fxBases();
+      let lastErr = null;
+      for (let i = 0; i < bases.length; i++) {
+        try {
+          return await requestJson(pathBuilder(bases[i]), reqOpts);
+        } catch (err) {
+          lastErr = err;
+          if (err.code === "ABORTED") throw err;
+        }
+      }
+      throw lastErr || new TwitterError(ERROR_TEXT.NETWORK, { code: "NETWORK" });
+    }
+
+    async function fetchProfile(handle, reqOpts) {
+      const h = normalizeHandle(handle);
+      if (!h) throw new TwitterError("请输入作者 @ID", { code: "BAD_INPUT" });
+      const ro = reqOpts || {};
+      const key = "profile:" + h.toLowerCase();
+      const cached = cache.get(key);
+      if (cached) {
+        debugStats.cacheHits += 1;
+        return cached;
+      }
+      if (profileInflight.has(key)) return profileInflight.get(key);
+      const p = (async () => {
+        // 只走 fxtwitter 主接口；资料缺失时界面会用时间线结果里的 author/profile 兜底，避免重复请求备用源
+        const data = await tryBases((base) => `${base}/2/profile/${encodeHandle(h)}`, {
+          signal: ro.signal,
+          retries: ro.retries !== undefined ? ro.retries : 0,
+        });
+        const user = normalizeUser(data.user || data.profile || data);
+        if (!user) throw new TwitterError(ERROR_TEXT.BAD_RESPONSE, { code: "BAD_RESPONSE" });
+        cache.set(key, user, config.cache.timelineTtlMs);
+        return user;
+      })();
+      profileInflight.set(key, p);
+      p.then(() => profileInflight.delete(key), () => profileInflight.delete(key));
+      return p;
+    }
+
+    function normalizeXmdPostData(data, id) {
+      const posts = Array.isArray(data.posts) ? data.posts : [];
+      const status = normalizeStatus(posts[0] || null);
+      if (!status) return null;
+      if (!status.id) status.id = String(id || "");
+      return {
+        id: status.id,
+        status,
+        thread: [],
+        replies: [],
+        cursor: "",
+        source: String((data && data.source) || "x-md"),
+      };
+    }
+
+    async function fetchStatus(id, reqOpts) {
+      const sid = String(id || "").trim();
+      if (!/^\d{1,20}$/.test(sid)) throw new TwitterError("推文链接里的 ID 不正确", { code: "BAD_INPUT" });
+      const ro = reqOpts || {};
+      const key = "status:" + sid;
+      const cached = cache.get(key);
+      if (cached) {
+        debugStats.cacheHits += 1;
+        return cached;
+      }
+      const errors = [];
+      // 1) fxtwitter v2 conversation：一次拿到焦点帖 + 线程 + 回复
+      try {
+        const data = await tryBases((base) => `${base}/2/conversation/${sid}?ranking_mode=likes`, { signal: ro.signal });
+        const conv = normalizeConversation(data, sid);
+        if (conv && conv.status) {
+          conv.source = "fxtwitter";
+          cache.set(key, conv, config.cache.statusTtlMs);
+          return conv;
+        }
+        throw new TwitterError(ERROR_TEXT.BAD_RESPONSE, { code: "BAD_RESPONSE" });
+      } catch (err) {
+        errors.push(err);
+        if (err.code === "ABORTED") throw err;
+      }
+      // 2) fxtwitter v2 status（部分帖子 conversation 不可用）
+      try {
+        const data = await tryBases((base) => `${base}/2/status/${sid}`, { signal: ro.signal, retries: Math.min(1, config.rateLimit.maxRetries) });
+        const conv = normalizeConversation(data, sid);
+        if (conv && conv.status) {
+          conv.source = "fxtwitter";
+          cache.set(key, conv, config.cache.statusTtlMs);
+          return conv;
+        }
+      } catch (err) {
+        errors.push(err);
+        if (err.code === "ABORTED") throw err;
+      }
+      // 3) 备用公开源 x-md
+      const xmd = config.XMD_BASE_URL;
+      if (xmd) {
+        try {
+          const url = `${xmd}/api/v1/posts?` + new URLSearchParams({
+            url: `https://x.com/i/status/${sid}`,
+            format: "json",
+            full: "true",
+          }).toString();
+          const data = await requestJson(url, { signal: ro.signal, retries: 0 });
+          const conv = normalizeXmdPostData(data, sid);
+          if (conv) {
+            cache.set(key, conv, config.cache.statusTtlMs);
+            return conv;
+          }
+        } catch (err) {
+          errors.push(err);
+          if (err.code === "ABORTED") throw err;
+        }
+      }
+      // 404 优先返回 not found
+      const notFound = errors.find((e) => e && (e.status === 404 || e.code === "NOT_FOUND"));
+      throw notFound || errors[errors.length - 1] || new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" });
+    }
+
+    function filterTimelineByAuthor(posts, handle) {
+      const h = normalizeHandle(handle).toLowerCase();
+      if (!h) return posts || [];
+      return (posts || []).filter((p) => p && p.author && normalizeHandle(p.author.handle).toLowerCase() === h);
+    }
+
+    function firstValid(promises) {
+      return new Promise((resolve, reject) => {
+        let pending = promises.length;
+        let lastErr = null;
+        if (!pending) {
+          reject(new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" }));
+          return;
+        }
+        promises.forEach((p) => {
+          Promise.resolve(p).then(
+            (val) => {
+              if (val && val.posts && val.posts.length) {
+                resolve(val);
+                return;
+              }
+              pending -= 1;
+              if (pending <= 0) reject(lastErr || new TwitterError(ERROR_TEXT.NOT_FOUND, { code: "NOT_FOUND", status: 404 }));
+            },
+            (err) => {
+              lastErr = err;
+              pending -= 1;
+              if (pending <= 0) reject(err || lastErr || new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" }));
+            }
+          );
+        });
+      });
+    }
+
+    function isNotFoundError(err) {
+      return !!err && (err.status === 404 || err.code === "NOT_FOUND");
+    }
+
+    async function fetchProfileTimelineFallback(h, ro) {
+      const xmd = config.XMD_BASE_URL;
+      if (xmd) {
+        try {
+          const url = `${xmd}/api/v1/profiles/${encodeHandle(h)}?format=json&limit=${config.defaultLimit}`;
+          const data = await requestJson(url, { signal: ro.signal, retries: 0 });
+          const res = normalizeTimeline(data, "x-md", data.profile, h);
+          if (res.posts.length) {
+            res.notice = "主时间线接口暂时繁忙，已自动切换到备用公开源";
+            return res;
+          }
+        } catch (err) {
+          if (err.code === "ABORTED" || isNotFoundError(err)) throw err;
+        }
+      }
+      return null;
+    }
+
+    async function fetchMediaFallback(h, ro) {
+      let combined = [];
+      let cursor = "";
+      let partialNotice = "";
+      try {
+        const data = await tryBases((base) => `${base}/2/profile/${encodeHandle(h)}/media?count=${config.defaultLimit}`, {
+          signal: ro.signal,
+          retries: 0,
+        });
+        const res = normalizeTimeline(data, "fxtwitter-media", null, h);
+        combined = combined.concat(filterTimelineByAuthor(res.posts, h));
+        cursor = res.nextCursor;
+        if (res.posts.length) partialNotice = "时间线接口当前只返回了该账号的媒体帖（备用策略）";
+      } catch (err) {
+        if (err.code === "ABORTED") throw err;
+      }
+      if (!combined.length) {
+        try {
+          const data = await tryBases((base) => `${base}/2/profile/${encodeHandle(h)}/articles`, {
+            signal: ro.signal,
+            retries: 0,
+          });
+          const res = normalizeTimeline(data, "fxtwitter-articles", null, h);
+          res.posts = filterTimelineByAuthor(res.posts, h);
+          combined = combined.concat(res.posts);
+          if (!partialNotice && res.posts.length) partialNotice = "时间线接口当前只返回了该账号的文章列表（备用策略）";
+        } catch (err) {
+          if (err.code === "ABORTED") throw err;
+        }
+      }
+      if (!combined.length) return null;
+      combined.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      return {
+        handle: normalizeHandle(h),
+        profile: combined[0].author || null,
+        posts: combined,
+        nextCursor: cursor,
+        source: "fxtwitter-media",
+        partial: true,
+        notice: partialNotice || "时间线接口暂时不稳定，当前显示备用公开内容",
+      };
+    }
+
+    async function fetchTimeline(handle, reqOpts) {
+      const h = normalizeHandle(handle);
+      if (!h) throw new TwitterError("请输入作者 @ID", { code: "BAD_INPUT" });
+      const ro = reqOpts || {};
+      const cursor = ro.cursor ? String(ro.cursor) : "";
+      const limit = Math.max(1, Math.min(50, Math.round(numOr(ro.limit) || config.defaultLimit)));
+      const cacheKey = "timeline:" + h.toLowerCase() + (cursor ? ":more" : "");
+      if (!cursor && !ro.fresh) {
+        const cached = cache.get(cacheKey);
+        if (cached) {
+          debugStats.cacheHits += 1;
+          return cached;
+        }
+      }
+      const errors = [];
+      let fxRes = null;
+      let fxErr = null;
+      const fxPromise = tryBases((base) => {
+        const q = `count=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+        return `${base}/2/profile/${encodeHandle(h)}/statuses?${q}`;
+      }, { signal: ro.signal, retries: 0 }).then(
+        (data) => {
+          const res = normalizeTimeline(data, "fxtwitter", null, h);
+          const total = data && Array.isArray(data.results) ? data.results.length : res.posts.length;
+          const own = filterTimelineByAuthor(res.posts, h);
+          res.filtered = own.length !== total;
+          res.posts = own;
+          fxRes = res;
+          return res;
+        },
+        (err) => {
+          if (err && err.code === "ABORTED") throw err;
+          fxErr = err;
+          errors.push(err);
+          return null;
+        }
+      );
+
+      // 加载更多：只请求主接口当前页，失败直接返回空页，避免越翻越慢
+      if (cursor) {
+        const res = await fxPromise;
+        return Object.assign({}, res || { handle: h, profile: null, posts: [], nextCursor: "", source: "fxtwitter" });
+      }
+
+      // 备用公开源与主接口并行；不重试，失败马上让位给其他公开源
+      let xmdNotFound = false;
+      let xmdSettled = false;
+      let xmdValue = null;
+      const xmdPromise = config.XMD_BASE_URL
+        ? fetchProfileTimelineFallback(h, ro).then(
+            (val) => {
+              xmdSettled = true;
+              xmdValue = val;
+              return val;
+            },
+            (err) => {
+              xmdSettled = true;
+              if (err && err.code === "ABORTED") throw err;
+              if (isNotFoundError(err)) xmdNotFound = true;
+              errors.push(err);
+              return null;
+            }
+          )
+        : null;
+
+      const never = new Promise(() => {});
+      const branches = [];
+      // 主接口过滤后仍有 3 条以上本人帖子：可作为完整时间线直接使用
+      branches.push(fxPromise.then((res) => (res && res.posts.length >= 3 ? { kind: "fx", value: res } : never)));
+      // 备用源一旦返回完整时间线，不等主接口重试，直接采用
+      if (xmdPromise) {
+        branches.push(xmdPromise.then((val) => (val && val.posts && val.posts.length ? { kind: "xmd", value: val } : never)));
+      }
+      // 主接口结束但结果不够/失败，进入兜底竞速
+      branches.push(fxPromise.then((res) => ({ kind: "weak", value: res })));
+
+      const first = await Promise.race(branches);
+      if (first.kind === "xmd") {
+        cache.set(cacheKey, first.value, config.cache.timelineTtlMs);
+        return first.value;
+      }
+      if (first.kind === "fx") {
+        const res = first.value;
+        if (res.filtered) {
+          res.partial = true;
+          res.notice = "主接口返回了混合推荐内容，已过滤为只显示该账号本人的公开帖子";
+        }
+        delete res.filtered;
+        cache.set(cacheKey, res, config.cache.timelineTtlMs);
+        return res;
+      }
+
+      const fxValue = first.value;
+      const hasFxPosts = !!(fxValue && fxValue.posts && fxValue.posts.length);
+      // 账号存在但公开时间线接口都没给帖子时：用资料接口确认账号，再走媒体兜底；资料接口也 404 才算账号不存在
+      const settleMissingAccount = async () => {
+        let prof = null;
+        try {
+          const TIMEOUT = {};
+          let timer = 0;
+          const profOrTimeout = await Promise.race([
+            fetchProfile(h, { signal: ro.signal, retries: 0 }).catch((err) => {
+              if (err && err.code === "ABORTED") throw err;
+              return null;
+            }),
+            new Promise((resolve) => {
+              timer = setTimeout(() => resolve(TIMEOUT), 2200);
+            }),
+          ]);
+          clearTimeout(timer);
+          if (profOrTimeout === TIMEOUT) {
+            const nf = errors.find(isNotFoundError);
+            throw nf || new TwitterError(ERROR_TEXT.NOT_FOUND, { code: "NOT_FOUND", status: 404 });
+          }
+          prof = profOrTimeout;
+        } catch (err) {
+          if (err && err.code === "ABORTED") throw err;
+          if (isNotFoundError(err)) throw err;
+        }
+        if (!prof) {
+          const nf = errors.find(isNotFoundError);
+          throw nf || new TwitterError(ERROR_TEXT.NOT_FOUND, { code: "NOT_FOUND", status: 404 });
+        }
+        const mediaRes = await fetchMediaFallback(h, ro).catch((err) => {
+          if (err && err.code === "ABORTED") throw err;
+          return null;
+        });
+        if (mediaRes && mediaRes.posts && mediaRes.posts.length) {
+          cache.set(cacheKey, mediaRes, config.cache.timelineTtlMs);
+          return mediaRes;
+        }
+        const empty = {
+          handle: h,
+          profile: prof,
+          posts: [],
+          nextCursor: "",
+          source: "fxtwitter",
+          partial: true,
+          notice: "该账号的公开时间线接口暂时没有返回帖子，请稍后刷新重试",
+        };
+        cache.set(cacheKey, empty, config.cache.timelineTtlMs);
+        return empty;
+      };
+      // 主接口明确 404 时先等备用源确认账号是否存在，避免又去请求媒体/文章拖慢 10 多秒
+      if (!hasFxPosts && fxErr && isNotFoundError(fxErr) && !xmdSettled && xmdPromise) {
+        try {
+          await xmdPromise;
+        } catch (err) {
+          if (err && err.code === "ABORTED") throw err;
+        }
+      }
+      if (xmdSettled) {
+        if (xmdValue && xmdValue.posts && xmdValue.posts.length) {
+          cache.set(cacheKey, xmdValue, config.cache.timelineTtlMs);
+          return xmdValue;
+        }
+        if (!hasFxPosts && xmdNotFound) {
+          return await settleMissingAccount();
+        }
+      }
+
+      // 主接口失败或过滤后帖子太少：同时竞速 x-md 完整时间线 与 fxtwitter 媒体/文章兜底
+      const mediaPromise = fetchMediaFallback(h, ro).catch((err) => {
+        if (err && err.code === "ABORTED") throw err;
+        errors.push(err);
+        return null;
+      });
+      const racers = [];
+      if (xmdPromise) racers.push(xmdPromise);
+      racers.push(mediaPromise);
+      let winner = null;
+      try {
+        winner = await firstValid(racers);
+      } catch (err) {
+        if (err && err.code === "ABORTED") throw err;
+      }
+      if (winner) {
+        cache.set(cacheKey, winner, config.cache.timelineTtlMs);
+        return winner;
+      }
+      if (hasFxPosts) {
+        fxValue.partial = true;
+        fxValue.notice = fxValue.filtered
+          ? "主接口返回了混合推荐内容，已过滤为只显示该账号本人的公开帖子"
+          : "当前公开时间线接口只返回了部分帖子，已尽量展示";
+        delete fxValue.filtered;
+        cache.set(cacheKey, fxValue, config.cache.timelineTtlMs);
+        return fxValue;
+      }
+      const notFound = errors.find(isNotFoundError);
+      if (xmdNotFound) {
+        return await settleMissingAccount();
+      }
+      if (notFound) throw notFound;
+      throw errors.find((e) => e && e.code !== "ABORTED") || new TwitterError(ERROR_TEXT.UPSTREAM, { code: "UPSTREAM" });
+    }
+
+    async function fetchMoreReplies(id, cursor, reqOpts) {
+      const sid = String(id || "").trim();
+      if (!/^\d{1,20}$/.test(sid) || !cursor) return { replies: [], cursor: "" };
+      const ro = reqOpts || {};
+      const data = await tryBases((base) => `${base}/2/conversation/${sid}?ranking_mode=likes&cursor=${encodeURIComponent(cursor)}`, {
+        signal: ro.signal,
+      });
+      const repliesRaw = Array.isArray(data.replies) ? data.replies : [];
+      return {
+        replies: repliesRaw.map((x) => normalizeStatus(x)).filter(Boolean),
+        cursor: data.cursor && data.cursor.bottom ? String(data.cursor.bottom) : "",
+      };
+    }
+
+    // 独立封装的搜索能力：上游 /2/search 目前 503；未来可用时把 enableKeywordSearch 设为 true 即可
+    async function search(query, reqOpts) {
+      const q = String(query || "").trim();
+      if (!q) return { query: "", posts: [], nextCursor: "", source: "fxtwitter", disabled: false };
+      if (!config.enableKeywordSearch) {
+        throw new TwitterError(ERROR_TEXT.SEARCH_DISABLED, {
+          code: "SEARCH_DISABLED",
+          status: 503,
+          retryable: false,
+          detail: "fxtwitter 公开搜索端点 /2/search 目前禁用（返回 503）",
+        });
+      }
+      const ro = reqOpts || {};
+      const key = "search:" + q.toLowerCase();
+      const cached = cache.get(key);
+      if (cached) {
+        debugStats.cacheHits += 1;
+        return cached;
+      }
+      const data = await tryBases((base) => `${base}/2/search?q=${encodeURIComponent(q)}&feed=latest&count=${config.defaultLimit}`, {
+        signal: ro.signal,
+      });
+      const res = normalizeTimeline(data, "fxtwitter-search", null, "");
+      res.query = q;
+      res.disabled = false;
+      cache.set(key, res, config.cache.timelineTtlMs);
+      return res;
+    }
+
+    return {
+      VERSION,
+      getConfig,
+      setConfig,
+      resetConfig,
+      clearCache: () => cache.clear(),
+      fetchProfile,
+      fetchStatus,
+      fetchTimeline,
+      fetchMoreReplies,
+      search,
+      parseInput,
+      friendlyError,
+      _debug: debugStats,
+      _cache: cache,
+      _limiter: limiter,
+    };
+  }
+
+  return {
+    VERSION,
+    DEFAULT_CONFIG,
+    ERROR_TEXT,
+    normalizeConfig,
+    parseInput,
+    cleanInput,
+    normalizeHandle,
+    normalizeUser,
+    normalizeStatus,
+    normalizeMedia,
+    normalizeConversation,
+    normalizeTimeline,
+    pickBestVideoUrl,
+    TTLCache,
+    Limiter,
+    TwitterError,
+    friendlyError,
+    createAPI,
+  };
+});
