@@ -1376,23 +1376,19 @@
     current = { raw: raw, parsed: { type: "profile", handle: hnd }, mode: "timeline", source: "fxtwitter" };
     renderLoading("timeline", "正在读取 @" + hnd + " 的公开时间线…");
     try {
-      const [tl, pf] = await Promise.allSettled([
-        api.fetchTimeline(hnd, { signal, fresh: !!o.fresh }),
-        api.fetchProfile(hnd, { signal }),
-      ]);
+      // 先等时间线本身：时间线结果里通常已带作者资料（author/profile），
+      // 不再让可能抖动的资料接口拖住正文渲染；只有确实缺资料时才短暂补取。
+      const data = await api.fetchTimeline(hnd, { signal, fresh: !!o.fresh });
       if (mySeq !== seq) return;
-      if (tl.status === "rejected") {
-        const prof = pf.status === "fulfilled" ? pf.value : null;
-        if (prof && !(tl.reason && (tl.reason.status === 404 || tl.reason.code === "NOT_FOUND"))) {
-          timelineState = { handle: hnd, profile: prof, posts: [], nextCursor: "", source: "fxtwitter", partial: false, notice: "" };
-          current.mode = "timeline";
-          renderTimelineView({ error: Core.friendlyError(tl.reason) });
-          return;
-        }
-        throw tl.reason;
+      let profile = data.profile || null;
+      if (!profile) {
+        const prof = await Promise.race([
+          api.fetchProfile(hnd, { signal }).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 1800)),
+        ]);
+        if (mySeq !== seq) return;
+        profile = prof || null;
       }
-      const data = tl.value;
-      const profile = (pf.status === "fulfilled" && pf.value) || data.profile || null;
       timelineState = {
         handle: data.handle || hnd,
         profile: profile,
