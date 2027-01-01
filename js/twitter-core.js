@@ -41,7 +41,7 @@
     proxy: "",
     // 图片显示/下载兜底代理，用于 pbs.twimg.com 无法直连时；"{url}" 会被 URL 编码后的地址替换
     imageProxy: "https://wsrv.nl/?url={url}",
-    defaultHandle: "SI_LONG_NNO9",
+    defaultHandle: "SI_LONG_NN09",
     defaultLimit: 20,
     // 上游 fxtwitter /2/search 当前返回 503；保持 false 以诚实提示，未来恢复后可改 true
     enableKeywordSearch: false,

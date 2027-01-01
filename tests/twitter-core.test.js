@@ -109,7 +109,7 @@ test("parseInput：@handle、纯 ID、作者主页链接 → 作者时间线；�
     { type: Core.parseInput("@NASA").type, handle: Core.parseInput("@NASA").handle },
     { type: "profile", handle: "NASA" }
   );
-  assert.equal(Core.parseInput("SI_LONG_NNO9").type, "profile");
+  assert.equal(Core.parseInput("SI_LONG_NN09").type, "profile");
   const link = Core.parseInput("https://x.com/jack?s=20");
   assert.equal(link.type, "profile");
   assert.equal(link.handle, "jack");
@@ -385,6 +385,6 @@ test("首页接入：全站旁边有推特入口，默认账号可配置，脚�
   const cfgExample = fs.readFileSync(path.join(ROOT, "twitter-viewer.config.example.js"), "utf8");
   assert.match(cfgExample, /FX_BASE_URL/);
   assert.match(cfgExample, /XMD_BASE_URL/);
-  assert.match(cfgExample, /defaultHandle:\s*"SI_LONG_NNO9"/);
+  assert.match(cfgExample, /defaultHandle:\s*"SI_LONG_NN09"/);
   assert.match(cfgExample, /imageProxy/);
 });

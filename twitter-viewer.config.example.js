@@ -26,7 +26,7 @@ window.SL_TWITTER_CONFIG = {
   /* ---------- 请求参数 ---------- */
   timeoutMs: 10000,        // 单次 API 请求超时（毫秒），默认 10 秒
   downloadTimeoutMs: 60000, // 下载媒体时单个地址的超时（毫秒）
-  defaultHandle: "SI_LONG_NNO9", // 切换到「推特」时默认搜索的账号（不用写 @）
+  defaultHandle: "SI_LONG_NN09", // 切换到「推特」时默认搜索的账号（不用写 @）
   defaultLimit: 20,        // 时间线单页条数 1~50
   enableKeywordSearch: false, // 上游 /2/search 目前 503；保持 false 会如实提示不支持关键词搜索
 

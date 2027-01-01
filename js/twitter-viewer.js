@@ -19,7 +19,10 @@
     return v && typeof v === "object" && !Array.isArray(v) ? v : {};
   }
   function buildConfigInput() {
-    return Object.assign({}, cfgWindow, readStored());
+    const stored = readStored();
+    // 旧默认 ID 拼写修正：之前误存了 SI_LONG_NNO9 的配置自动跟随新默认 SI_LONG_NN09
+    if (stored && stored.defaultHandle === "SI_LONG_NNO9") delete stored.defaultHandle;
+    return Object.assign({}, cfgWindow, stored);
   }
 
   const api = Core.createAPI({ config: buildConfigInput() });
@@ -647,7 +650,7 @@
   function renderIdle() {
     clearBody();
     updateSourceBadge("fxtwitter");
-    const def = "@" + (api.getConfig().defaultHandle || "SI_LONG_NNO9");
+    const def = "@" + (api.getConfig().defaultHandle || "SI_LONG_NN09");
     const intro = h("div.sl-tw__intro", null,
       h("div.sl-tw__intro-head", null,
         h("div.sl-tw__intro-icon", null, SL.icon("search", "ico--sm")),
@@ -1097,7 +1100,7 @@
     const intervalInput = mkNum(cfg.rateLimit.minIntervalMs, 0, 10000, 100);
     const imageProxyInput = mkText(cfg.imageProxy, "https://wsrv.nl/?url={url}");
     const proxyInput = mkText(cfg.proxy, "可选：https://proxy.example/?url={url}");
-    const handleInput = mkText(cfg.defaultHandle, "SI_LONG_NNO9");
+    const handleInput = mkText(cfg.defaultHandle, "SI_LONG_NN09");
     const errEl = h("div.sl-tw-set__err", { role: "alert" });
 
     const body = h("div.sl-tw-set__body", null,
@@ -1249,7 +1252,7 @@
       h("span.sl-tw__badge", null, SL.icon("lock", "ico--sm"), "只读"),
       h("span.sl-tw__badge", null, SL.icon("shield", "ico--sm"), "匿名"),
       sourceBadge,
-      h("span.sl-tw__badge", null, SL.icon("users", "ico--sm"), "默认 @" + (api.getConfig().defaultHandle || "SI_LONG_NNO9")),
+      h("span.sl-tw__badge", null, SL.icon("users", "ico--sm"), "默认 @" + (api.getConfig().defaultHandle || "SI_LONG_NN09")),
       h("span.sl-tw__hint", null, "支持：推文链接 / @ID / 作者名")
     );
     const body = h("div.sl-tw__body", { "aria-live": "polite" });
