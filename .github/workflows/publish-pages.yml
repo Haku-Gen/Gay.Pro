@@ -1,0 +1,75 @@
+name: Publish web (main → gh-pages)
+
+# 网页单一来源：改 main 根目录里的网页文件（index.html / js / css / data / apps / llamachat ...），
+# 推上来后自动同步到 gh-pages 发布分支（GitHub Pages 从 gh-pages 根目录出站）。
+# 只同步网站文件：app-source / hot-src / project / chatllm 这些源码目录不会进 gh-pages，
+# gh-pages 上的 update/ 历史热更目录保持不动。
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'app-source/**'
+      - 'hot-src/**'
+      - 'project/**'
+      - 'chatllm/**'
+      - '巳泷资源库.java'
+      - '部署说明.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-gh-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (website source)
+        uses: actions/checkout@v4
+        with:
+          path: src
+          fetch-depth: 1
+
+      - name: Checkout gh-pages (published site)
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 1
+
+      - name: Sync website files from main to gh-pages
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude='.git' --exclude='.git/' \
+            --exclude='.github' --exclude='.github/' \
+            --exclude='app-source' --exclude='app-source/' \
+            --exclude='hot-src' --exclude='hot-src/' \
+            --exclude='project' --exclude='project/' \
+            --exclude='chatllm' --exclude='chatllm/' \
+            --exclude='update' --exclude='update/' \
+            --exclude='巳泷资源库.java' --exclude='部署说明.txt' \
+            src/ pages/
+
+      - name: Refresh mirror.json
+        run: |
+          set -euo pipefail
+          TZ=Asia/Shanghai python3 src/.github/scripts/publish_post.py pages "${GITHUB_SHA::7}"
+
+      - name: Commit and push to gh-pages
+        run: |
+          set -euo pipefail
+          cd pages
+          git config user.name "silong-web-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "网站文件没有变化，跳过提交"
+          else
+            git commit -m "web: 自动同步 main@${GITHUB_SHA::7} → gh-pages"
+            git push origin HEAD:gh-pages
+          fi
