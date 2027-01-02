@@ -1,21 +1,24 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/signal"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
-const bridgeVersion = "2026.12.24.1"
+const bridgeVersion = "2027.1.2.1"
 
 const defaultWebUpstream = "https://haku-gen.github.io/Gay.Pro/llamachat"
 
@@ -31,11 +34,54 @@ var staticFiles = map[string]string{
 
 func cors(w http.ResponseWriter) {
 	h := w.Header()
-	h.Set("Access-Control-Allow-Origin", "*")
+	if h.Get("Access-Control-Allow-Origin") == "" {
+		h.Set("Access-Control-Allow-Origin", "*")
+	}
 	h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept")
 	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	h.Set("Access-Control-Allow-Private-Network", "true")
 	h.Set("Access-Control-Max-Age", "600")
+}
+
+func originAllowed(origin string) bool {
+	if origin == "" {
+		return true
+	}
+	if origin == "https://haku-gen.github.io" {
+		return true
+	}
+	if strings.HasPrefix(origin, "https://haku-gen.github.io/") {
+		return true
+	}
+	if strings.HasPrefix(origin, "https://cdn.jsdelivr.net") {
+		return true
+	}
+	if strings.HasPrefix(origin, "http://127.0.0.1:") || origin == "http://127.0.0.1" {
+		return true
+	}
+	if strings.HasPrefix(origin, "http://localhost:") || origin == "http://localhost" {
+		return true
+	}
+	return false
+}
+
+func applyCors(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	restricted := strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/v1/")
+	if origin != "" && !originAllowed(origin) && restricted {
+		return false
+	}
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Add("Vary", "Origin")
+	} else {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Private-Network", "true")
+	w.Header().Set("Access-Control-Max-Age", "600")
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, body string) {
@@ -59,6 +105,78 @@ type Bridge struct {
 	cacheDir    string
 	client      *http.Client
 	shortClient *http.Client
+	logMu       sync.Mutex
+	logs        []string
+}
+
+func (b *Bridge) logf(format string, args ...interface{}) {
+	line := time.Now().Format("15:04:05") + " " + fmt.Sprintf(format, args...)
+	b.logMu.Lock()
+	b.logs = append(b.logs, line)
+	if len(b.logs) > 200 {
+		b.logs = b.logs[len(b.logs)-200:]
+	}
+	b.logMu.Unlock()
+}
+
+func (b *Bridge) logsSnapshot() []string {
+	b.logMu.Lock()
+	defer b.logMu.Unlock()
+	out := make([]string, len(b.logs))
+	copy(out, b.logs)
+	return out
+}
+
+func (b *Bridge) handleLogs(w http.ResponseWriter) {
+	body, _ := json.Marshal(map[string]interface{}{"ok": true, "logs": b.logsSnapshot()})
+	writeJSON(w, 200, string(body))
+}
+
+func (b *Bridge) handleStatus(w http.ResponseWriter) {
+	body, _ := json.Marshal(map[string]interface{}{
+		"ok": true, "app": "HakuGen Tavern Terminal Bridge", "version": bridgeVersion,
+		"bridge": "sillang-go", "env": "terminal", "web": true, "target": b.target, "port": b.port,
+	})
+	writeJSON(w, 200, string(body))
+}
+
+func (b *Bridge) handleExec(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Cmd string `json:"cmd"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || strings.TrimSpace(req.Cmd) == "" {
+		writeJSON(w, 400, `{"ok":false,"error":"empty cmd"}`)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 28*time.Second)
+	defer cancel()
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(ctx, "cmd", "/C", req.Cmd)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", req.Cmd)
+	}
+	out, err := cmd.CombinedOutput()
+	code := 0
+	errText := ""
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			code = -1
+			errText = err.Error()
+		}
+		if ctx.Err() == context.DeadlineExceeded {
+			code = 124
+			errText = "timeout (28s)"
+		}
+	}
+	if len(out) > 200*1024 {
+		out = out[:200*1024]
+	}
+	b.logf("exec: %s (exit %d)", req.Cmd, code)
+	body, _ := json.Marshal(map[string]interface{}{"ok": true, "code": code, "out": string(out), "err": errText})
+	writeJSON(w, 200, string(body))
 }
 
 func sanitizeVersion(v string) string {
@@ -160,12 +278,20 @@ func (b *Bridge) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	req.ContentLength = r.ContentLength
 	copyProxyHeaders(req.Header, r.Header)
+	isChat := r.Method == "POST" && strings.Contains(r.URL.Path, "/chat/completions")
+	if isChat {
+		b.logf("收到对话请求，转发到 %s", target)
+	}
 	resp, err := b.client.Do(req)
 	if err != nil {
+		b.logf("转发失败：%s", err.Error())
 		writeJSON(w, 502, fmt.Sprintf(`{"error":{"message":"无法连接本地模型服务 %s：%s"}}`, escapeJSON(target), escapeJSON(err.Error())))
 		return
 	}
 	defer resp.Body.Close()
+	if isChat {
+		b.logf("模型服务已响应（HTTP %d），开始流式返回", resp.StatusCode)
+	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	} else {
@@ -203,12 +329,29 @@ func escapeJSON(s string) string {
 }
 
 func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !applyCors(w, r) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(403)
+		_, _ = io.WriteString(w, `{"ok":false,"error":"origin not allowed"}`)
+		return
+	}
 	if r.Method == "OPTIONS" {
-		cors(w)
 		w.WriteHeader(204)
 		return
 	}
 	path := r.URL.Path
+	if path == "/api/logs" && r.Method == "GET" {
+		b.handleLogs(w)
+		return
+	}
+	if path == "/api/status" && r.Method == "GET" {
+		b.handleStatus(w)
+		return
+	}
+	if path == "/api/exec" && r.Method == "POST" {
+		b.handleExec(w, r)
+		return
+	}
 	if r.Method == "GET" {
 		if path == "/" || path == "/index.html" {
 			b.serveStatic(w, r, "index.html")
@@ -227,6 +370,7 @@ func (b *Bridge) serveStatic(w http.ResponseWriter, r *http.Request, rel string)
 	version := sanitizeVersion(r.URL.Query().Get("v"))
 	data, err := b.fetchWebFile(rel, version)
 	if err != nil {
+		b.logf("网页资源加载失败 %s：%v", rel, err)
 		writeHTML(w, 502, `<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;padding:24px;line-height:1.7"><h3>无法载入巳泷酒馆网页资源</h3><p>终端桥接需要联网一次以缓存网页文件：`+escapeJSON(err.Error())+`</p><p>请检查网络后刷新。模型推理本身仍在本机终端运行。</p></body>`)
 		return
 	}
@@ -334,6 +478,9 @@ func main() {
 	fmt.Printf("本地终端版（推荐直接打开）：%s\n", localURL)
 	fmt.Printf("缓存目录：%s\n", b.cacheDir)
 	fmt.Printf("保持本终端窗口开启；按 Ctrl+C 停止。\n")
+	b.logf("终端桥接已启动 %s", bridgeVersion)
+	b.logf("模型服务地址：%s", *target)
+	b.logf("本地酒馆地址：%s", localURL)
 	os.Stdout.Sync()
 
 	go func() {

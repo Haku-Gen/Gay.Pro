@@ -929,6 +929,7 @@ function applyNativeModelStatus(status) {
   nativeState.loadingId = String(status.loadingId || '');
   nativeState.loadError = String(status.loadError || '');
   if (status.ctx !== undefined && Number.isFinite(Number(status.ctx))) nativeState.ctx = Number(status.ctx) || 0;
+  if (status.threads !== undefined && Number.isFinite(Number(status.threads))) nativeState.threads = Number(status.threads) || 0;
   if (status.modelPath) nativeState.modelPath = String(status.modelPath || '');
   if (status.lastModel || status.activeId) nativeState.activeId = String(status.lastModel || status.activeId);
   if (nativeState.loaded) {
@@ -968,6 +969,7 @@ function applyNativeModelStatus(status) {
     state.loading = true;
     state.loadingName = nativeState.loadingId || '上次模型';
   }
+  try { renderTerminalEnvUI(); } catch (e) {}
 }
 
 function scheduleNativeStatusPoll() {
@@ -1310,6 +1312,7 @@ function bindTarkhDrawer() {
       else if (action === 'characters') { const b = $('charLibraryBtn'); if (b) b.click(); else openCharacterLibrary(); }
       else if (action === 'group') { const b = $('groupChatBtn'); if (b) b.click(); else openGroupChatModal(); }
       else if (action === 'persona') { const b = $('personaBtn'); if (b) b.click(); else openPersonaModal(); }
+      else if (action === 'terminal') { openSettings('terminal'); }
       else if (action === 'hub') { const b = $('featureHubBtn'); if (b) b.click(); }
       else if (action === 'settings') { openSettings('connection'); }
     });
@@ -1475,12 +1478,7 @@ function initTarkhUI() {
   });
   if (tk.openTerminalSettingsBtn) tk.openTerminalSettingsBtn.addEventListener('click', () => {
     closeModal('model');
-    openSettings('connection');
-    updateModeUI('api');
-    setTimeout(() => {
-      const el = $('terminalConnStatus');
-      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 150);
+    openSettings('terminal');
   });
 
   updateTarkhChips();
@@ -8273,7 +8271,7 @@ function updateModelCurrentUI() {
  * ============================================================ */
 
 function switchSettingsTab(tab) {
-  const allowed = ['connection', 'params', 'appearance', 'voice', 'plugins', 'agent', 'tavern', 'backup'];
+  const allowed = ['connection', 'terminal', 'params', 'appearance', 'voice', 'plugins', 'agent', 'tavern', 'backup'];
   const next = allowed.includes(tab) ? tab : 'connection';
   state.settingsTab = next;
   els.settingsTabs.querySelectorAll('.seg-tab').forEach(btn => {
@@ -8288,6 +8286,10 @@ function switchSettingsTab(tab) {
     ensureLegacyTavernState();
     renderWorldbookUI();
     renderLegacyPresetsUI();
+  }
+  if (next === 'terminal') {
+    renderTerminalEnvUI();
+    refreshTerminalLogs(true);
   }
 }
 
@@ -8751,7 +8753,7 @@ async function testApiConnection() {
 const TERMINAL_BASE = 'http://127.0.0.1:18082/v1';
 const TERMINAL_WAIT_KEY = 'llama_chat_terminal_wait_v1';
 const TERMINAL_ADDR_KEY = 'llama_chat_terminal_addr_v1';
-const TERMINAL_VERSION = '2027.1.1.1';
+const TERMINAL_VERSION = '2027.1.2.1';
 const TERMINAL_DEFAULT_ROOT = 'http://127.0.0.1:18082';
 const TERMINAL_SCAN_PORTS = [18082, 18081, 18083, 18084, 18080, 18085, 8080, 8000, 11434, 18090, 18091, 18092, 18093, 18094, 18095];
 
@@ -8888,10 +8890,40 @@ function isTerminalApiBase(base) {
 }
 
 function terminalCommandFor(os) {
+  const page = 'https://haku-gen.github.io/Gay.Pro/llamachat';
+  const mirror = 'https://cdn.jsdelivr.net/gh/Haku-Gen/Gay.Pro@gh-pages/llamachat';
   if (os === 'windows') {
-    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; iex ((New-Object Net.WebClient).DownloadString('https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=${TERMINAL_VERSION}'))"`;
+    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $u='${page}/terminal-connect.ps1?v=${TERMINAL_VERSION}'; $m='${mirror}/terminal-connect.ps1?v=${TERMINAL_VERSION}'; try { iex ((New-Object Net.WebClient).DownloadString($u)) } catch { iex ((New-Object Net.WebClient).DownloadString($m)) }"`;
   }
-  return `curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=${TERMINAL_VERSION}" | bash`;
+  return `bash -c 'u="${page}/terminal-connect.sh?v=${TERMINAL_VERSION}"; m="${mirror}/terminal-connect.sh?v=${TERMINAL_VERSION}"; f="\${TMPDIR:-/tmp}/sillang-connect.sh"; echo "[1/2] 下载终端启动脚本..."; curl -fL --connect-timeout 15 --max-time 90 --retry 1 "$u" -o "$f" || curl -fL --connect-timeout 15 --max-time 90 --retry 1 "$m" -o "$f" || { echo "下载失败，请检查网络后重试"; exit 1; }; echo "[2/2] 启动终端直连..."; bash "$f"'`;
+}
+
+function terminalDeviceInfo() {
+  const ua = String(navigator.userAgent || '');
+  if (/Android/i.test(ua)) {
+    return { os: 'unix', label: '下载终端 Termux', url: 'https://f-droid.org/packages/com.termux/', hint: '安卓请先安装 Termux（F-Droid 或 GitHub 版），打开后粘贴命令并回车；保持终端窗口运行，再回到本页。' };
+  }
+  if (/Windows/i.test(ua)) {
+    return { os: 'windows', label: '下载终端 Ollama', url: 'https://ollama.com/download/windows', hint: 'Windows 可直接在 PowerShell 运行命令，或先安装 Ollama；保持终端窗口运行，再回到本页。' };
+  }
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    return { os: 'unix', label: '查看终端方案', url: 'https://ollama.com/download', hint: 'iPhone 浏览器无法直接运行本地终端，请在电脑上运行命令，再用电脑浏览器打开本地终端版或同一网络地址。' };
+  }
+  return { os: 'unix', label: '下载终端 Ollama', url: 'https://ollama.com/download/linux', hint: '在终端粘贴命令运行（Linux / macOS 推荐，已装 Ollama 也可直接用）；保持终端窗口运行，再回到本页。' };
+}
+
+function setupTerminalMissingUI() {
+  const info = terminalDeviceInfo();
+  const dl = $('terminalMissingDownload');
+  if (dl) { dl.href = info.url; dl.textContent = info.label; }
+  const sub = $('terminalMissingSub');
+  if (sub) sub.textContent = info.hint;
+  const dl2 = $('downloadTerminalBtn');
+  if (dl2) { dl2.href = info.url; dl2.textContent = info.label; }
+  const sel = $('terminalOsSelect');
+  if (sel && !sel.dataset.touched) sel.value = info.os === 'windows' ? 'windows' : 'unix';
+  const code = $('terminalCmdText');
+  if (code) code.textContent = terminalCommandFor(info.os === 'windows' ? 'windows' : 'unix');
 }
 
 function updateTerminalCommand() {
@@ -8908,10 +8940,10 @@ function updateTerminalCommand() {
   }
   if (native) {
     if (sel) sel.disabled = true;
-    if (code) code.textContent = '应用内使用原生模型引擎：请在「模型与引擎」里下载或导入 GGUF 并加载；未加载时保持未连接，不会自动扫描。';
+    if (code) code.textContent = '应用内默认使用原生终端引擎：在「模型与引擎」里下载或导入 GGUF 并加载后自动连接；已连接时速度就是原生 libsilongllama 速度。';
     if (link) link.hidden = true;
     if (input) { input.value = nativeOrigin(); input.disabled = true; }
-    if (status && /先在终端|等待终端|当前已是|自动连接/.test(status.textContent || '')) status.textContent = '应用内默认未连接：在「模型与引擎」里下载/导入并加载模型后自动连接';
+    renderTerminalEnvUI();
     return;
   }
   if (!sel || !code) return;
@@ -8927,6 +8959,250 @@ function updateTerminalCommand() {
   if (localOrigin && status && /先在终端|当前已是/.test(status.textContent || '')) {
     status.textContent = '当前已是本地终端版，正在检测终端模型…';
   }
+  renderTerminalEnvUI();
+}
+
+let terminalLogPollTimer = null;
+let terminalLogBusy = false;
+let terminalExtraLines = [];
+const TERMINAL_MISSING_DISMISS_KEY = 'sillang_terminal_missing_dismissed_v1';
+
+function terminalEnvMode() {
+  if (isNativeAppHost()) return 'native';
+  if (state.runtimeEnv === 'device-terminal' || state.runtimeEnv === 'device-bridge' || isLocalTerminalOrigin()) return 'terminal';
+  return 'web';
+}
+
+function terminalLogRoot() {
+  if (isNativeAppHost() || isLocalTerminalOrigin()) return nativeOrigin();
+  return String(terminalRoot() || TERMINAL_DEFAULT_ROOT).replace(/\/+$/, '');
+}
+
+function renderTerminalLogOutput(logs) {
+  const out = $('terminalLogOut');
+  if (!out) return;
+  const lines = (Array.isArray(logs) ? logs : []).map(x => String(x));
+  const all = lines.concat(terminalExtraLines);
+  out.textContent = all.length ? all.join('\n') : '终端已连接，暂无运行日志。';
+  out.scrollTop = out.scrollHeight;
+}
+
+function appendTerminalExtra(text) {
+  terminalExtraLines.push(String(text));
+  if (terminalExtraLines.length > 80) terminalExtraLines = terminalExtraLines.slice(-80);
+}
+
+async function refreshTerminalLogs(manual) {
+  if (terminalLogBusy) return;
+  const mode = terminalEnvMode();
+  if (mode === 'web') {
+    const out = $('terminalLogOut');
+    if (out) out.textContent = '未检测到终端环境。\n请先点「下载终端」安装终端软件，再复制完整命令运行；检测到终端后这里会显示实时运行日志。';
+    return;
+  }
+  terminalLogBusy = true;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1800);
+    let data = null;
+    try {
+      const r = await fetch(`${terminalLogRoot()}/api/logs`, { signal: ctrl.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      data = await r.json();
+    } finally { clearTimeout(timer); }
+    renderTerminalLogOutput(data && Array.isArray(data.logs) ? data.logs : []);
+    const meta = $('terminalLogMeta');
+    if (meta) meta.textContent = '实时 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  } catch (e) {
+    if (manual) {
+      const out = $('terminalLogOut');
+      if (out) out.textContent = terminalExtraLines.concat(['读取日志失败：请确认终端桥接仍在运行，或重新运行最新启动命令升级终端脚本。']).join('\n');
+    }
+  } finally {
+    terminalLogBusy = false;
+  }
+}
+
+function startTerminalLogPolling() {
+  if (terminalLogPollTimer) return;
+  terminalLogPollTimer = setInterval(() => {
+    try {
+      if (document.visibilityState === 'hidden') return;
+      if (!els.settingsModal || els.settingsModal.hidden || state.settingsTab !== 'terminal') return;
+      refreshTerminalLogs(false);
+    } catch (e) {}
+  }, 1500);
+}
+
+function renderTerminalEnvUI() {
+  const mode = terminalEnvMode();
+  const card = $('terminalEnvCard');
+  const title = $('terminalEnvTitle');
+  const meta = $('terminalEnvMeta');
+  const status = $('terminalConnStatus');
+  const webSetup = $('terminalWebSetup');
+  const nativeBtn = $('openNativeTerminalBtn');
+  const dl = $('downloadTerminalBtn');
+  const execRow = $('terminalExecInput') ? $('terminalExecInput').closest('.terminal-exec-row') : null;
+  setupTerminalMissingUI();
+  if (card) card.classList.remove('is-online', 'is-offline');
+  if (webSetup) webSetup.hidden = mode !== 'web';
+  if (nativeBtn) nativeBtn.hidden = mode !== 'native';
+  if (dl) dl.hidden = mode === 'native' || mode === 'terminal';
+  const connectBtn = $('terminalConnectBtn');
+  if (connectBtn) connectBtn.hidden = mode === 'native';
+  if (execRow) execRow.hidden = mode === 'web';
+  if (mode === 'native') {
+    const loaded = isNativeAppHost() && nativeState.loaded;
+    const loading = isNativeAppHost() && nativeState.loading;
+    if (card) card.classList.add(loaded ? 'is-online' : 'is-offline');
+    if (loaded) {
+      if (title) title.textContent = '原生终端引擎已就绪 · 默认使用';
+      if (meta) meta.textContent = `模型：${nativeState.model || nativeState.activeId || '已加载'} · ctx ${nativeState.ctx || '-'} · 线程 ${nativeState.threads || '-'} · libsilongllama 原生速度`;
+      if (status) status.textContent = `原生终端引擎已连接：${nativeState.model || nativeState.activeId || '本地模型'}`;
+    } else if (loading) {
+      if (title) title.textContent = '原生终端引擎正在加载模型…';
+      if (meta) meta.textContent = `正在加载：${nativeState.loadingName || nativeState.loadingId || '上次模型'}，加载完成后会自动连接。`;
+      if (status) status.textContent = '原生模型加载中，请稍候…';
+    } else {
+      if (title) title.textContent = '应用内终端环境 · 等待加载模型';
+      if (meta) meta.textContent = '已在应用内检测到原生终端环境（libsilongllama）。去「模型与引擎」下载或导入 GGUF 并加载后，进入酒馆自动使用原生速度，不需要 Termux。';
+      if (status) status.textContent = nativeState.loadError ? ('原生模型加载失败：' + nativeState.loadError) : '原生终端环境已就绪，等待加载模型';
+    }
+    return;
+  }
+  if (mode === 'terminal') {
+    const connected = state.settings.connectionMode === 'api' && isTerminalApiBase(state.settings.apiBase);
+    if (card) card.classList.add(connected ? 'is-online' : 'is-offline');
+    if (connected) {
+      if (title) title.textContent = '终端环境已连接 · 原生速度';
+      if (meta) meta.textContent = `模型：${state.settings.apiModel || 'local-model'} · 地址：${state.settings.apiBase || terminalApiBase()}`;
+      if (status) status.textContent = `终端直连已连接：${state.settings.apiModel || 'local-model'}`;
+    } else {
+      if (title) title.textContent = isLocalTerminalOrigin() ? '本地终端版 · 正在等待模型服务' : '已检测到终端环境 · 等待连接';
+      if (meta) meta.textContent = '终端桥接已响应，但模型服务还没就绪；请确认终端窗口仍在运行且已启动本地模型。';
+      if (status) status.textContent = '终端环境已检测到，尚未连接模型';
+    }
+    return;
+  }
+  if (card) card.classList.add('is-offline');
+  if (title) title.textContent = '未检测到终端环境';
+  if (meta) meta.textContent = '网页版当前没有检测到终端桥接，只能用浏览器 WASM 兜底，速度较慢。下载终端并运行启动命令后，会自动切到原生终端速度。';
+  if (status) status.textContent = '未检测到终端：请下载终端并运行启动命令';
+}
+
+async function runTerminalExec() {
+  const input = $('terminalExecInput');
+  const btn = $('terminalExecBtn');
+  const cmd = input ? String(input.value || '').trim() : '';
+  if (!cmd) { showToast('请输入要执行的终端命令', 2200); return; }
+  const mode = terminalEnvMode();
+  if (mode === 'web') { showToast('未检测到终端环境，不能执行命令', 2600); return; }
+  if (btn) { btn.disabled = true; btn.textContent = '执行中…'; }
+  appendTerminalExtra('$ ' + cmd);
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 34000);
+    let data = null;
+    try {
+      const r = await fetch(`${terminalLogRoot()}/api/exec`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cmd }), signal: ctrl.signal, cache: 'no-store'
+      });
+      data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data && (data.error || data.err)) || ('HTTP ' + r.status));
+    } finally { clearTimeout(timer); }
+    let text = '';
+    if (data && typeof data.out === 'string') text += data.out;
+    else if (data && typeof data.output === 'string') text += data.output;
+    if (data && data.err) text += (text ? '\n' : '') + data.err;
+    if (!text) text = '(无输出)';
+    const code = data && data.code !== undefined ? data.code : (data && data.exit_code !== undefined ? data.exit_code : 0);
+    appendTerminalExtra(text.replace(/\s+$/, '') + `\n[退出码 ${code}]`);
+    if (input) input.value = '';
+    await refreshTerminalLogs(true);
+  } catch (e) {
+    appendTerminalExtra('执行失败：' + (e && e.message ? e.message : e));
+    await refreshTerminalLogs(true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '执行'; }
+  }
+}
+
+function terminalMissingDismissed() {
+  try { return sessionStorage.getItem(TERMINAL_MISSING_DISMISS_KEY) === '1'; } catch (e) { return false; }
+}
+
+function showTerminalMissingPrompt(show) {
+  const el = $('terminalMissingBanner');
+  if (!el) return;
+  if (!show) { el.hidden = true; return; }
+  if (terminalMissingDismissed()) { el.hidden = true; return; }
+  setupTerminalMissingUI();
+  el.hidden = false;
+}
+
+async function recheckTerminalEnv() {
+  const btn = $('terminalMissingRecheck');
+  if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
+  try {
+    const wasNative = isNativeAppHost();
+    let detected = { kind: 'native' };
+    if (!wasNative) detected = await autoDetectWebRuntime();
+    renderTerminalEnvUI();
+    if (detected.kind === 'native' || detected.kind === 'device-terminal' || detected.kind === 'device-bridge') {
+      showTerminalMissingPrompt(false);
+      renderTerminalEnvUI();
+      refreshTerminalLogs(true);
+      showToast('已检测到终端环境，已自动切换到原生速度', 3000);
+    } else {
+      showToast('还没检测到终端：请确认终端窗口仍在运行并显示「已启动」', 3800);
+    }
+  } catch (e) {
+    showToast('检测失败：' + (e && e.message ? e.message : e), 2800);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '重新检测'; }
+  }
+}
+
+function bindTerminalPanel() {
+  setupTerminalMissingUI();
+  const execBtn = $('terminalExecBtn');
+  if (execBtn) execBtn.addEventListener('click', runTerminalExec);
+  const execInput = $('terminalExecInput');
+  if (execInput) execInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runTerminalExec(); }
+  });
+  const refreshBtn = $('refreshTerminalLogBtn');
+  if (refreshBtn) refreshBtn.addEventListener('click', () => { refreshTerminalLogs(true); });
+  const nativeBtn = $('openNativeTerminalBtn');
+  if (nativeBtn) nativeBtn.addEventListener('click', () => {
+    try {
+      if (window.Android && typeof window.Android.deviceAction === 'function') {
+        window.Android.deviceAction(JSON.stringify({ action: 'open_terminal' }));
+      } else {
+        showToast('当前版本不支持打开应用内终端，请更新 App', 3000);
+      }
+    } catch (e) { showToast('打开应用内终端失败：' + (e && e.message ? e.message : e), 3000); }
+  });
+  const bannerBtn = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
+  bannerBtn('terminalMissingCopy', async () => {
+    const info = terminalDeviceInfo();
+    const ok = await copyText(terminalCommandFor(info.os === 'windows' ? 'windows' : 'unix'));
+    showToast(ok ? '完整启动命令已复制，去终端粘贴并回车' : '复制失败，请到设置 → 终端里手动复制', 3200);
+  });
+  bannerBtn('terminalMissingRecheck', recheckTerminalEnv);
+  bannerBtn('terminalMissingDismiss', () => {
+    try { sessionStorage.setItem(TERMINAL_MISSING_DISMISS_KEY, '1'); } catch (e) {}
+    showTerminalMissingPrompt(false);
+  });
+  const sel = $('terminalOsSelect');
+  if (sel) sel.addEventListener('change', () => {
+    const code = $('terminalCmdText');
+    if (code && !isNativeAppHost()) code.textContent = terminalCommandFor(sel.value);
+  });
+  renderTerminalEnvUI();
+  startTerminalLogPolling();
 }
 
 async function probeTerminalBase(base, timeoutMs = 1600) {
@@ -9015,6 +9291,7 @@ function applyTerminalConnection(models, baseOverride, opts) {
   try { localStorage.removeItem(TERMINAL_WAIT_KEY); } catch (e) {}
   const status = $('terminalConnStatus');
   if (status) status.textContent = `${native ? '原生极速桥接' : '已连接'}：${chosen}`;
+  try { renderTerminalEnvUI(); } catch (e) {}
   try { if (native && els.engineNote) els.engineNote.textContent = '原生极速引擎 · 流式回复 · 与软件同源'; } catch (e) {}
   if (!options.keepModal) closeModal('settings');
   if (!options.silent) {
@@ -11956,6 +12233,7 @@ async function init() {
   logOperation('启动软件', '进入巳泷酒馆');
   loadSlotAssignments();
   bindEvents();
+  bindTerminalPanel();
   bindQuickNav();
   decorateParamHints();
   bindParamToasts();
@@ -11975,12 +12253,20 @@ async function init() {
   renderPluginList();
   updatePluginBar();
   let detectedRuntime = { kind: isNativeAppHost() ? 'native' : 'web' };
-  if (!isNativeAppHost()) {
+  if (isNativeAppHost()) {
+    // 应用内默认直接使用原生终端引擎（libsilongllama），进入即自动连接
+    try { await autoConnectNativeApp(); } catch (e) {}
+    detectedRuntime = { kind: 'native' };
+  } else {
     try { detectedRuntime = await autoDetectWebRuntime(); } catch (e) { console.warn('自动检测运行环境失败', e); detectedRuntime = { kind: 'web' }; }
   }
-  // 只有没发现设备原生引擎时，才用浏览器 Wllama 模拟兜底
+  renderTerminalEnvUI();
+  // 只有没发现设备原生引擎时，才用浏览器 Wllama 模拟兜底；网页版无终端时明确提示下载终端
   if (!isNativeAppHost() && detectedRuntime.kind === 'web' && state.settings.connectionMode !== 'api') {
     restoreLastLoadedChat().catch(() => {});
+    showTerminalMissingPrompt(true);
+  } else if (!isNativeAppHost()) {
+    showTerminalMissingPrompt(false);
   }
   await applyBgm();
   document.addEventListener('pointerdown', () => {
@@ -15649,7 +15935,7 @@ function sl1090Boot() {
   try { slStartHotWatch(); } catch (e) {}
   // 通知其余模块/调试
   window.__SL_1090__ = {
-    version: '11.5.0', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
+    version: '11.5.1', currentWorkMode, setWorkMode, slRunAgent, slExecTool, slRequirePerm, slRiskConfirm, slVp: () => slVpState, slVoiceReadReply, slVoiceTestSpeak, slVpDownloadModel, slVpUploadFileList,
     state, renderMessages, renderMsgExtras, slConsumeMeta, slVisibleText, slUpdateChatExtrasBar,
     slGenerateMedia, slVisionAsk, slCallStart, slCallStop, slScreenStart, slScreenStop, slApplyTavernUI,
     slConfigureModel, slOpenModelFor, slMissingModel, slState, slPerms, slMediaCfg, slToolTavernUI, slTavernPlugins,

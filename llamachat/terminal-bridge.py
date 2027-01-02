@@ -12,9 +12,11 @@ import argparse
 import http.server
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,6 +30,28 @@ CORS = {
 }
 
 DEFAULT_WEB_UPSTREAM = "https://haku-gen.github.io/Gay.Pro/llamachat"
+BRIDGE_VERSION = "2027.1.2.1"
+LOG_LOCK = threading.Lock()
+BRIDGE_LOGS = []
+
+def add_log(line):
+    text = time.strftime("%H:%M:%S") + " " + str(line)
+    with LOG_LOCK:
+        BRIDGE_LOGS.append(text)
+        del BRIDGE_LOGS[:-200]
+
+def origin_allowed(origin):
+    if not origin:
+        return True
+    if origin == "https://haku-gen.github.io" or origin.startswith("https://haku-gen.github.io/"):
+        return True
+    if origin.startswith("https://cdn.jsdelivr.net"):
+        return True
+    if origin.startswith("http://127.0.0.1:") or origin == "http://127.0.0.1":
+        return True
+    if origin.startswith("http://localhost:") or origin == "http://localhost":
+        return True
+    return False
 STATIC_FILES = {
     "index.html",
     "app.js",
@@ -80,13 +104,57 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
     server_version = "SillangTerminalBridge/2.0"
 
     def log_message(self, fmt, *args):
-        sys.stdout.write("[bridge] " + (fmt % args) + "\n")
+        line = fmt % args
+        add_log(line)
+        sys.stdout.write("[bridge] " + line + "\n")
         sys.stdout.flush()
+
+    def _origin_ok(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        if not (parsed.path.startswith("/api/") or parsed.path.startswith("/v1/")):
+            return True
+        origin = self.headers.get("Origin") or ""
+        return origin_allowed(origin)
+
+    def _api_exec(self):
+        try:
+            length = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            req = json.loads(raw.decode("utf-8"))
+            cmd = str(req.get("cmd") or "").strip()
+        except Exception:
+            cmd = ""
+        if not cmd:
+            self._json(400, {"ok": False, "error": "empty cmd"})
+            return
+        code = 0
+        out = ""
+        err = ""
+        try:
+            proc = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=28)
+            code = proc.returncode
+            out = (proc.stdout or b"").decode("utf-8", "replace")
+        except subprocess.TimeoutExpired as e:
+            code = 124
+            out = (e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else str(e.stdout or "")
+            err = "timeout (28s)"
+        except Exception as e:
+            code = -1
+            err = str(e)
+        if len(out) > 200 * 1024:
+            out = out[:200 * 1024]
+        add_log("exec: %s (exit %s)" % (cmd, code))
+        self._json(200, {"ok": True, "code": code, "out": out, "err": err})
 
     def _headers(self, status, content_type=None, length=None, chunked=False, close=False):
         self.send_response(status)
+        origin = self.headers.get("Origin") if getattr(self, "headers", None) else ""
         for k, v in CORS.items():
+            if k == "Access-Control-Allow-Origin":
+                v = origin if (origin and origin_allowed(origin)) else "*"
             self.send_header(k, v)
+        if origin:
+            self.send_header("Vary", "Origin")
         if content_type:
             self.send_header("Content-Type", content_type)
         if length is not None:
@@ -200,7 +268,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 "target": target,
                 "bridge": "sillang",
                 "web": True,
-                "version": "2026.12.24.1",
+                "version": BRIDGE_VERSION,
                 "local_url": "http://127.0.0.1:%d/" % self.server.server_address[1],
             })
             return
@@ -210,6 +278,9 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             if self.headers.get(name):
                 headers[name] = self.headers.get(name)
 
+        is_chat = self.command == "POST" and path.startswith("/v1/chat/completions")
+        if is_chat:
+            add_log("收到对话请求，转发到 %s" % target)
         want_stream = False
         if self.command == "POST" and path.startswith("/v1/chat/completions") and body:
             try:
@@ -224,10 +295,13 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         except urllib.error.HTTPError as e:
             resp = e
         except Exception as e:
+            add_log("转发失败：%s" % e)
             self._json(502, {"error": {"message": "无法连接本地模型服务 %s：%s" % (target, e)}})
             return
 
         status = getattr(resp, "status", None) or resp.getcode()
+        if is_chat:
+            add_log("模型服务已响应（HTTP %s），开始流式返回" % status)
         ctype = resp.headers.get("Content-Type", "application/json; charset=utf-8")
         try:
             if want_stream:
@@ -259,8 +333,28 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 pass
 
     def do_GET(self):
+        if not self._origin_ok():
+            self._json(403, {"ok": False, "error": "origin not allowed"})
+            return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        if path == "/api/logs":
+            with LOG_LOCK:
+                logs = list(BRIDGE_LOGS)
+            self._json(200, {"ok": True, "logs": logs})
+            return
+        if path == "/api/status":
+            self._json(200, {
+                "ok": True, "app": "HakuGen Tavern Terminal Bridge", "version": BRIDGE_VERSION,
+                "bridge": "sillang-python", "env": "terminal", "web": True,
+                "target": self.server.target, "port": self.server.server_address[1],
+            })
+            return
+        if path == "/health":
+            self._json(200, {"status": "ok", "target": self.server.target, "bridge": "sillang-python",
+                             "web": True, "version": BRIDGE_VERSION,
+                             "local_url": "http://127.0.0.1:%d/" % self.server.server_address[1]})
+            return
         if path in ("/", "/index.html"):
             self._serve_static("index.html")
             return
@@ -271,6 +365,13 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         self._proxy()
 
     def do_POST(self):
+        if not self._origin_ok():
+            self._json(403, {"ok": False, "error": "origin not allowed"})
+            return
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path == "/api/exec":
+            self._api_exec()
+            return
         self._proxy()
 
 
@@ -288,9 +389,34 @@ def main():
     srv = BridgeServer(("127.0.0.1", args.port), BridgeHandler)
     srv.target = args.target
     srv.web_upstream = args.web_upstream
+    def _open_later():
+        time.sleep(2.0)
+        url = "http://127.0.0.1:%d/" % args.port
+        try:
+            if os.environ.get("SILLANG_NO_OPEN"):
+                return
+            candidates = ["termux-open-url", "xdg-open", "open"]
+            for name in candidates:
+                exe = None
+                for d in os.environ.get("PATH", "").split(os.pathsep):
+                    cand = os.path.join(d, name)
+                    if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                        exe = cand
+                        break
+                if exe:
+                    subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:
+            pass
+    threading.Thread(target=_open_later, daemon=True).start()
     print("巳泷酒馆终端桥接已启动：http://127.0.0.1:%d/v1  →  %s" % (args.port, args.target))
     print("本地终端版（推荐直接打开）：http://127.0.0.1:%d/" % args.port)
     print("在线网页若被浏览器拦截本地网络访问，请打开上面的本地终端版；保持终端窗口开启，按 Ctrl+C 停止。")
+    add_log("终端桥接已启动 %s" % BRIDGE_VERSION)
+    add_log("模型服务地址：%s" % args.target)
+    add_log("本地酒馆地址：http://127.0.0.1:%d/" % args.port)
     sys.stdout.flush()
     try:
         srv.serve_forever()

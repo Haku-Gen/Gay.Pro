@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 巳泷酒馆 · 终端直连一键脚本 v10.6.7
+# 巳泷酒馆 · 终端直连一键脚本 v2027.1.2.1
 # 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.24.1" | bash
 # 指定模型：... | MODEL=/path/to/model.gguf bash
 # 低配快速版：... | AUTO_MODEL=2 bash （不询问，直接下载 Qwen2.5-0.5B）
@@ -7,7 +7,8 @@
 set -u
 
 PAGE_BASE="https://haku-gen.github.io/Gay.Pro/llamachat"
-VERSION="2026.12.24.1"
+MIRROR_BASE="https://cdn.jsdelivr.net/gh/Haku-Gen/Gay.Pro@gh-pages/llamachat"
+VERSION="2027.1.2.1"
 BRIDGE_PORT="${BRIDGE_PORT:-18082}"
 TARGET_PORT="${TARGET_PORT:-18080}"
 TARGET="${LLAMA_SERVER_URL:-http://127.0.0.1:${TARGET_PORT}}"
@@ -25,6 +26,26 @@ MODELS_DIR="$HOME/models"
 
 say() { printf '%s\n' "$*"; }
 
+# 非交互安装，避免 Termux/apt 弹配置询问卡住
+termux_pkg_install() {
+  if ! is_termux || ! command -v pkg >/dev/null 2>&1; then return 1; fi
+  export DEBIAN_FRONTEND=noninteractive
+  say "正在通过 Termux 安装：$*（自动确认，不会卡在询问）…"
+  pkg install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" "$@" </dev/null
+}
+
+# 从网页主源下载；失败自动切 jsDelivr 镜像
+fetch_page_file() {
+  local rel="$1" out="$2" max_time="${3:-120}" u
+  for u in "$PAGE_BASE/$rel" "$MIRROR_BASE/$rel"; do
+    if curl -fL --connect-timeout 15 --max-time "$max_time" --retry 1 --retry-delay 1 "$u" -o "$out"; then
+      return 0
+    fi
+    say "下载失败，自动切换备用源：$u"
+  done
+  return 1
+}
+
 is_termux() {
   [ -n "${TERMUX_VERSION:-}" ] && return 0
   case "${PREFIX:-}" in *com.termux*) return 0 ;; esac
@@ -34,8 +55,8 @@ is_termux() {
 ensure_curl() {
   command -v curl >/dev/null 2>&1 && return 0
   if is_termux && command -v pkg >/dev/null 2>&1; then
-    say "未找到 curl，正在通过 Termux 自动安装（pkg install -y curl）…"
-    pkg install -y curl >/dev/null 2>&1 || { pkg update -y >/dev/null 2>&1 || true; pkg install -y curl || true; }
+    say "未找到 curl，正在通过 Termux 自动安装…"
+    termux_pkg_install curl || { termux_pkg_install update; termux_pkg_install curl || true; }
   fi
   command -v curl >/dev/null 2>&1
 }
@@ -55,8 +76,8 @@ ensure_python() {
   PY="$(find_python || true)"
   [ -n "$PY" ] && return 0
   if is_termux && command -v pkg >/dev/null 2>&1; then
-    say "Go 桥接不可用，正在回退到 Python 桥接并自动安装 Python 3（pkg install -y python）…"
-    pkg install -y python || { pkg update -y || true; pkg install -y python || true; }
+    say "Go 桥接不可用，正在回退到 Python 桥接并自动安装 Python 3…"
+    termux_pkg_install python || { termux_pkg_install update; termux_pkg_install python || true; }
   elif command -v apt-get >/dev/null 2>&1; then
     say "Go 桥接不可用，正在回退到 Python 桥接并尝试通过 apt 安装…"
     if [ "$(id -u)" -eq 0 ]; then apt-get update -y >/dev/null 2>&1 || true; apt-get install -y python3 || true
@@ -109,10 +130,11 @@ cleanup() {
 print_local_web() {
   local url="http://127.0.0.1:${BRIDGE_PORT}/"
   say ""
-  say "本地终端版（推荐直接打开，不再受在线网页本地网络权限限制）："
+  say "✅ 终端地址（打开这个就是原生速度的巳泷酒馆）："
   say "  $url"
   say "终端桥接 API：http://127.0.0.1:${BRIDGE_PORT}/v1（网页设置里的「终端桥接地址」可手动填 http://127.0.0.1:${BRIDGE_PORT}）"
   say "保持本终端窗口开启；关闭窗口或按 Ctrl+C 会停止终端模型服务。"
+  say "桥接启动完成后会自动尝试打开上面的地址；没自动打开就手动点开。"
   say ""
 }
 
@@ -134,7 +156,7 @@ download_with_sources() {
   mkdir -p "$(dirname "$dest")"
   for base in "https://hf-mirror.com" "https://huggingface.co"; do
     say "下载模型（源：$base）…"
-    if curl -fL --progress-bar --retry 1 --retry-delay 2 -C - "$base/$rel" -o "$part"; then
+    if curl -fL --progress-bar --connect-timeout 20 --speed-time 60 --speed-limit 1024 --retry 2 --retry-delay 2 -C - "$base/$rel" -o "$part"; then
       if is_gguf "$part"; then
         mv -f "$part" "$dest"
         say "模型下载完成：$dest"
@@ -160,16 +182,21 @@ choose_model() {
 
   if [ -n "${AUTO_MODEL:-}" ]; then
     choice="$AUTO_MODEL"
+  elif is_termux; then
+    # 手机/一键命令默认自动装最小模型，避免卡在交互询问
+    choice="${AUTO_MODEL:-2}"
+    say "未找到 GGUF 模型，自动选择极速版 Qwen2.5-0.5B（约 490MB）；想换 1.5B 可在命令前加 MODEL=/路径/模型.gguf。"
   elif [ -r /dev/tty ] && exec 3</dev/tty 2>/dev/null; then
-    printf '\n未找到 GGUF 模型，请选择：\n' >&3
+    printf '\n未找到 GGUF 模型，请选择（15 秒不选自动按 1）：\n' >&3
     printf '  [1] 推荐 Qwen2.5-1.5B 约 1.1GB（国内镜像优先，失败自动切国际源）\n' >&3
     printf '  [2] 极速 Qwen2.5-0.5B 约 490MB（低配设备首选）\n' >&3
     printf '  [n] 暂不下载（稍后自己放模型到 ~/models）\n' >&3
     printf '输入 1 / 2 / n [直接回车=1]: ' >&3
-    IFS= read -r choice <&3 || choice=""
+    IFS= read -r -t 15 choice <&3 || choice=""
     exec 3<&-
   else
-    choice="n"
+    choice="1"
+    say "未检测到交互终端，自动选择推荐模型 Qwen2.5-1.5B（约 1.1GB）。"
   fi
 
   case "$choice" in
@@ -221,15 +248,21 @@ spawn_llama_server() {
   nohup "$bin" -m "$model" --host 127.0.0.1 --port "$TARGET_PORT" \
     -c "$ctx" -t "$threads" -ngl "$ngl" >> "$LOG" 2>&1 &
   SPAWNED_PID=$!
+  say "模型加载中，通常 10~60 秒；需要耐心等，期间不要关窗口…"
   i=0
-  while [ "$i" -lt 180 ]; do
+  while [ "$i" -lt 150 ]; do
     if target_ready; then say "llama-server 已就绪（PID $SPAWNED_PID）。"; return 0; fi
     if ! kill -0 "$SPAWNED_PID" >/dev/null 2>&1; then
       say "llama-server 启动失败，最近日志："; tail -n 20 "$LOG" 2>/dev/null || true; return 1
     fi
-    i=$((i + 1)); sleep 1
+    i=$((i + 1))
+    if [ $((i % 10)) -eq 0 ]; then
+      say "  仍在加载模型… 已等待 ${i}s / 150s$(tail -n 1 "$LOG" 2>/dev/null | sed 's/^/ 日志: /')"
+    fi
+    sleep 1
   done
   say "等待 llama-server 超时，请查看日志：$LOG"
+  say "最后几行日志："; tail -n 12 "$LOG" 2>/dev/null || true
   return 1
 }
 
@@ -263,14 +296,15 @@ install_go_bridge() {
   if [ -x "$BRIDGE_BIN" ] && "$BRIDGE_BIN" --version 2>/dev/null | grep -q "$VERSION"; then
     return 0
   fi
-  url="${PAGE_BASE}/bin/sillang-bridge-${platform}"
   tmp="${BRIDGE_BIN}.download.$$"
   say "正在下载零依赖终端桥接（$platform，内置二进制，无需 Python）…"
-  if ! curl -fL --retry 2 --retry-delay 1 -m 120 "$url" -o "$tmp"; then
+  if ! fetch_page_file "bin/sillang-bridge-${platform}" "$tmp" 180; then
     rm -f "$tmp"; return 1
   fi
   chmod +x "$tmp" 2>/dev/null || true
-  if ! "$tmp" --version >/dev/null 2>&1; then
+  local ver_out=""
+  if command -v timeout >/dev/null 2>&1; then ver_out="$(timeout 10 "$tmp" --version 2>/dev/null || true)"; else ver_out="$("$tmp" --version 2>/dev/null || true)"; fi
+  if ! printf '%s' "$ver_out" | grep -q "sillang-terminal-bridge"; then
     say "下载的桥接二进制无法在当前设备运行，将自动改用 Python 桥接。"
     rm -f "$tmp"; return 1
   fi
@@ -282,8 +316,7 @@ install_go_bridge() {
 install_python_bridge() {
   ensure_python || return 1
   say "正在下载 Python 终端桥接脚本…"
-  local url="${PAGE_BASE}/terminal-bridge.py?v=${VERSION}"
-  curl -fsSL "$url" -o "$BRIDGE_PY" || return 1
+  fetch_page_file "terminal-bridge.py?v=${VERSION}" "$BRIDGE_PY" 60 || return 1
   return 0
 }
 
@@ -307,13 +340,13 @@ esac
 if [ -z "${LLAMA_SERVER_URL:-}" ] && ! target_ready; then
   LLAMA_BIN="$(resolve_llama_bin || true)"
   if [ -z "$LLAMA_BIN" ] && is_termux && command -v pkg >/dev/null 2>&1; then
-    say "未找到 llama-server，正在通过 Termux 自动安装 llama-cpp（pkg install -y llama-cpp）…"
-    pkg install -y llama-cpp || true
+    say "未找到 llama-server，正在通过 Termux 自动安装 llama-cpp（首次可能需要 1~3 分钟）…"
+    termux_pkg_install llama-cpp || true
     LLAMA_BIN="$(resolve_llama_bin || true)"
     if [ -z "$LLAMA_BIN" ]; then
-      say "llama-cpp 尚未就绪，正在更新 Termux 软件源后重试（pkg update -y）…"
-      pkg update -y || true
-      pkg install -y llama-cpp || true
+      say "llama-cpp 尚未就绪，正在更新 Termux 软件源后重试…"
+      termux_pkg_install update || true
+      termux_pkg_install llama-cpp || true
       LLAMA_BIN="$(resolve_llama_bin || true)"
     fi
   fi
@@ -340,9 +373,9 @@ if [ -z "${LLAMA_SERVER_URL:-}" ] && ! target_ready; then
     say "使用 Ollama 模型：$MODELS"
   else
     say "未找到本地模型服务。请先准备以下任意一种："
-    if is_termux; then say "  Termux 自动安装：pkg update && pkg install -y llama-cpp"; else say "  1) llama.cpp 的 llama-server 和一个 .gguf 模型（推荐）"; fi
+    if is_termux; then say "  在 Termux 手动执行：pkg update && pkg install -y llama-cpp"; else say "  1) llama.cpp 的 llama-server 和一个 .gguf 模型（推荐）"; fi
     say "  2) Ollama（先 ollama pull qwen2.5:1.5b）"
-    say "安装后重新运行本命令；已有模型可指定：MODEL=/路径/模型.gguf"
+    say "装好后重新运行本命令即可；已有模型可指定：MODEL=/路径/模型.gguf"
     exit 1
   fi
 fi

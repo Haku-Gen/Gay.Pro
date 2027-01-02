@@ -5,16 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090b">
-<meta name="tavern-version" content="11.5.0">
+<meta name="tavern-version" content="11.5.1">
 <meta name="tavern-path" content="/Gay.Pro/llamachat/index.html">
 <title>巳泷酒馆 — 角色卡 · 本地 GGUF · 自定义 API</title>
 <meta name="description" content="巳泷酒馆在线版：本地 GGUF 或自定义 OpenAI 兼容 API，支持角色卡、AI 辅助创建、用户人设、全局背景与角色专属背景。">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=11.5.0">
-<link rel="stylesheet" href="./tarkh.css?v=11.5.0">
+<link rel="stylesheet" href="./styles.css?v=11.5.1">
+<link rel="stylesheet" href="./tarkh.css?v=11.5.1">
 </head>
 <body>
 <div class="app" id="app">
+<div class="tk-term-alert" id="terminalMissingBanner" hidden>
+  <div class="tk-term-alert-text"><b>未检测到终端环境</b><span id="terminalMissingSub">当前是浏览器 WASM 兜底，速度较慢。安装终端后运行一条命令即可切到原生速度。</span></div>
+  <div class="tk-term-alert-actions">
+    <a class="tk-term-btn tk-term-btn--primary" id="terminalMissingDownload" href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener">下载终端</a>
+    <button class="tk-term-btn" id="terminalMissingCopy" type="button">复制启动命令</button>
+    <button class="tk-term-btn" id="terminalMissingRecheck" type="button">重新检测</button>
+    <button class="tk-term-btn tk-term-btn--ghost" id="terminalMissingDismiss" type="button">先关闭</button>
+  </div>
+</div>
   <header class="topbar tk-topbar">
     <div class="tk-top-left">
       <button class="tk-icon-btn" id="tkMenuBtn" type="button" title="菜单" aria-label="打开菜单">
@@ -239,10 +248,11 @@
     <button type="button" data-tk-action="characters"><span>角色库</span><b>角色卡</b></button>
     <button type="button" data-tk-action="group"><span>群聊</span><b>多角色</b></button>
     <button type="button" data-tk-action="persona"><span>用户人设</span><b>头像与称呼</b></button>
+    <button type="button" data-tk-action="terminal"><span>终端</span><b>原生速度 / 运行日志</b></button>
     <button type="button" data-tk-action="hub"><span>应用大厅</span><b>全部功能</b></button>
     <button type="button" data-tk-action="settings"><span>连接与参数</span><b>设置</b></button>
   </nav>
-  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.5.0</div>
+  <div class="tk-drawer-foot">巳泷酒馆 · 原生内核加速 · KV 缓存 · v11.5.1</div>
 </aside>
 
 <!-- 模型选择 / 上传 / 扫描 -->
@@ -417,6 +427,7 @@
     <div class="modal-body">
       <div class="seg-tabs" id="settingsTabs" role="tablist">
         <button class="seg-tab is-active" data-stab="connection" type="button" role="tab">连接</button>
+        <button class="seg-tab" data-stab="terminal" type="button" role="tab">终端</button>
         <button class="seg-tab" data-stab="params" type="button" role="tab">生成参数</button>
         <button class="seg-tab" data-stab="appearance" type="button" role="tab">外观</button>
         <button class="seg-tab" data-stab="voice" type="button" role="tab">语音</button>
@@ -425,36 +436,57 @@
         <button class="seg-tab" data-stab="backup" type="button" role="tab">备份</button>
       </div>
 
-      <section class="stab-panel" data-sp="connection">
+      <section class="stab-panel" data-sp="terminal" hidden>
         <div class="sub-panel terminal-panel" id="terminalConnPanel">
-          <div class="section-title"><span>终端直连（原生速度）</span><span class="muted">llama-server / Ollama</span></div>
-          <p class="settings-note">浏览器里的本地 GGUF 走 WASM，速度受浏览器限制；终端直连让模型在终端里原生运行，网页只负责界面与流式显示，速度接近单文件 HTML。复制命令到终端运行并保持窗口开启；脚本会自动安装 Python 与 llama-cpp，没有模型时会询问是否下载小模型（国内镜像优先，失败自动切国际源）。</p>
-          <div class="field">
-            <label for="terminalOsSelect">终端系统</label>
-            <select id="terminalOsSelect">
-              <option value="unix">Linux / macOS / Termux</option>
-              <option value="windows">Windows PowerShell</option>
-            </select>
+          <div class="terminal-env-card" id="terminalEnvCard">
+            <div class="terminal-env-head"><i class="terminal-env-dot" id="terminalEnvDot"></i><strong id="terminalEnvTitle">正在检测终端环境…</strong></div>
+            <div class="terminal-env-meta" id="terminalEnvMeta">应用内会自动使用原生终端引擎；网页版会检测本机终端桥接。</div>
           </div>
-          <div class="field">
-            <label for="terminalAddrInput">终端桥接地址（可手动填写，或点「自动扫描」查找本机端口）</label>
-            <div class="terminal-addr-row">
-              <input id="terminalAddrInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:18082" value="http://127.0.0.1:18082">
-              <button class="btn btn--sm" id="scanTerminalBtn" type="button">自动扫描</button>
+          <div class="terminal-log-box" id="terminalLogBox" aria-live="polite">
+            <div class="terminal-log-head"><span>运行日志</span><span class="muted" id="terminalLogMeta">实时</span></div>
+            <pre id="terminalLogOut">等待终端运行日志…</pre>
+          </div>
+          <div class="terminal-exec-row">
+            <input id="terminalExecInput" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="输入终端命令，例如：ls /sdcard/Download 或 pwd">
+            <button class="btn btn--sm btn--primary" id="terminalExecBtn" type="button">执行</button>
+          </div>
+          <div class="model-actions terminal-env-actions">
+            <button class="btn btn--primary" id="terminalConnectBtn" type="button">连接终端模型</button>
+            <button class="btn" id="refreshTerminalLogBtn" type="button">刷新日志</button>
+            <button class="btn" id="openNativeTerminalBtn" type="button" hidden>打开应用内终端</button>
+            <a class="btn" id="downloadTerminalBtn" href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener">下载终端</a>
+          </div>
+          <div class="terminal-web-setup" id="terminalWebSetup">
+            <div class="section-title"><span>网页版终端直连</span><span class="muted">llama-server / Ollama</span></div>
+            <p class="settings-note">没检测到终端时，先在手机上安装终端软件（安卓推荐 Termux，从 F-Droid 或 GitHub 下载；Windows 可装 Ollama），打开终端，复制下面整段命令粘贴运行并保持窗口开启。脚本会自动补全所需组件，装好模型后打开提示里的本地链接，或回到本页点「重新检测」。</p>
+            <div class="field">
+              <label for="terminalOsSelect">终端系统</label>
+              <select id="terminalOsSelect">
+                <option value="unix">Android Termux / Linux / macOS</option>
+                <option value="windows">Windows PowerShell</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="terminalAddrInput">终端桥接地址（可手动填写，或点「自动扫描」查找本机端口）</label>
+              <div class="terminal-addr-row">
+                <input id="terminalAddrInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:18082" value="http://127.0.0.1:18082">
+                <button class="btn btn--sm" id="scanTerminalBtn" type="button">自动扫描</button>
+              </div>
+            </div>
+            <div class="terminal-cmd-box">
+              <code id="terminalCmdText"></code>
+              <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制完整命令</button>
+            </div>
+            <div class="model-actions">
+              <a class="btn" id="openLocalTerminalBtn" href="http://127.0.0.1:18082/" target="_blank" rel="noopener">打开本地终端版</a>
             </div>
           </div>
-          <div class="terminal-cmd-box">
-            <code id="terminalCmdText">curl -fsSL https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.24.1 | bash</code>
-            <button class="btn btn--sm" id="copyTerminalCmdBtn" type="button">复制连接命令</button>
-          </div>
-          <div class="model-actions">
-            <button class="btn btn--primary" id="terminalConnectBtn" type="button">连接终端模型</button>
-            <a class="btn" id="openLocalTerminalBtn" href="http://127.0.0.1:18082/" target="_blank" rel="noopener">打开本地终端版</a>
-          </div>
-          <span class="muted" id="terminalConnStatus">先在终端运行命令，再点这里连接</span>
-          <span class="field-hint">连接按钮会先检测上方填写的地址，失败会自动扫描常见端口（18082 / 18080 / 8080 / 11434 / 18090-18095）。在线网页（https）可能被 Chrome 等浏览器拦截对 127.0.0.1 的请求，需要在网站权限里允许「本地网络访问」；更稳的是点「打开本地终端版」：终端桥接会直接提供本地页面并自动连接模型，无需授权。本地终端版与在线页面的聊天/设置分开保存，可在设置→备份导出后再导入迁移。可设 MODEL=/路径/模型.gguf 或 BRIDGE_PORT=18083 指定已有模型和端口。</span>
+          <span class="muted" id="terminalConnStatus">正在检测终端环境…</span>
+          <span class="field-hint">应用内酒馆默认使用原生终端引擎（libsilongllama，无须 Termux）；网页版如果没有终端环境，会提示下载终端并复制命令启动。同一个酒馆页面会自动识别环境：应用内直接用原生速度，网页版有终端桥接就用终端，没有就提示安装。</span>
         </div>
+      </section>
 
+      <section class="stab-panel" data-sp="connection">
         <div class="mode-grid">
           <button class="mode-card" id="modeLocalBtn" data-mode="local" type="button">
             <span class="mode-tag">LOCAL</span>
@@ -1447,7 +1479,7 @@
   </div>
 </div>
 
-<script src="./resource_data.js?v=11.5.0"></script>
-<script type="module" src="./app.js?v=11.5.0"></script>
+<script src="./resource_data.js?v=11.5.1"></script>
+<script type="module" src="./app.js?v=11.5.1"></script>
 </body>
 </html>

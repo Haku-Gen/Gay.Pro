@@ -1,8 +1,8 @@
-# 巳泷酒馆 · Windows 终端直连脚本 v10.6.7
-# 用法：powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; iex ((New-Object Net.WebClient).DownloadString('https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=2026.12.24.1'))"
+# 巳泷酒馆 · Windows 终端直连脚本 v2027.1.2.1
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; iex ((New-Object Net.WebClient).DownloadString('https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.ps1?v=2027.1.2.1'))"
 $ErrorActionPreference = 'Continue'
 $PageBase = 'https://haku-gen.github.io/Gay.Pro/llamachat'
-$Version = '2026.12.24.1'
+$Version = '2027.1.2.1'
 $BridgePort = if ($env:BRIDGE_PORT) { [int]$env:BRIDGE_PORT } else { 18082 }
 $TargetPort = if ($env:TARGET_PORT) { [int]$env:TARGET_PORT } else { 18080 }
 $Target = if ($env:LLAMA_SERVER_URL) { $env:LLAMA_SERVER_URL.TrimEnd('/') } else { "http://127.0.0.1:$TargetPort" }
