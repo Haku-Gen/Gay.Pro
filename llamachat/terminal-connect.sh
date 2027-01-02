@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 巳泷酒馆 · 终端直连一键脚本 v2027.1.2.1
-# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2026.12.24.1" | bash
+# 用法：curl -fsSL "https://haku-gen.github.io/Gay.Pro/llamachat/terminal-connect.sh?v=2027.1.2.1" | bash
 # 指定模型：... | MODEL=/path/to/model.gguf bash
 # 低配快速版：... | AUTO_MODEL=2 bash （不询问，直接下载 Qwen2.5-0.5B）
 # 10.6.7：优先使用零依赖 Go 桥接二进制，不再强制要求 Python 3 或 pip 第三方包。
@@ -37,7 +37,8 @@ termux_pkg_install() {
 # 从网页主源下载；失败自动切 jsDelivr 镜像
 fetch_page_file() {
   local rel="$1" out="$2" max_time="${3:-120}" u
-  for u in "$PAGE_BASE/$rel" "$MIRROR_BASE/$rel"; do
+  # 先走 jsDelivr 镜像（更新快、国内可达），失败再用 GitHub Pages 主源
+  for u in "$MIRROR_BASE/$rel" "$PAGE_BASE/$rel"; do
     if curl -fL --connect-timeout 15 --max-time "$max_time" --retry 1 --retry-delay 1 "$u" -o "$out"; then
       return 0
     fi
@@ -186,7 +187,7 @@ choose_model() {
     # 手机/一键命令默认自动装最小模型，避免卡在交互询问
     choice="${AUTO_MODEL:-2}"
     say "未找到 GGUF 模型，自动选择极速版 Qwen2.5-0.5B（约 490MB）；想换 1.5B 可在命令前加 MODEL=/路径/模型.gguf。"
-  elif [ -r /dev/tty ] && exec 3</dev/tty 2>/dev/null; then
+  elif [ -r /dev/tty ] && { exec 3</dev/tty; } 2>/dev/null; then
     printf '\n未找到 GGUF 模型，请选择（15 秒不选自动按 1）：\n' >&3
     printf '  [1] 推荐 Qwen2.5-1.5B 约 1.1GB（国内镜像优先，失败自动切国际源）\n' >&3
     printf '  [2] 极速 Qwen2.5-0.5B 约 490MB（低配设备首选）\n' >&3
@@ -304,8 +305,8 @@ install_go_bridge() {
   chmod +x "$tmp" 2>/dev/null || true
   local ver_out=""
   if command -v timeout >/dev/null 2>&1; then ver_out="$(timeout 10 "$tmp" --version 2>/dev/null || true)"; else ver_out="$("$tmp" --version 2>/dev/null || true)"; fi
-  if ! printf '%s' "$ver_out" | grep -q "sillang-terminal-bridge"; then
-    say "下载的桥接二进制无法在当前设备运行，将自动改用 Python 桥接。"
+  if ! printf '%s' "$ver_out" | grep -q "sillang-terminal-bridge" || ! printf '%s' "$ver_out" | grep -q "$VERSION"; then
+    say "下载的桥接二进制无法在当前设备运行或版本过旧，将自动改用 Python 桥接。"
     rm -f "$tmp"; return 1
   fi
   mv -f "$tmp" "$BRIDGE_BIN"
