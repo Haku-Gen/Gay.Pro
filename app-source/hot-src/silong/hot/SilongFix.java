@@ -1,6 +1,11 @@
 package silong.hot;
 import silong.gay.*;
 
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -359,6 +364,63 @@ public final class SilongFix {
                 }
             }
         } catch (Throwable ignore) {}
+    }
+
+
+    /** 旧原生设置弹窗 / 安装返回等入口统一改用实时下载管理器。 */
+    public static void showDownloadManager(Context c) {
+        try {
+            if (c instanceof android.app.Activity) SilongDownloadManagerDialog.show((android.app.Activity) c);
+        } catch (Throwable ignore) {}
+    }
+
+    /** 捕获资源（主页面资源嗅探）下载同样改走新引擎，避免旧 DownloadManager/自定义下载慢或报错。 */
+    public static boolean startCapturedDownload(Context c, Object res) {
+        if (c == null || res == null) return false;
+        try {
+            Field fUrl = findField(res.getClass(), "url");
+            if (fUrl == null) return false;
+            Object v = fUrl.get(res);
+            String url = v == null ? "" : String.valueOf(v).trim();
+            if (!url.toLowerCase(Locale.US).startsWith("http://") && !url.toLowerCase(Locale.US).startsWith("https://")) return false;
+            return startMediaDownload(c, res, "", "", "", "");
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 10.9.x：嗅探/保存统一改走新的多线程下载引擎（进度回写下载管理、分片重试、自定义请求头）。 */
+    public static boolean startMediaDownload(final Context c, Object item, String referer, String cookie, String fileName, String mimeType) {
+        if (c == null || item == null) return false;
+        try {
+            Class<?> cls = item.getClass();
+            Field fUrl = findField(cls, "url");
+            Field fName = findField(cls, "name");
+            Field fRef = findField(cls, "referer");
+            Field fType = findField(cls, "type");
+            String url = fUrl == null ? "" : String.valueOf(fUrl.get(item));
+            if (url == null) url = "";
+            url = url.trim();
+            if (!url.toLowerCase(Locale.US).startsWith("http://") && !url.toLowerCase(Locale.US).startsWith("https://")) return false;
+            String name = fileName == null ? "" : fileName.trim();
+            if (name.isEmpty() && fName != null) name = String.valueOf(fName.get(item));
+            if (name == null || "null".equals(name)) name = "";
+            String ref = fRef == null ? "" : String.valueOf(fRef.get(item));
+            if (ref == null || "null".equals(ref) || ref.trim().isEmpty()) ref = referer == null ? "" : referer;
+            JSONObject headers = new JSONObject();
+            if (ref != null && ref.startsWith("http")) headers.put("Referer", ref);
+            if (cookie != null && !cookie.trim().isEmpty()) headers.put("Cookie", cookie.trim());
+            String launch = SilongDownloadEngine.startHttpWithHeaders(c, url, name, headers.toString());
+            JSONObject r = new JSONObject(launch);
+            final boolean ok = r.optBoolean("ok", false);
+            if (ok) {
+                final String showName = name.isEmpty() ? "文件" : name;
+                new Handler(Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
+                    try { Toast.makeText(c, "已开始下载：" + showName + "（可在下载管理查看）", Toast.LENGTH_SHORT).show(); } catch (Throwable ignore) {}
+                }});
+            }
+            return ok;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static Field findField(Class<?> cls, String name) {

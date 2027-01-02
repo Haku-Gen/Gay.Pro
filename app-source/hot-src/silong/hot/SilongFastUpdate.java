@@ -44,7 +44,7 @@ public final class SilongFastUpdate {
     public static final String ACTION_PROGRESS = "silong.gay.download.PROGRESS";
     private static final String CHANNEL_ID = "bg_download_channel";
     private static final int NOTIFY_ID = 3001;
-    private static final int DEFAULT_THREADS = 6;
+    private static final int DEFAULT_THREADS = 12;
     private static final AtomicBoolean sCancelled = new AtomicBoolean(false);
 
     private SilongFastUpdate() {}
@@ -55,7 +55,7 @@ public final class SilongFastUpdate {
         try {
             SharedPreferences sp = c.getApplicationContext().getSharedPreferences("silong_download_engine", 0);
             int n = sp.getInt("mt_threads", DEFAULT_THREADS);
-            return Math.max(2, Math.min(12, n));
+            return Math.max(2, Math.min(64, n));
         } catch (Throwable t) { return DEFAULT_THREADS; }
     }
 
@@ -106,6 +106,8 @@ public final class SilongFastUpdate {
         sCancelled.set(false);
         File outFile = null;
         File partFile = null;
+        final String taskId = "update_" + (version == null ? "" : version);
+        final String taskName = "巳泷资源库更新 v" + (version == null ? "" : version) + ".apk";
         long total = -1;
         try {
             Log.i(TAG, "fast update start " + version + " " + url);
@@ -115,6 +117,7 @@ public final class SilongFastUpdate {
             partFile = new File(outFile.getAbsolutePath() + ".part");
             if (partFile.exists()) partFile.delete();
             if (outFile.exists()) outFile.delete();
+            SilongDownloadEngine.updateExternalTask(taskId, taskName, "running", 0, -1, 0, "", "");
 
             // 1. 探测大小与是否支持 Range
             HttpURLConnection probe = (HttpURLConnection) new URL(url).openConnection();
@@ -137,6 +140,7 @@ public final class SilongFastUpdate {
             probe.disconnect();
             int threads = threadCount(ctx);
             Log.i(TAG, "probe code=" + pcode + " total=" + total + " threads=" + threads + " url=" + finalUrl);
+            SilongDownloadEngine.updateExternalTask(taskId, taskName, "running", 0, total > 0 ? total : -1, 0, "", "");
 
             if (rangeOk && total > 1024 * 1024) {
                 // 2. 多线程 Range 分片极速下载
@@ -215,6 +219,7 @@ public final class SilongFastUpdate {
                         double speed = (now - lastNotify) > 0 ? (got - lastBytes) * 1000.0 / (now - lastNotify) : 0;
                         send(ctx, ACTION_PROGRESS, version, "downloaded", got, "total", totalLen, "percent", pct, "speed", speed);
                         notifyProgress(ctx, pct, pct + "% · " + fmt(speed) + "/s · " + threads + " 线程极速下载");
+                        SilongDownloadEngine.updateExternalTask(taskId, taskName, "running", got, totalLen, speed, "", "");
                         lastNotify = now; lastBytes = got;
                     }
                     if (sCancelled.get()) { failed.set(true); lastErr[0] = "已取消"; break; }
@@ -230,10 +235,10 @@ public final class SilongFastUpdate {
                 if (got < totalLen) {
                     // 失败尝试回退单线程重下，确保最终 APK 完整
                     Log.w(TAG, "range result incomplete " + got + "/" + totalLen + ", fallback single stream");
-                    singleDownload(url, partFile, ctx, version, total);
+                    singleDownload(url, partFile, ctx, version, total, taskId, taskName);
                 }
             } else {
-                singleDownload(url, partFile, ctx, version, total);
+                singleDownload(url, partFile, ctx, version, total, taskId, taskName);
             }
 
             // 3. 完整性 + 包名/签名校验
@@ -243,9 +248,14 @@ public final class SilongFastUpdate {
             if (outFile.exists()) outFile.delete();
             if (!partFile.renameTo(outFile)) throw new Exception("重命名失败");
             Log.i(TAG, "fast update complete " + outFile.getAbsolutePath() + " size=" + fsize);
+            SilongDownloadEngine.updateExternalTask(taskId, taskName, "done", fsize, fsize, 0, outFile.getAbsolutePath(), "");
             complete(ctx, outFile, version);
         } catch (Throwable t) {
             Log.e(TAG, "fast update failed", t);
+            try {
+                String em = t.getMessage() == null ? t.toString() : t.getMessage();
+                SilongDownloadEngine.updateExternalTask(taskId, taskName, "error", -1, total > 0 ? total : -1, 0, "", em);
+            } catch (Throwable ignore) {}
             try { if (partFile != null && partFile.exists()) partFile.delete(); } catch (Throwable e) {}
             send(ctx, ACTION_ERROR, version, "error_msg", String.valueOf(t.getMessage() == null ? t.toString() : t.getMessage()));
             try { NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIFY_ID); } catch (Throwable e) {}
@@ -257,7 +267,7 @@ public final class SilongFastUpdate {
         }
     }
 
-    private static void singleDownload(String url, File partFile, Context ctx, String version, long total) throws Exception {
+    private static void singleDownload(String url, File partFile, Context ctx, String version, long total, String taskId, String taskName) throws Exception {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -270,6 +280,7 @@ public final class SilongFastUpdate {
             FileOutputStream fo = new FileOutputStream(partFile);
             byte[] buf = new byte[65536]; int n; long got = 0, lastNotify = 0, lastBytes = 0;
             long startAt = System.currentTimeMillis();
+            SilongDownloadEngine.updateExternalTask(taskId, taskName, "running", 0, total > 0 ? total : -1, 0, "", "");
             while ((n = in.read(buf)) > 0) {
                 if (sCancelled.get()) throw new Exception("已取消");
                 fo.write(buf, 0, n); got += n;
@@ -279,10 +290,12 @@ public final class SilongFastUpdate {
                     double speed = (got - lastBytes) * 1000.0 / Math.max(1, now - lastNotify);
                     send(ctx, ACTION_PROGRESS, version, "downloaded", got, "total", total, "percent", pct, "speed", speed);
                     notifyProgress(ctx, pct, pct + "% · " + fmt(speed) + "/s");
+                    SilongDownloadEngine.updateExternalTask(taskId, taskName, "running", got, total > 0 ? total : -1, speed, "", "");
                     lastNotify = now; lastBytes = got;
                 }
             }
             fo.flush(); fo.close(); in.close();
+            SilongDownloadEngine.updateExternalTask(taskId, taskName, "running", got, total > 0 ? total : got, 0, "", "");
         } finally { try { if (c != null) c.disconnect(); } catch (Throwable t) {} }
     }
 

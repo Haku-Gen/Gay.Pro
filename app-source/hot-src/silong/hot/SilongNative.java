@@ -482,7 +482,25 @@ public class SilongNative {
         } catch (Throwable t) { return "{\"ok\":false}"; }
     }
 
+        @JavascriptInterface
+    public String panParse(String input, String passcode, String pdirFid) { return SilongPanDownloader.parseShare(ctx(), input, passcode, pdirFid); }
+
     @JavascriptInterface
+    public String panDownload(String input, String passcode, String pdirFid, String fid, String token, String name) { return SilongPanDownloader.downloadShare(ctx(), input, passcode, pdirFid, fid, token, name); }
+
+    @JavascriptInterface
+    public String panDirectDownload(String url, String name) { return SilongPanDownloader.directDownload(ctx(), url, name); }
+
+    @JavascriptInterface
+    public String panLogin(String kind) { return SilongPanDownloader.openLogin(act, kind); }
+
+    @JavascriptInterface
+    public String panAuthStatus() { return SilongPanDownloader.authStatus(ctx()); }
+
+    @JavascriptInterface
+    public String panLogout(String kind) { return SilongPanDownloader.logout(ctx(), kind); }
+
+@JavascriptInterface
     public String getLlmConfig() {
         try {
             android.content.SharedPreferences tp = ctx().getSharedPreferences("tavern_prefs", Context.MODE_PRIVATE);

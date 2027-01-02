@@ -44642,6 +44642,10 @@
 .method private showDownloadManagerDialog()V
     .locals 17
 
+    invoke-static/range {p0 .. p0}, Lsilong/gay/SilongFix;->showDownloadManager(Landroid/content/Context;)V
+
+    return-void
+
     move-object/from16 v0, p0
 
     .line 11088
@@ -77042,6 +77046,16 @@
 .method private startDownloadResource(Lsilong/gay/MainActivity$CapturedResource;)V
     .locals 12
 
+    invoke-static {p0, p1}, Lsilong/gay/SilongFix;->startCapturedDownload(Landroid/content/Context;Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :silong_old_captured_dl
+
+    return-void
+
+    :silong_old_captured_dl
+
     const-string v0, "video"
 
     const-string v1, "\u5f00\u59cb\u4e0b\u8f7d\u5230\u624b\u673a\u76f8\u518c/\u5b58\u50a8: "
@@ -85665,6 +85679,16 @@
     move-object/from16 v6, p4
 
     move-object/from16 v7, p5
+
+    invoke-static/range {p0 .. p5}, Lsilong/gay/SilongFix;->startMediaDownload(Landroid/content/Context;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
+
+    move-result v1
+
+    if-eqz v1, :silong_old_custom_dl
+
+    return-void
+
+    :silong_old_custom_dl
 
     .line 20089
     new-instance v1, Ljava/lang/StringBuilder;

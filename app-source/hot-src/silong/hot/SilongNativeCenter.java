@@ -258,15 +258,15 @@ public final class SilongNativeCenter {
         /* ---------------- 2. 原生下载引擎 ---------------- */
         LinearLayout dl = card(a, root, "② 原生下载引擎（Gopeed 同类能力 · Java 原生）");
         SharedPreferences eng = a.getSharedPreferences(SilongDownloadEngine.PREF_ENGINE, Context.MODE_PRIVATE);
-        final EditText edThreads = edit(a, String.valueOf(SilongDownloadEngine.threads(a)), InputType.TYPE_CLASS_NUMBER, "2-12");
+        final EditText edThreads = edit(a, String.valueOf(SilongDownloadEngine.threads(a)), InputType.TYPE_CLASS_NUMBER, "2-64");
         final EditText edDir = edit(a, SilongDownloadEngine.defaultDir(a).getAbsolutePath(), InputType.TYPE_CLASS_TEXT, "保存目录");
-        dl.addView(label(a, "多线程分片数（2-12，与嗅探/更新下载共用）"));
+        dl.addView(label(a, "多线程分片数（2-64，与嗅探/更新下载共用）"));
         dl.addView(edThreads);
         dl.addView(label(a, "下载保存目录"));
         dl.addView(edDir);
         dl.addView(button(a, "保存下载设置", true, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                int n = parseInt(edThreads, 6, 2, 12);
+                int n = parseInt(edThreads, 12, 2, 64);
                 edThreads.setText(String.valueOf(n));
                 String j = SilongDownloadEngine.setConfig(a, n, edDir.getText().toString());
                 String dir = SilongDownloadEngine.defaultDir(a).getAbsolutePath();
@@ -434,52 +434,7 @@ public final class SilongNativeCenter {
 
     /** 原生任务管理：点击任务可暂停/继续/删除。 */
     public static void openDownloadManager(final Activity a) {
-        try {
-            JSONObject o = new JSONObject(SilongDownloadEngine.listJson());
-            final JSONArray arr = o.optJSONArray("tasks");
-            if (arr == null || arr.length() == 0) { toast(a, "暂无下载任务"); return; }
-            final List<JSONObject> items = new ArrayList<JSONObject>();
-            List<String> labels = new ArrayList<String>();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject t = arr.optJSONObject(i);
-                if (t == null) continue;
-                items.add(t);
-                String st = t.optString("status");
-                String stName = "running".equals(st) ? "下载中" : "paused".equals(st) ? "已暂停" : "done".equals(st) ? "已完成" : ("error".equals(st) || "failed".equals(st)) ? "失败" : "metadata".equals(st) ? "获取种子信息" : st;
-                labels.add("[" + t.optString("type").toUpperCase(Locale.ROOT) + "] " + t.optString("name") + "\n" + stName + " " + t.optInt("percent") + "%" + (t.optString("error").isEmpty() ? "" : " · " + t.optString("error")));
-            }
-            final String[] labelArr = labels.toArray(new String[0]);
-            new AlertDialog.Builder(a).setTitle("原生下载任务（" + items.size() + "）")
-                .setItems(labelArr, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        final JSONObject t = items.get(which);
-                        final String id = t.optString("id");
-                        final String st = t.optString("status");
-                        final String type = t.optString("type");
-                        String[] ops = ("paused".equals(st)) ? new String[]{"继续下载", "删除任务"} : ("running".equals(st) || "downloading".equals(st) || "metadata".equals(st)) ? new String[]{"暂停", "删除任务"} : new String[]{"删除任务"};
-                        new AlertDialog.Builder(a).setTitle(t.optString("name"))
-                            .setItems(ops, new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface dd, int w) {
-                                    try {
-                                        String op = ("paused".equals(st)) ? (w == 0 ? "resume" : "remove") : (("running".equals(st) || "downloading".equals(st) || "metadata".equals(st)) ? (w == 0 ? "pause" : "remove") : "remove");
-                                        String r;
-                                        if ("bt".equals(type)) {
-                                            if ("pause".equals(op)) r = SilongTorrentEngine.pause(id);
-                                            else if ("resume".equals(op)) r = SilongTorrentEngine.resume(id);
-                                            else r = SilongTorrentEngine.remove(id);
-                                        } else {
-                                            if ("pause".equals(op)) r = SilongDownloadEngine.pause(id);
-                                            else if ("resume".equals(op)) r = SilongDownloadEngine.resume(a, id);
-                                            else r = SilongDownloadEngine.remove(id);
-                                        }
-                                        JSONObject jo = new JSONObject(r);
-                                        toast(a, jo.optBoolean("ok") ? "操作完成" : ("操作失败：" + jo.optString("error")));
-                                    } catch (Throwable e) { toast(a, "操作失败：" + e.getMessage()); }
-                                }
-                            }).setNegativeButton("取消", null).show();
-                    }
-                }).setNegativeButton("关闭", null).show();
-        } catch (Throwable t) { toast(a, "读取任务失败：" + t.getMessage()); }
+        SilongDownloadManagerDialog.show(a);
     }
 
     /** 检查更新并走原生三按钮强提示（立即更新 / 后台更新 / 暂不更新），默认弱提醒逻辑不变。 */

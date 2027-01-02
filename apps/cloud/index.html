@@ -39,10 +39,10 @@
 <div class="wrap">
   <div class="hero">
     <h2>网盘挂载 · 目录浏览 · 在线播放 · 字幕 · 断点续播</h2>
-    <p>统一管理 WebDAV、Alist/OpenList、直链文件与局域网共享；支持目录浏览、分享链接解析、视频/音频/图片/文本在线预览、字幕挂载、0.5–2× 倍速、断点续播、下载队列、收藏和整包备份。已合并 Gopeed 开源下载器：磁力/BT 种子/HTTP/FTP/HLS/ed2k 多协议极速下载，免费无广告。登录凭证只保存在本机。</p>
+    <p>统一管理 WebDAV、Alist/OpenList、直链文件与局域网共享；支持目录浏览、分享链接解析、视频/音频/图片/文本在线预览、字幕挂载、0.5–2× 倍速、断点续播、下载队列、收藏和整包备份。已融合 GeZi 鸽子下载的夸克 / UC 免转存解析与 Gopeed 开源下载器：网盘直链、磁力/BT 种子、HTTP 多协议多线程极速下载，免费无广告。登录凭证只保存在本机。</p>
     <div class="tabs" id="tabs">
       <button class="tab on" data-t="files">文件管理</button>
-      <button class="tab" data-t="parse">分享链接解析</button>
+      <button class="tab" data-t="parse">鸽子下载 · 解析</button>
       <button class="tab" data-t="fav">收藏与续播</button>
       <button class="tab" data-t="mounts">网盘挂载</button>
       <button class="tab" data-t="dl">下载与传输</button>
@@ -71,9 +71,27 @@
 
   <!-- 分享解析 -->
   <section data-pane="parse" class="hidden">
+    <div class="card" id="panCard">
+      <h3>鸽子下载 · 网盘直链解析 <span class="pill" id="panAuthPill">检测中</span></h3>
+      <p class="small muted" style="margin:0 0 8px">已移植 GeZi 的夸克 / UC 免转存解析协议到原生下载引擎：粘贴分享链接 → 列出目录 → 直接多线程下载（32 连接，不限速）；也支持粘贴任意 HTTP 直链直接下载。解析全部在本机完成，不经过第三方解析服务，无遥测上报。</p>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn sm" id="panLoginQuark">登录夸克</button>
+        <button class="btn sm" id="panLoginUc">登录 UC</button>
+        <button class="btn sm" id="panLogout">退出网盘</button>
+      </div>
+      <textarea id="panInput" placeholder="粘贴夸克/UC 分享链接（整段分享文案也行），或任意 HTTP 直链"></textarea>
+      <div class="row" style="margin-top:8px">
+        <input class="input" id="panPwd" placeholder="提取码（可选）" style="max-width:140px">
+        <button class="btn pri" id="btnPanParse">解析并列出文件</button>
+        <button class="btn" id="btnPanDirect">按直链下载</button>
+      </div>
+      <div class="small muted" id="panStatus" style="margin-top:8px"></div>
+      <div id="panFiles" style="margin-top:10px"></div>
+      <p class="small muted" style="margin:8px 0 0">提示：夸克 / UC 读取分享目录可免登录预览；获取文件直链需先点上方登录（内置网页登录后自动读取 Cookie，有效期约 3 小时，过期自动续期或重新登录）。</p>
+    </div>
     <div class="card">
-      <h3>分享链接解析</h3>
-      <p class="small muted" style="margin:0 0 8px">粘贴网盘分享链接或文件直链：可识别常见网盘域名、提取访问码并尝试解析直链；受官方鉴权/加密限制的分享会给出提示，不会尝试绕过平台限制。</p>
+      <h3>分享链接识别（网页通用）</h3>
+      <p class="small muted" style="margin:0 0 8px">网页环境无法携带登录 Cookie / 原生分片下载，仅做链接识别、在线播放与收藏；完整解析请用上方「鸽子下载」并更新 APP。</p>
       <textarea id="shareUrl" placeholder="粘贴分享链接，例如 https://pan.example.com/s/xxxx 提取码: abcd 或 https://example.com/file.mp4"></textarea>
       <div class="row" style="margin-top:8px"><button class="btn pri" id="btnParseShare">解析链接</button><button class="btn" id="btnDirectOpen">作为直链打开/播放</button><button class="btn" id="btnDirectAdd">收藏到我的收藏</button></div>
       <div id="parseResult" style="margin-top:10px"></div>
@@ -258,7 +276,7 @@ function openViewer(ctx){ viewerCtx=ctx; const v=$('#viewer'); v.classList.remov
 function srtToVtt(s){ return 'WEBVTT\n\n'+String(s).replace(/\r/g,'').replace(/^\d+\s*\n/gm,'').replace(/(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})/g,'$1:$2:$3.$4 --> $5:$6:$7.$8'); }
 function formatTime(t){ t=Math.floor(Number(t)||0); const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60; return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
 $('#vClose').onclick=()=>{ const el=$('#vBody').querySelector('video,audio'); if(el) el.pause(); $('#viewer').classList.add('hidden'); document.body.style.overflow=''; renderFav(); };
-async function downloadFile(ctx){ const f=ctx.file; addDl({name:f.name,status:'下载中',size:f.size||0,at:Date.now()}); try{ if(window.SilongNative&&typeof window.SilongNative.downloadUrl==='function'&&/^https?:\/\//i.test(String(f.url||''))){ const raw=window.SilongNative.downloadUrl(String(f.url),f.name,'{}'); const jr=SLX.safeJson(raw,{ok:false}); if(!jr.ok) throw new Error(jr.error||'原生下载失败'); updateDlStatus(f.name,'完成'); SLX.toast('已保存到 Download/SilongShare'); return; } const r=await fetchBlobWithProgress(ctx.mount&&ctx.mount.type==='direct'?null:ctx.mount,f,(a)=>{ updateDlProgress(f.name,a); }); const blob=r.blob||new Blob([r.text]); SLX.downloadBlob(f.name,blob); updateDlStatus(f.name,'完成'); }catch(e){ updateDlStatus(f.name,'失败：'+e.message); SLX.toast('下载失败：'+e.message); } }
+async function downloadFile(ctx){ const f=ctx.file; addDl({name:f.name,status:'下载中',size:f.size||0,at:Date.now()}); try{ const dlUrl=String(ctx.rawUrl||f.url||''); if(window.SilongNative&&typeof window.SilongNative.nativeDownloadStart==='function'&&/^https?:\/\//i.test(dlUrl)){ const raw=window.SilongNative.nativeDownloadStart(dlUrl,f.name||''); const jr=SLX.safeJson(raw,{ok:false}); if(!jr.ok) throw new Error(jr.error||'原生下载失败'); updateDlStatus(f.name,'已交给原生下载引擎（可在下载管理查看进度）'); SLX.toast('已开始下载：'+(f.name||'')); return; } if(window.SilongNative&&typeof window.SilongNative.downloadUrl==='function'&&/^https?:\/\//i.test(String(f.url||''))){ const raw=window.SilongNative.downloadUrl(String(f.url),f.name,'{}'); const jr=SLX.safeJson(raw,{ok:false}); if(!jr.ok) throw new Error(jr.error||'原生下载失败'); updateDlStatus(f.name,'完成'); SLX.toast('已保存到 Download/SilongShare'); return; } const r=await fetchBlobWithProgress(ctx.mount&&ctx.mount.type==='direct'?null:ctx.mount,f,(a)=>{ updateDlProgress(f.name,a); }); const blob=r.blob||new Blob([r.text]); SLX.downloadBlob(f.name,blob); updateDlStatus(f.name,'完成'); }catch(e){ updateDlStatus(f.name,'失败：'+e.message); SLX.toast('下载失败：'+e.message); } }
 function addDl(d){ const l=SLX.store.get(K.dl,[]); const i=l.findIndex(x=>x.name===d.name&&x.status==='下载中'); if(i>=0) l.splice(i,1); l.unshift(d); SLX.store.set(K.dl,l.slice(0,30)); renderDl(); }
 function updateDlProgress(name,p){ const l=SLX.store.get(K.dl,[]); const it=l.find(x=>x.name===name&&x.status==='下载中'); if(it){ it.progress=Math.round(p*100); SLX.store.set(K.dl,l); renderDl(); } }
 function updateDlStatus(name,status){ const l=SLX.store.get(K.dl,[]); const it=l.find(x=>x.name===name); if(it){ it.status=status; SLX.store.set(K.dl,l); renderDl(); } }
@@ -295,6 +313,25 @@ const origSwitchTab=switchTab;
 switchTab=function(t){ origSwitchTab(t); if(t==='gopeed'){ gpPing(false); gpLoop(); } };
 // 若直接带 #gopeed 打开
 if(location.hash==='#gopeed'){ switchTab('gopeed'); }
+/* ---------- 鸽子下载（GeZi 夸克 / UC 免转存解析 + 直链多线程下载） ---------- */
+const panState={input:'',passcode:'',pdirFid:'0',kind:'',title:'',files:[],dirStack:[]};
+function panNative(){ const n=window.SilongNative; return n&&typeof n.panParse==='function'?n:null; }
+function panJson(raw){ try{ return typeof raw==='string'?JSON.parse(raw):raw; }catch(e){ return {ok:false,error:'原生返回格式错误'}; } }
+function panSetStatus(msg,err){ const el=$('#panStatus'); if(!el) return; el.textContent=msg||''; el.style.color=err?'#ff8a8a':''; }
+function panRefreshAuth(){ const nat=panNative(); const pill=$('#panAuthPill'); if(!pill) return; if(!nat||typeof nat.panAuthStatus!=='function'){ pill.textContent='需更新 APP'; pill.className='pill warn'; return; } const j=panJson(nat.panAuthStatus()); if(!j.ok){ pill.textContent='状态未知'; pill.className='pill warn'; return; } const q=!!j.quark,u=!!j.uc; pill.textContent='夸克 '+(q?'已登录':'未登录')+' · UC '+(u?'已登录':'未登录'); pill.className='pill '+((q||u)?'ok':'warn'); }
+function panFileRow(f,idx){ const name=SLX.esc(f.name||('文件 '+(idx+1))); const sub=f.isDir?'文件夹':(f.size?SLX.fmtSize(f.size):'文件'); return '<div class="item"><div class="main"><div class="title">'+(f.isDir?'📁 ':'📄 ')+name+'</div><div class="sub">'+sub+(f.direct?' · 直链':'')+'</div></div><button class="btn sm '+(f.isDir?'':'pri')+'" data-pan-dir="'+idx+'">'+(f.isDir?'打开':'下载')+'</button></div>'; }
+function panRender(){ const box=$('#panFiles'); if(!box) return; const files=panState.files||[]; let head=''; if(panState.kind==='quark'||panState.kind==='uc'){ head='<div class="row between" style="margin-bottom:6px"><div class="small muted">'+(panState.title?('分享：'+SLX.esc(panState.title)+' · '):'')+'当前目录 '+SLX.esc(panState.pdirFid==='0'?'根目录':panState.pdirFid)+'</div><div class="row">'+(panState.dirStack.length?'<button class="btn sm" id="panBack">← 返回上级</button>':'')+(files.some(f=>!f.isDir)?'<button class="btn sm pri" id="panAll">下载本页全部</button>':'')+'</div></div>'; } box.innerHTML=head+(files.length?files.map(panFileRow).join(''):'<div class="empty">目录为空，或没有可下载的文件</div>'); const back=$('#panBack'); if(back) back.onclick=()=>{ const prev=panState.dirStack.pop(); if(prev){ const inp=$('#panInput').value; panDoParse(prev.pdirFid,false,prev.title); } }; const all=$('#panAll'); if(all) all.onclick=()=>{ files.filter(f=>!f.isDir).forEach((f,i)=>setTimeout(()=>panDownloadFile(f),i*250)); }; $$('#panFiles [data-pan-dir]').forEach(b=>b.onclick=()=>{ const f=files[Number(b.dataset.panDir)]; if(!f) return; if(f.isDir){ panState.dirStack.push({pdirFid:panState.pdirFid,title:panState.title}); panDoParse(f.fid,false,panState.title); } else panDownloadFile(f); }); }
+function panDoParse(pdirFid,reset,keepTitle){ const nat=panNative(); if(!nat){ panSetStatus('未检测到新版 APP 原生桥：请安装新版 APK 后使用（网页版仅支持直链浏览器下载）',true); return; } const input=$('#panInput').value.trim(); if(!input){ panSetStatus('请先粘贴分享链接或 HTTP 直链',true); return; } const pwd=$('#panPwd').value.trim(); if(reset!==false){ panState.dirStack=[]; } panSetStatus('正在解析…',false); const parseBtn=$('#btnPanParse'); if(parseBtn) parseBtn.disabled=true; setTimeout(()=>{ try{ const res=panJson(nat.panParse(input,pwd,pdirFid||'0')); if(!res.ok){ panSetStatus((res.needLogin?'需要登录：':'解析失败：')+(res.error||'未知错误'),true); SLX.toast(res.error||'解析失败'); return; } panState.input=input; panState.passcode=pwd; panState.kind=res.kind||''; panState.pdirFid=res.pdirFid||pdirFid||'0'; if(keepTitle===undefined||keepTitle===null||keepTitle==='') panState.title=res.title||''; else panState.title=keepTitle||res.title||''; panState.files=Array.isArray(res.files)?res.files:[]; panSetStatus(res.kind==='direct'?'识别为直链：点下方文件即可开始原生多线程下载':(res.files&&res.files.length?('共 '+res.files.length+' 项，点击文件开始下载'):'解析完成，目录为空'),false); panRender(); panRefreshAuth(); }catch(e){ panSetStatus('解析异常：'+(e.message||e),true); } finally{ if(parseBtn) parseBtn.disabled=false; } },20); }
+function panDownloadFile(f){ const nat=panNative(); if(!nat){ SLX.toast('请安装新版 APP 后使用'); return; } if(f.direct){ return panDirect(f.url,f.name); } const pwd=$('#panPwd').value.trim(); panSetStatus('正在获取「'+(f.name||'文件')+'」直链…',false); setTimeout(()=>{ try{ const res=panJson(nat.panDownload(panState.input,pwd,panState.pdirFid,f.fid||'',f.token||'',f.name||'')); if(res.ok){ panSetStatus('已开始下载：'+(f.name||'')+'（可在 APP 下载管理查看实时进度）',false); SLX.toast('已开始下载：'+(f.name||'')); } else { panSetStatus((res.needLogin?'需要登录：':'下载失败：')+(res.error||'获取直链失败'),true); SLX.toast(res.error||'获取直链失败'); if(res.needLogin) panRefreshAuth(); } }catch(e){ panSetStatus('下载异常：'+(e.message||e),true); } },20); }
+function panDirect(url,name){ const nat=panNative(); if(!nat){ try{ const a=document.createElement('a'); a.href=url; a.download=name||''; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); SLX.toast('已交给浏览器下载'); }catch(e){ SLX.toast('下载失败：'+e.message); } return; } const res=panJson(nat.panDirectDownload(url,name||'')); if(res.ok){ SLX.toast('已开始下载：'+(name||'直链文件')); panSetStatus('已开始下载：'+(name||url),false); } else { SLX.toast(res.error||'下载失败'); panSetStatus('下载失败：'+(res.error||''),true); } }
+function panLogin(kind){ const nat=panNative(); if(!nat||typeof nat.panLogin!=='function'){ SLX.toast('请安装新版 APP 后使用内置登录'); return; } const j=panJson(nat.panLogin(kind)); if(j&&j.ok){ panSetStatus('已打开'+(kind==='uc'?' UC':'夸克')+'登录页：登录完成后点「我已登录，读取 Cookie」',false); } else SLX.toast((j&&j.error)||'打开登录页失败'); }
+$('#panLoginQuark').onclick=()=>panLogin('quark');
+$('#panLoginUc').onclick=()=>panLogin('uc');
+$('#panLogout').onclick=()=>{ const nat=panNative(); if(!nat||typeof nat.panLogout!=='function') return; try{ nat.panLogout('quark'); nat.panLogout('uc'); panRefreshAuth(); SLX.toast('已清除网盘登录态'); }catch(e){ SLX.toast('退出失败：'+e.message); } };
+$('#btnPanParse').onclick=()=>panDoParse('0',true,'');
+$('#btnPanDirect').onclick=()=>{ const raw=$('#panInput').value.trim(); const m=raw.match(/https?:\/\/[^\s，,；;]+/i); if(!m){ SLX.toast('没有识别到 http/https 直链'); return; } const url=m[0]; let name='直链文件'; try{ const u=new URL(url); const seg=(u.pathname||'').split('/').filter(Boolean).pop()||''; name=decodeURIComponent(seg)||('直链_'+Date.now()); }catch(e){} if(/(pan\.quark\.cn|drive\.uc\.cn|fast\.uc\.cn)\/s\//i.test(url)){ SLX.toast('这是网盘分享链接，请点「解析并列出文件」'); return; } panDirect(url,name); };
+panRefreshAuth();
+setInterval(()=>{ const pane=document.querySelector('[data-pane="parse"]'); if(pane&&!pane.classList.contains('hidden')) panRefreshAuth(); },2500);
 /* ---------- Tabs ---------- */
 function switchTab(t){ $$('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t)); $$('[data-pane]').forEach(p=>p.classList.toggle('hidden',p.dataset.pane!==t)); }
 $('#tabs').onclick=e=>{ const b=e.target.closest('.tab'); if(b) switchTab(b.dataset.t); };

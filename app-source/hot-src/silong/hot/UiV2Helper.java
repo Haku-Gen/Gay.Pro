@@ -900,7 +900,7 @@ public final class UiV2Helper {
         // 页 1：常用快捷（11.3.16g 新增「应用扫描」）
         View p1 = quickPage(a, new View[]{
                 quickItem(a, "↺", "浏览历史", new Runnable() { @Override public void run() { call0(a, "showHistoryDialog"); } }),
-                quickItem(a, "↓", "下载管理", new Runnable() { @Override public void run() { call0(a, "showDownloadManagerDialog"); } }),
+                quickItem(a, "↓", "下载管理", new Runnable() { @Override public void run() { SilongDownloadManagerDialog.show(a); } }),
                 quickItem(a, "扫", "应用扫描", new Runnable() { @Override public void run() { try { AppScanner.open(a); } catch (Throwable t) { toast(a, "应用扫描打开失败：" + t); } } }),
                 quickItem(a, "◈", "超分辨率", new Runnable() { @Override public void run() { openInternalPage(a, "apps/superres/index.html"); } }),
                 quickItem(a, "⚙", "设置", new Runnable() { @Override public void run() { call0(a, "showSettingsDialog"); } }),

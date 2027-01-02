@@ -42,6 +42,14 @@ public final class SilongNative {
     @JavascriptInterface public String nativeDownloadStart(String url, String name) { return (String) call("nativeDownloadStart", url, name); }
     @JavascriptInterface public String nativeDownloadList() { return (String) call("nativeDownloadList"); }
     @JavascriptInterface public String nativeDownloadAction(String id, String action) { return (String) call("nativeDownloadAction", id, action); }
+
+    // ---- 网盘直链解析 / 多线程下载（夸克、UC、直链）----
+    @JavascriptInterface public String panParse(String input, String passcode, String pdirFid) { return (String) call("panParse", input, passcode, pdirFid); }
+    @JavascriptInterface public String panDownload(String input, String passcode, String pdirFid, String fid, String token, String name) { return (String) call("panDownload", input, passcode, pdirFid, fid, token, name); }
+    @JavascriptInterface public String panDirectDownload(String url, String name) { return (String) call("panDirectDownload", url, name); }
+    @JavascriptInterface public String panLogin(String kind) { return (String) call("panLogin", kind); }
+    @JavascriptInterface public String panAuthStatus() { return (String) call("panAuthStatus"); }
+    @JavascriptInterface public String panLogout(String kind) { return (String) call("panLogout", kind); }
     @JavascriptInterface public String getLlmConfig() { return (String) call("getLlmConfig"); }
     @JavascriptInterface public String setLlmConfig(String json) { return (String) call("setLlmConfig", json); }
 
