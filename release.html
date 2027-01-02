@@ -186,11 +186,11 @@ footer{border-top:1px solid var(--line2);padding:26px 0 38px;color:#8b839f;font-
   };
   var PLATFORMS=[
     {id:"android",name:"Android / HarmonyOS",sub:"通用安装包 · arm64-v8a · Android 7.0+",icon:"android",desc:"与网页版、桌面端同源的最新版内容，支持覆盖安装并保留全部本地数据。",match:function(n){return /\.apk$/i.test(n)&&!/tv/i.test(n)}},
-    {id:"tv",name:"Android TV",sub:"电视 / 投影 / 盒子 · 遥控器可用",icon:"tv",desc:"适用于 Android TV 与安卓投影设备，同一份 10.9.1 内容与大屏布局。",match:function(n){return /(android[-_ ]?)?tv/i.test(n)&&/\.apk$/i.test(n)}},
+    {id:"tv",name:"Android TV",sub:"电视 / 投影 / 盒子 · 遥控器可用",icon:"tv",desc:"适用于 Android TV 与安卓投影设备，同一份 11.3.21 内容与大屏布局。",match:function(n){return /(android[-_ ]?)?tv/i.test(n)&&/\.apk$/i.test(n)}},
     {id:"windows",name:"Windows 电脑版",sub:"Windows 10 / 11 · x64 便携版",icon:"windows",desc:"解压即用，实时加载线上最新版资源库、巳泷酒馆与酒馆。",match:function(n){return /(windows|win32|win64|win[-_ ]?x64)/i.test(n)&&/\.(zip|exe|msi)$/i.test(n)}},
     {id:"mac-arm",name:"macOS · Apple Silicon",sub:"M1 / M2 / M3 / M4 芯片",icon:"mac",desc:"适用于 Apple 芯片 Mac，首次打开需在「隐私与安全性」中允许。",match:function(n){return /(mac|darwin|osx)/i.test(n)&&/(arm64|aarch64|apple)/i.test(n)&&/\.(zip|dmg|pkg)$/i.test(n)}},
     {id:"mac-x64",name:"macOS · Intel",sub:"Intel 芯片 Mac",icon:"mac",desc:"适用于 Intel 芯片 Mac，首次打开需在「隐私与安全性」中允许。",match:function(n){return /(mac|darwin|osx)/i.test(n)&&/(x64|x86_64|intel)/i.test(n)&&/\.(zip|dmg|pkg)$/i.test(n)}},
-    {id:"ios",name:"iOS / iPadOS",sub:"WebClip 描述文件 + Xcode 源码包",icon:"ios",desc:"安装 WebClip 即可把完整版资源库添加到主屏幕；需要原生 IPA 可用源码包在 macOS 自签。",match:function(n){return /(ios|iphone|ipad)/i.test(n)&&/\.(ipa|mobileconfig|zip)$/i.test(n)}},
+    {id:"ios",name:"iOS / iPadOS",sub:"WebClip 描述文件 + Xcode 源码包",icon:"ios",desc:"安装 WebClip 即可把最新版资源库添加到主屏幕；需要原生 IPA 可用源码包在 macOS 自签。",match:function(n){return /(ios|iphone|ipad)/i.test(n)&&/\.(ipa|mobileconfig|zip)$/i.test(n)}},
     {id:"linux",name:"Linux 电脑版",sub:"x64 便携版 · 主流发行版",icon:"linux",desc:"适用于 Ubuntu / Debian / Fedora 等 x64 桌面发行版，解压运行。",match:function(n){return /linux/i.test(n)&&/\.(zip|AppImage|tar\.gz|deb)$/i.test(n)}}
   ];
   function $(id){return document.getElementById(id)}
