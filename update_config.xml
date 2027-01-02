@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <update>
-    <version>10.9.1</version>
-    <log>10.9.1：修复快捷菜单三页无法横滑，支持手指在按钮上正常横向滑动且不误触；三页首尾相连无限循环滑动；菜单第一页加入「设置」直接打开原底部导航设置界面，原「精简模式」移到第二页。10.9.0 全部功能保留：SkyPhone 手机接管、生图/生视频/音乐独立模式、10 模型槽、通话与共享屏幕、ALH-Pro 超分辨率、Via 风格多页菜单与修复版安卓包。</log>
-    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v10.9.0/SilongResource-10.9.1.apk</url>
+    <version>11.4.0</version>
+    <log>11.4.0：修复推特帖子右上角下载失败（原图优先、原图不存在自动回退原始分辨率，修复 bad base-64）；修复嗅探下载保存失败（Connection reset）与下载管理进度一直 0%（实时显示进度/速度、线程上限 64、分片重试、统一新下载引擎）；网盘聚合融合 GeZi 鸽子下载：夸克/UC 免转存解析与 32 线程不限速直下、任意 HTTP 直链多线程下载，内置网页登录读取 Cookie，已去除第三方遥测。</log>
+    <url>https://github.com/Haku-Gen/Gay.Pro/releases/download/v11.4.0/SilongResource-11.4.0.apk</url>
 </update>

@@ -285,6 +285,29 @@
         });
     });
   }
+  function probeImageUrl(url, timeoutMs) {
+    return new Promise((resolve) => {
+      const u = extUrl(url);
+      if (!u) { resolve(false); return; }
+      let done = false;
+      const img = new Image();
+      let timer = 0;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        try { clearTimeout(timer); } catch (_e) {}
+        img.onload = null;
+        img.onerror = null;
+        resolve(ok);
+      };
+      timer = setTimeout(() => finish(false), Math.max(1500, timeoutMs || 6000));
+      img.onload = () => finish(true);
+      img.onerror = () => finish(false);
+      try { img.referrerPolicy = "no-referrer"; } catch (_e) {}
+      img.src = u;
+    });
+  }
+
   function triggerBlobDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -445,18 +468,55 @@
       }
       chosen = choices.length ? choices[0] : { url: item.url, tag: "orig" };
     }
-    const cfg = api.getConfig();
-    const original = extUrl(chosen.url || item.url);
+    let original = extUrl(chosen.url || item.url);
     if (!original) {
       showDownloadMessage(msgBox, item.url, "下载地址无效：");
       return;
     }
+    const cfg = api.getConfig();
     const isVideo = item.type === "video";
     const handle = status && status.author && status.author.handle ? status.author.handle : "twitter";
     const id = status && status.id ? status.id : "status";
+    let tag = chosen.tag || "";
+
+    // 「原图」档先确认原图存在；不存在则自动回退到帖子原本的分辨率（item.url）
+    if (!isVideo && tag === "orig") {
+      let exists = await probeImageUrl(original, 6000);
+      if (!exists) {
+        const proxied = imageProxyUrl(original);
+        if (proxied && proxied !== original) exists = await probeImageUrl(proxied, 6500);
+      }
+      if (!exists) {
+        let fallback = extUrl(item.url);
+        if (!fallback || fallback === original) {
+          if (/[?&]name=orig(?:&|$)/i.test(original)) fallback = withTwimgName(original, "large");
+        }
+        if (fallback && fallback !== original) {
+          original = fallback;
+          tag = /[?&]name=large(?:&|$)/i.test(original) ? "large" : "";
+          showToast("原图不可用，已回退为原始分辨率", "info");
+        }
+      }
+    }
+
     const ext = isVideo ? "mp4" : extFromUrl(original, "jpg");
-    const tagSuffix = chosen.tag ? "_" + chosen.tag : "";
+    const tagSuffix = tag ? "_" + tag : "";
     const filename = sanitizeFileName(`${handle}_${id}_${index + 1}${tagSuffix}`) + "." + ext;
+
+    // App 内：优先交给原生多线程下载引擎；直接传 URL + 文件名，彻底绕开 blob → dataURL → Base64 的保存链路
+    const nativeBridge = (typeof window !== "undefined" && window.SilongNative && typeof window.SilongNative.nativeDownloadStart === "function") ? window.SilongNative : null;
+    if (nativeBridge) {
+      try {
+        const raw = nativeBridge.nativeDownloadStart(original, filename);
+        const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (res && res.ok !== false) {
+          showToast(isVideo ? "视频已开始下载" : "图片已开始下载", "success");
+          return;
+        }
+      } catch (_e) {}
+      // 原生桥不可用时继续尝试浏览器 blob 下载
+    }
+
     // 图片：优先走图片代理（pbs.twimg.com 通常不允许浏览器跨域 fetch，直连会失败；代理仍返回原图）
     const candidates = [];
     if (!isVideo) {
@@ -464,6 +524,14 @@
       if (proxied && proxied !== original) candidates.push(proxied);
     }
     candidates.push(original);
+    if (!isVideo && chosen.tag === "orig") {
+      const rawFallback = extUrl(item.url);
+      if (rawFallback && rawFallback !== original) {
+        const p = imageProxyUrl(rawFallback);
+        if (p && p !== original && candidates.indexOf(p) < 0) candidates.push(p);
+        if (candidates.indexOf(rawFallback) < 0) candidates.push(rawFallback);
+      }
+    }
     const perTryTimeout = Math.min(cfg.downloadTimeoutMs, isVideo ? 20000 : 12000);
     btn.disabled = true;
     btn.classList.add("is-busy");
