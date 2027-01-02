@@ -302,7 +302,7 @@
 
     move-result v1
 
-    if-nez v1, :cond_sl_protected_ok
+    if-eqz v1, :cond_sl_protected_ok
 
     return v0
 

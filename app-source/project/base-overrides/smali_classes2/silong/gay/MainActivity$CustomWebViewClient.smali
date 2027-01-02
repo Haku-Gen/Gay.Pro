@@ -2824,6 +2824,26 @@
     return-object v0
 
     :cond_1
+    # 11.3.22：主站/仓库全路径直连，跳过无图模式、文字模式、广告拦截等所有本地过滤，保证软件内与网页完全一致
+    invoke-interface {p2}, Landroid/webkit/WebResourceRequest;->getUrl()Landroid/net/Uri;
+
+    move-result-object v0
+
+    invoke-virtual {v0}, Landroid/net/Uri;->toString()Ljava/lang/String;
+
+    move-result-object v0
+
+    invoke-static {v0}, Lsilong/gay/MainActivity;->isSilongProtectedUrl(Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_slmain_protected_pass
+
+    const/4 v0, 0x0
+
+    return-object v0
+
+    :cond_slmain_protected_pass
     const-string v0, "?"
 
     const-string v1, "\u62e6\u622a\uff1a"
@@ -3370,6 +3390,20 @@
     return-object v2
 
     :cond_1
+    # 11.3.22：主站/仓库全路径直连，跳过所有本地过滤
+    move-object/from16 v0, p2
+
+    invoke-static {v0}, Lsilong/gay/MainActivity;->isSilongProtectedUrl(Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_slmain_protected_pass_str
+
+    const/4 v0, 0x0
+
+    return-object v0
+
+    :cond_slmain_protected_pass_str
     move-object/from16 v0, p0
 
     move-object/from16 v1, p2
