@@ -1012,6 +1012,9 @@ public final class TavernServer {
         o.put("version", VERSION);
         o.put("webVersion", WEB_VERSION);
         o.put("bridge", "native");
+        o.put("env", "terminal");
+        o.put("engine", "libsilongllama");
+        o.put("nativeSpeed", true);
         o.put("port", port);
         o.put("startedAt", startedAt);
         o.put("loaded", llm != null && llm.isLoaded());
@@ -1629,6 +1632,7 @@ public final class TavernServer {
         final boolean[] headersSent = new boolean[]{false};
         final String[] err = new String[]{null};
         final int[] codeBox = new int[]{0};
+        final int[] tokenCount = new int[]{0};
 
         synchronized (GEN_LOCK) {
             if (!local.isLoaded()) {
@@ -1642,7 +1646,7 @@ public final class TavernServer {
                 headersSent[0] = true;
             }
             final long tChatStart = System.currentTimeMillis();
-            log("chat start (model=" + loadedId + ", stream=" + sse + ", ctx=" + ctx + ", maxOut=" + maxTokens + ", keepMsgs=" + selected.size() + ", think=" + wantThink + ")");
+            log("chat start (model=" + loadedId + ", engine=libsilongllama-native, stream=" + sse + ", ctx=" + ctx + ", threads=" + threads + ", maxOut=" + maxTokens + ", keepMsgs=" + selected.size() + ", think=" + wantThink + ")");
             try {
                 local.generate(system, user, maxTokens, temp, topP, threads, new LocalLlm.Callback() {
                     private void emit(String delta) {
@@ -1659,6 +1663,7 @@ public final class TavernServer {
                     }
                     @Override public void onToken(String s) {
                         if (s == null || s.isEmpty()) return;
+                        tokenCount[0]++;
                         rawAll.append(s);
                         // 快速路径：普通正文 token 不做正则扫描，逐 token 直接下发（和参考 HTML 一样快）
                         if (!complex[0]) {
@@ -1700,7 +1705,9 @@ public final class TavernServer {
                 full.setLength(0);
                 full.append(finalVis);
             }
-            log("chat done (" + full.length() + " visible chars, raw " + rawText.length() + ", " + (System.currentTimeMillis() - tChatStart) + "ms)");
+            long elapsed = Math.max(1L, System.currentTimeMillis() - tChatStart);
+            double tps = tokenCount[0] * 1000.0 / elapsed;
+            log("chat done (" + full.length() + " visible chars, tokens=" + tokenCount[0] + ", raw " + rawText.length() + ", " + elapsed + "ms, " + String.format(Locale.US, "%.1f", tps) + " tok/s" + (cancelledBox[0] ? ", cancelled" : "") + ")");
         }
 
         if (sse) {

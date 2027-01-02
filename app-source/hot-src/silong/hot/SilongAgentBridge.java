@@ -79,6 +79,21 @@ public final class SilongAgentBridge {
         try {
             JSONObject req = new JSONObject(jsonStr == null || jsonStr.trim().isEmpty() ? "{}" : jsonStr);
             String act = req.optString("action", "status");
+            if ("open_terminal".equals(act)) {
+                try {
+                    Intent ti = new Intent();
+                    ti.setClassName(ctx.getPackageName(), "silong.gay.SilongTerminalActivity");
+                    ti.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(ti);
+                    out.put("ok", true);
+                    out.put("opened", true);
+                    out.put("message", "已打开应用内终端");
+                } catch (Throwable te) {
+                    out.put("ok", false);
+                    out.put("error", "无法打开应用内终端：" + te);
+                }
+                return out.toString();
+            }
             if (act.startsWith("tts_")) return VoiceTts.deviceAction(ctx, req);
             if ("speech_start".equals(act)) {
                 boolean started = false;

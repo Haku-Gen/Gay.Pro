@@ -54,26 +54,25 @@ public final class TavernWebProxy {
     static Result fetch(String rel, String query, File cacheDir, String[] bases) {
         if (rel == null || rel.isEmpty()) return null;
         if (rel.startsWith("/") || rel.indexOf('\\') >= 0 || rel.contains("..")) return null;
-        boolean index = "index.html".equalsIgnoreCase(rel);
-        boolean forceFresh = index || isTextAsset(rel);
+        boolean text = isTextAsset(rel);
         File cacheFile = cacheFile(cacheDir, rel);
         byte[] cached = readCache(cacheFile);
         long now = System.currentTimeMillis();
-        if (!forceFresh && cached != null && lastFailAt > 0 && now - lastFailAt < FAIL_TTL_MS) {
+        // 图片 / wasm 等大文件：有缓存就直接用，避免每次重复走网络
+        if (!text && cached != null) return new Result(cached, true, false);
+        // 断网/连续失败 3 秒内直接用最近缓存，避免每个资源都等连接超时
+        if (cached != null && lastFailAt > 0 && now - lastFailAt < FAIL_TTL_MS) {
             return new Result(cached, true, false);
         }
-        String etag = forceFresh ? null : readEtag(cacheFile);
-        String qs = safeQuery(query);
-        if (forceFresh) {
-            qs = qs.isEmpty() ? ("_=" + now) : (qs + "&_=" + now);
-        } else if (index) {
-            qs = "t=" + now;
-        }
+        // 网页文件改用 ETag 条件请求（304 只回极少字节，没变就不重新下载整份 app.js / html）
+        // 不再追加 _=时间戳 强制全量刷新，否则每次打开酒馆都会重新下载几百 KB~几 MB，非常慢。
+        String etag = cached == null ? null : readEtag(cacheFile);
+        String qs = "";
         for (int i = 0; bases != null && i < bases.length; i++) {
             String base = bases[i];
             if (base == null || base.isEmpty()) continue;
             if (!base.endsWith("/")) base = base + "/";
-            String url = base + rel + (qs == null || qs.isEmpty() ? "" : "?" + qs);
+            String url = base + rel + (qs.isEmpty() ? "" : "?" + qs);
             HttpResp r = get(url, etag, rel);
             if (r == null) continue;
             if (r.code == 304) {
