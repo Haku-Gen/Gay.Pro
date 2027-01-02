@@ -523,6 +523,24 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
 .nyx-theme-row input[type=checkbox]{width:44px;height:24px;flex:none;accent-color:#d9a441;cursor:pointer}
 </style>
 <link rel="stylesheet" href="js/twitter-viewer.css?v=20270102i">
+<style data-inlined-from="assets/css/custom-isolation.css">
+/* 自定义主题完全独立：不继承任何主题的星空/贴图/粒子/场景层，上传图片只显示图片本身 */
+html[data-theme="custom"] .bg__scene,
+html[data-theme="custom"] .bg__grid,
+html[data-theme="custom"] .bg__glow,
+html[data-theme="custom"] .bg__fx,
+html[data-theme="custom"] .bg > canvas,
+html[data-theme="custom"] .hero__visual,
+html[data-theme="custom"] .art__media,
+html[data-theme="custom"] #slNyxFx,
+html[data-theme="custom"] #slNyxSign,
+html[data-theme="custom"] #slNyxClose {
+  display: none !important;
+}
+html[data-theme="custom"] .hero {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主要内容</a>
@@ -2475,7 +2493,11 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
   };
   const DEFAULTS = { opacity: 100, blur: 0, bright: 100, shade: 45, fit: "cover", pos: "center", deco: !1 },
     all = () => SL.store.get("bg", {}) || {},
-    get = (themeId) => ({ ...DEFAULTS, has: !1, ...(all()[themeId] || {}) });
+    get = (themeId) => {
+      const s = { ...DEFAULTS, has: !1, ...(all()[themeId] || {}) };
+      if (themeId === "custom") s.deco = !1;
+      return s;
+    };
   function save(themeId, value) {
     const map = all();
     (value ? (map[themeId] = value) : delete map[themeId], SL.store.set("bg", map));
@@ -2492,7 +2514,7 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
       set("--bgimg-size", s.fit === "tile" ? "auto" : s.fit),
       set("--bgimg-repeat", s.fit === "tile" ? "repeat" : "no-repeat"),
       set("--bgimg-pos", s.pos),
-      root.classList.toggle("bgimg-deco", !!s.deco));
+      root.classList.toggle("bgimg-deco", !!s.deco && SL.theme.current() !== "custom"));
   }
   function clearLayer() {
     (root.classList.remove("has-bgimg", "bgimg-deco"),
@@ -2543,17 +2565,19 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
         info.blob.size < 1.5 * 1024 * 1024 &&
         (kept = SL.store.set(`bgdata:${themeId}`, await toDataUrl(info.blob)));
       const shade =
-          (SL.theme.scheme(themeId) || "dark") === "dark"
-            ? info.light > 0.55
-              ? 62
-              : info.light > 0.35
-                ? 48
-                : 32
-            : info.light < 0.45
-              ? 68
-              : info.light < 0.65
-                ? 52
-                : 38,
+          themeId === "custom"
+            ? 0
+            : (SL.theme.scheme(themeId) || "dark") === "dark"
+              ? info.light > 0.55
+                ? 62
+                : info.light > 0.35
+                  ? 48
+                  : 32
+              : info.light < 0.45
+                ? 68
+                : info.light < 0.65
+                  ? 52
+                  : 38,
         next = {
           ...get(themeId),
           has: !0,
@@ -2565,6 +2589,7 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
           colors: info.colors,
           swatches: info.swatches || [],
           thumb: info.thumb,
+          deco: themeId === "custom" ? !1 : !!get(themeId).deco,
           shade,
         };
       return (
@@ -2587,7 +2612,11 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
       const source = (await SL.idb.get(`bg:${from}`)) || SL.store.get(`bgdata:${from}`);
       return source
         ? (typeof source == "string" ? SL.store.set(`bgdata:${to}`, source) : await SL.idb.set(`bg:${to}`, source),
-          save(to, { ...get(from), stamp: Date.now() }),
+          save(to, {
+            ...get(from),
+            ...(to === "custom" ? { deco: !1, shade: 0 } : {}),
+            stamp: Date.now(),
+          }),
           SL.emit("backdrop:change", to),
           !0)
         : !1;
@@ -2744,36 +2773,8 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
   const num = (v, min, max, fallback) =>
       Number.isFinite(Number(v)) && v !== "" && v !== null ? SL.clamp(Number(v), min, max) : fallback,
     color = (v, fallback = "") => (C.parse(v) ? C.hex(v) : fallback);
-  function isLegacyDefault(raw) {
-    if (!raw || typeof raw != "object" || raw.v === 2) return !1;
-    const c = raw.colors || {},
-      a = raw.adjust || {},
-      s = raw.surface || {},
-      d = raw.deco || {},
-      same = (v, want) => !v || String(v).toLowerCase() === want;
-    return (
-      (!raw.template || raw.template === "dream") &&
-      same(c.bg, "#0e0923") &&
-      same(c.primary, "#a78bfa") &&
-      same(c.secondary, "#f27ac2") &&
-      same(c.tertiary, "#62b6ff") &&
-      (!raw.blocks || !Object.keys(raw.blocks).length) &&
-      num(a.hue, -180, 180, 0) === 0 &&
-      num(a.sat, 0,200, 100) === 100 &&
-      num(a.light, -30, 30, 0) === 0 &&
-      num(s.card, 0, 100, 50) === 50 &&
-      num(s.glass, 0, 100, 70) === 70 &&
-      num(s.blur, 0, 30, 18) === 18 &&
-      num(s.line, 0, 100, 50) === 50 &&
-      num(s.shadow, 0, 100, 50) === 50 &&
-      num(d.glow, 0, 160, 100) === 100 &&
-      d.grid !== !1 &&
-      d.scene !== !1 &&
-      (!d.particles || d.particles === "stars")
-    );
-  }
   function normalize(raw) {
-    if (isLegacyDefault(raw)) return defaults();
+    if (raw && typeof raw == "object" && raw.colors && Number(raw.v) !== 2) return defaults();
     const d = defaults(),
       r = raw && typeof raw == "object" ? raw : {},
       pick = (key) => (r[key] && typeof r[key] == "object" ? r[key] : {}),
@@ -2782,11 +2783,10 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
       d.colors[k] = k === "card" || k === "line" ? color(colors[k]) : color(colors[k], d.colors[k]);
     }),
       (d.mode = r.mode === "light" ? "light" : "dark"),
-      (d.template = typeof r.template == "string" ? r.template : ""));
+      (d.template = ""));
     const a = pick("adjust"),
       f = pick("font"),
       s = pick("surface"),
-      deco = pick("deco"),
       pk = pick("pick");
     ((d.adjust = { hue: num(a.hue, -180, 180, 0), sat: num(a.sat, 0, 200, 100), light: num(a.light, -30, 30, 0) }),
       (d.font = {
@@ -2801,12 +2801,7 @@ body.sl-nyx-on #slNyxClose{display:inline-flex}
         line: num(s.line, 0, 100, 50),
         shadow: num(s.shadow, 0, 100, 50),
       }),
-      (d.deco = {
-        glow: num(deco.glow, 0, 160, 0),
-        grid: deco.grid === void 0 ? !1 : !!deco.grid,
-        scene: deco.scene === void 0 ? !1 : !!deco.scene,
-        particles: PARTICLES.some((p) => p[0] === deco.particles) ? deco.particles : "none",
-      }),
+      (d.deco = { glow: 0, grid: !1, scene: !1, particles: "none" }),
       (d.pick = {
         mode: pk.mode === "random" ? "random" : "ratio",
         count: Math.round(num(pk.count, 3, 12, 8)),
@@ -13279,12 +13274,14 @@ ${i.url}`
             ),
           ),
           /%/.test(s.pos) && SL.posNudge ? SL.posNudge(s.pos, set("pos")) : null,
-          switchRow(
-            "\u4FDD\u7559\u4E3B\u9898\u88C5\u9970",
-            s.deco,
-            set("deco"),
-            "\u5149\u6655\u3001\u7F51\u683C\u548C\u8FDC\u5C71\u7B49\u53E0\u52A0\u5728\u56FE\u7247\u4E0A",
-          ),
+          id === "custom"
+            ? null
+            : switchRow(
+                "\u4FDD\u7559\u4E3B\u9898\u88C5\u9970",
+                s.deco,
+                set("deco"),
+                "\u5149\u6655\u3001\u7F51\u683C\u548C\u8FDC\u5C71\u7B49\u53E0\u52A0\u5728\u56FE\u7247\u4E0A",
+              ),
           SL.h(
             "div",
             {
@@ -13740,8 +13737,8 @@ ${i.url}`
         ),
         group(
           "surface",
-          "\u8D28\u611F\u4E0E\u88C5\u9970",
-          "\u5361\u7247\u3001\u6BDB\u73BB\u7483\u3001\u5149\u6655\u3001\u7C92\u5B50",
+          "\u8D28\u611F",
+          "\u5361\u7247\u3001\u5BFC\u822A\u4E0E\u6BDB\u73BB\u7483",
           range("\u5361\u7247\u6D53\u5EA6", {
             min: 0,
             max: 100,
@@ -13777,16 +13774,6 @@ ${i.url}`
             format: pct,
             onInput: setPath("surface.shadow"),
           }),
-          range("\u80CC\u666F\u5149\u6655", {
-            min: 0,
-            max: 160,
-            value: d.glow,
-            format: pct,
-            onInput: setPath("deco.glow"),
-          }),
-          switchRow("\u5E95\u90E8\u7F51\u683C", d.grid, setPath("deco.grid")),
-          switchRow("\u5149\u675F\u88C5\u9970", d.scene, setPath("deco.scene")),
-          select("\u80CC\u666F\u7C92\u5B50", d.particles, SL.custom.PARTICLES, setPath("deco.particles")),
         ),
         group(
           "blocks",
@@ -19018,17 +19005,17 @@ draw:function(t,dt){put();var u=unit(),sx=W*.73,sy=H*.52,i;
 }};
 
 /* ---------- 运行 ---------- */
-function setup(){W=innerWidth;H=innerHeight;D=Math.min(1.5,devicePixelRatio||1);[back].forEach(function(c){c.width=W*D;c.height=H*D});b.setTransform(D,0,0,D,0,0);theme=root.getAttribute("data-theme")||"dream";parts=[];extra=[];tree=null;layer=null;nextFw=0;(SC[theme]||SC.dream).init();if(still())frame(t0+40,true)}
+function setup(){W=innerWidth;H=innerHeight;D=Math.min(1.5,devicePixelRatio||1);[back].forEach(function(c){c.width=W*D;c.height=H*D});b.setTransform(D,0,0,D,0,0);theme=root.getAttribute("data-theme")||"dream";parts=[];extra=[];tree=null;layer=null;nextFw=0;if(theme==="custom"){if(raf){cancelAnimationFrame(raf);raf=0}back.style.display="none";b.clearRect(0,0,W,H);return}back.style.display="";(SC[theme]||SC.dream).init();if(still())frame(t0+40,true);else if(!raf){last=0;raf=requestAnimationFrame(frame)}}
 function still(){return matchMedia("(prefers-reduced-motion: reduce)").matches}
 /* 板块区域里把场景压到很淡：元素永远在板块后面，不遮内容 */
 var cards=[],scanAt=-1e9;
 function scan(){var m=document.getElementById("main")||document.body,all=m.getElementsByTagName("*"),o=[];for(var i=0;i<all.length&&i<2500&&o.length<80;i++){var e=all[i],r=e.getBoundingClientRect();if(r.width<44||r.height<28||r.bottom<0||r.top>H)continue;var st=getComputedStyle(e),rad=parseFloat(st.borderTopLeftRadius)||0;if(rad<8||st.visibility==="hidden")continue;var bg=st.backgroundColor!=="rgba(0, 0, 0, 0)"||st.backgroundImage!=="none"||parseFloat(st.borderTopWidth)>0;if(!bg)continue;if(o.some(function(c){return c.e.contains(e)}))continue;o.push({e:e,rad:rad})}cards=o}
 function mask(now){if(now-scanAt>700){scanAt=now;scan()}b.save();b.globalCompositeOperation="destination-out";b.fillStyle="rgba(0,0,0,.82)";for(var i=0;i<cards.length;i++){var r=cards[i].e.getBoundingClientRect();if(!r.width||r.bottom<0||r.top>H)continue;var k=Math.min(cards[i].rad,r.height/2,r.width/2);b.beginPath();if(b.roundRect)b.roundRect(r.left,r.top,r.width,r.height,k);else b.rect(r.left,r.top,r.width,r.height);b.fill()}b.restore()}
-function frame(now,once){if(!once){raf=requestAnimationFrame(frame);if(document.hidden||now-last<32)return}var dt=Math.min(.05,(now-last)/1000||.033);last=now;if(!t0)t0=now;b.clearRect(0,0,W,H);(SC[theme]||SC.dream).draw((now-t0)/1000,dt);mask(now)}
+function frame(now,once){if(theme==="custom"){raf=0;b.clearRect(0,0,W,H);return}if(!once){raf=requestAnimationFrame(frame);if(document.hidden||now-last<32)return}var dt=Math.min(.05,(now-last)/1000||.033);last=now;if(!t0)t0=now;b.clearRect(0,0,W,H);(SC[theme]||SC.dream).draw((now-t0)/1000,dt);mask(now)}
 function start(){
   /* 背景层放在内容之下：插到 .bg 里，沿用页面原有层级 */
   var st=document.createElement("style");st.textContent="body{isolation:isolate}body>.bg{z-index:-1!important}";document.head.appendChild(st);var bg=document.querySelector("body>.bg");if(bg)bg.appendChild(back);else document.body.insertBefore(back,document.body.firstChild);
- setup();if(!still())raf=requestAnimationFrame(frame);
+ setup();
   new MutationObserver(function(){if((root.getAttribute("data-theme")||"dream")!==theme)setup()}).observe(root,{attributes:true,attributeFilter:["data-theme"]});
   var tm,ow=innerWidth;addEventListener("resize",function(){clearTimeout(tm);tm=setTimeout(function(){if(innerWidth!==ow||Math.abs(innerHeight-H)>140){ow=innerWidth;setup()}},250)});
 }
