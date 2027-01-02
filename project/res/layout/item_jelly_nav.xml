@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout android:gravity="center" android:orientation="vertical" android:background="@android:color/transparent" android:paddingTop="4.0dip" android:paddingBottom="4.0dip" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="fill_parent" android:layout_weight="1.0"
-  xmlns:android="http://schemas.android.com/apk/res/android">
-    <TextView android:gravity="center" android:id="@+id/jelly_nav_icon" android:layout_width="24.0dip" android:layout_height="24.0dip" android:text="" android:includeFontPadding="false" />
-    <TextView android:textSize="10.0sp" android:textColor="@color/jelly_nav_icon_dark" android:gravity="center" android:id="@+id/jelly_nav_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3.0dip" android:singleLine="true" android:includeFontPadding="false" />
-</LinearLayout>

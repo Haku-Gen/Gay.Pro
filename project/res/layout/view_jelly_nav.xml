@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout android:layout_width="fill_parent" android:layout_height="fill_parent"
-  xmlns:android="http://schemas.android.com/apk/res/android">
-    <WebView android:id="@+id/jelly_nav_webview" android:layout_width="fill_parent" android:layout_height="fill_parent" />
-    <view android:layout_gravity="bottom" android:id="@+id/jelly_nav_bar" android:background="@drawable/jelly_nav_bg_dark" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="12.0dip" android:layout_marginRight="12.0dip" android:layout_marginBottom="10.0dip" android:elevation="5.0dip" class="silong.hot.JellyNavBar" />
-</FrameLayout>

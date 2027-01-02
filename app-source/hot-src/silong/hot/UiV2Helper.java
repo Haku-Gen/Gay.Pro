@@ -2351,6 +2351,8 @@ public final class UiV2Helper {
         if (rl.equals("index.htm") || rl.equals("index.html")) return "index.html";
         // 11.3.9：把 data/（分类资源脚本 data/categories/*.js 等）也纳入本地资源拦截，避免主页面框架能打开但资源列表拉取失败
         if (rl.startsWith("js/") || rl.startsWith("data/") || rl.startsWith("assets/") || rl.startsWith("apps/superres/")) return rel;
+        // 11.3.21：根目录的推特查看器脚本/关注列表也纳入离线兜底（在线时仍直接走网络，不拦截）
+        if (rl.equals("twitter-following.js") || rl.equals("twitter-viewer.config.example.js")) return rel;
         return null;
     }
 

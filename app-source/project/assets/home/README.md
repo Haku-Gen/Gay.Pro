@@ -110,6 +110,15 @@
 
 ---
 
+## 🔄 网页与 App 同步机制（main 为唯一来源）
+
+* **网页**：网站源文件就在 `main` 根目录（`index.html`、`js/`、`css/`、`data/`、`apps/`、`llamachat/` 等）。推送到 `main` 后，`Publish web (main → gh-pages)` 工作流会自动把网站文件同步到 `gh-pages` 并重新生成 `mirror.json`；`gh-pages` 只做发布目录，不用再手改。
+* **不同步的**：`app-source/`、`hot-src/`、`project/`、`chatllm/` 是 App 源码，不会进网站；原生代码（Java / DEX / 签名）改完需要重新打 APK 更新。
+* **App 轻量版**：直接在线加载 `https://haku-gen.github.io/Gay.Pro/`，网页一发布即同步，不再下载 `ui.zip` 网页包。
+* **App 完整版**：按 `mirror.json` 的文件清单把整站文件下载到本机；仓库网页有更新时自动同步变化的文件。
+
+---
+
 ## 🐦 推特只读查看器（首页「推特」入口）
 
 位置：首页搜索栏范围切换「站内 / 图片 / 全站 / **推特**」。点击「推特」后在同一页面内切到推特界面，不跳转、不开新窗口；退出时点界面右上角「返回」或直接点回「站内 / 图片 / 全站」即可。

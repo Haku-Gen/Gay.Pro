@@ -568,6 +568,23 @@
     return { title: title, authors: authors };
   }
 
+  /* 11.3.21：补加载关注列表数据。如果 twitter-following.js 因旧缓存/被拦截没执行（window.SL_TWITTER_FOLLOWING 为空），
+     自动带随机参数再拉一次，拿到后刷新「巳泷关注」计数和已打开的列表，避免显示 0 位作者。 */
+  let followingReloadTried = false;
+  function ensureFollowingScript(done) {
+    if (readFollowingConfig().authors.length) { if (done) done(); return; }
+    if (followingReloadTried) return;
+    followingReloadTried = true;
+    try {
+      const s = document.createElement("script");
+      s.src = "twitter-following.js?v=20270102i&_=" + Date.now();
+      s.async = true;
+      s.onload = () => { followingReloadTried = false; if (done) done(); };
+      s.onerror = () => { followingReloadTried = false; };
+      (document.head || document.documentElement).appendChild(s);
+    } catch (_e) { followingReloadTried = false; }
+  }
+
   /* ---- 本机「我的关注列表」：作者时间线页点关注后保存在这台设备 ---- */
   function readMyFollowing() {
     const arr = storeGet(MY_FOLLOW_KEY, []);
@@ -2609,6 +2626,20 @@
     syncFollowingButtons();
     mounted = true;
     renderIdle();
+    ensureFollowingScript(() => {
+      if (!els) return;
+      try {
+        const cfgNow = readFollowingConfig();
+        if (els.followToggle) {
+          els.followToggle.title = "打开 " + cfgNow.title;
+          const nameEl = els.followToggle.querySelector("span");
+          if (nameEl) nameEl.textContent = cfgNow.title;
+        }
+        if (els.followingPanel) els.followingPanel.setAttribute("aria-label", cfgNow.title);
+        syncFollowingButtons();
+        if (followingState.open && followingState.mode === "file") renderFollowingPanel();
+      } catch (_e) {}
+    });
   }
 
   const UI = {
