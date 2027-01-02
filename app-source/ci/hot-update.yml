@@ -60,8 +60,7 @@ jobs:
           cd pages
           mkdir -p update
           cp "$RUNNER_TEMP/hot-update/"* update/
-          # 同步 APP 内置首页资源到 gh-pages 根目录，保证网页版与热更 ui.zip 同源
-          cp -a ../app-source/project/assets/home/. .
+          # 网页唯一来源是 main 根目录（由 publish-pages.yml 同步）；这里不再复制任何网页副本
           python3 - <<'PY'
           import json, os
           ver = os.environ.get('HOT_VERSION', '')

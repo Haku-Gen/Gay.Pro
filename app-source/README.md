@@ -23,7 +23,7 @@ app-source/
 ├── project/                      # apktool 工程（可读部分）
 │   ├── AndroidManifest.xml       # 清单与组件声明
 │   ├── apktool.yml               # apktool 配置与版本号（versionName / versionCode）
-│   ├── assets/                   # 内置网页资源：酒馆前端 assets/www/tavern、live2d、插件等
+│   ├── assets/                   # 内置兜底资源（live2d、插件等）；酒馆前端打包时自动取网页源 llamachat/
 │   ├── res/                      # 资源文件（布局、drawable、values 等）
 │   ├── original/ unknown/        # apktool 解码保留的原始元数据
 │   └── base-runtime.tar.gz       # 基础工程运行层：smali/ + smali_classes2/ + lib/
@@ -68,7 +68,7 @@ app-source/
 `app/stubs/` 下 6 个类（`EdgeTtsClient`、`EdgeTtsCore`、`LocalLlm`、`LocalModelStore`、`LocalTts`、`ModelHub`）是**编译占位**：基础 APK 的 `smali_classes2` 内已有同名真实实现，这里只提供最小方法签名让 `javac` 能通过。不要用它们覆盖真实实现；如果改动了与这些类交互的调用，请同步检查 `app/src` 的调用签名与基础 `smali_classes2` 里的真实类是否一致。
 
 ### 2. 资源与网页前端（`project/`）
-- `project/assets/www/tavern/`：酒馆前端源码（`index.html`、`app.js`、`styles.css`、`tarkh.css`、`resource_data.js`、`vendor/`、Logo 与图标等）。改酒馆界面/样式/交互直接改这里，重新打包即可生效。
+- 酒馆前端只有一份源码：仓库根目录 `llamachat/`（随 `main → gh-pages` 自动上线）。`TavernServer` 直接在线读取网页版（断网只用最近一次在线缓存），网页改完推送 main 后 App 重新打开酒馆即同步；仓库和 APK 都不维护第二份酒馆副本。
 - `project/assets/` 其余内容：主网页资源、live2d 模型、插件、输入法等。
 - `project/res/`：Android 原生资源。
 - `project/AndroidManifest.xml`：组件、权限、intent-filter 等。
@@ -156,7 +156,7 @@ java -jar tools/apksigner.jar verify --verbose dist/SilongResource-10.9.1.apk
 ## 常见修改指引
 
 - **改菜单/设置/主题/酒馆/下载/更新/加速器等原生逻辑**：改 `java-src/app/src/silong/gay/` 对应 Java 文件 → `./build-apk.sh`。
-- **改酒馆前端页面/样式/脚本**：改 `project/assets/www/tavern/` → 重新打包（该目录会随 APK `assets` 一起进入安装包，并由 `TavernServer` 提供访问）。
+- **改酒馆前端页面/样式/脚本**：直接改仓库根目录 `llamachat/` → 推送 `main` 自动同步线上，App 无需重新打包/热更，重新打开酒馆即读取最新版。
 - **改 Android 权限、Activity、Service、intent-filter**：改 `project/AndroidManifest.xml`。
 - **改图标、颜色、字符串、布局资源**：改 `project/res/`。
 - **改版本号**：改 `project/apktool.yml` 的 `versionName` / `versionCode`（或构建时用 `VERSION_NAME` / `VERSION_CODE` 覆盖）。
@@ -169,7 +169,7 @@ java -jar tools/apksigner.jar verify --verbose dist/SilongResource-10.9.1.apk
 ## 10.9.2 热修复（2026-12-27）
 
 - `project/base-overrides/smali_classes2/`：对基础 DEX 的 smali 补丁（关闭 WebView 调试、标签页延迟加载 LazyTabs、本地服务 LocalGuard 校验、Twitter 快速解析与原图升级插桩）。`build-apk.sh` 解压 `base-runtime.tar.gz` 后会自动覆盖，再把 `java-src` 编译为 `classes3.dex` 注入。
-- `project/assets/home/`：APK 内置优化后的首页 `index.html`、超分页 `apps/superres/index.html` 及首页关键 JS/CSS/图片；`UiV2Helper.interceptHome` 优先读取 `WebSyncManager.overrideFile` 的网页热更覆盖文件，没有覆盖才用内置资源，实现首屏秒开/离线不黑屏，同时支持设置里的网页同步热更新。
+- `project/assets/home/` 已删除：首页、超分页及全部 JS/CSS/数据只保留仓库根目录的网页单一源，在线时 WebView 直接走线上站点，完整版按 `mirror.json` 同步；APK 不再内置任何网页副本。
 - `web_update.json`：补全 WebSyncManager 需要的 `version` / `note` / `files` 字段；网页版更新后点「设置 → 网页同步」即可拉取 `index.html` 与 `apps/superres/index.html`，下次刷新生效。
 - 版本号 10.9.2 / 1052，包名保持 `silong.gay.pro`，使用官方 keystore 签名（覆盖安装保留数据）。
 
@@ -205,8 +205,8 @@ app-source/
 ### 2. 热更新链路与边界
 
 - **不能热更（改这些必须重装 APK）**：`MainActivity`、smali 基础运行时、`HotRuntime`、`Ed25519` 验签、12 个稳定门面、Android 组件壳（`TavernActivity`、`SilongTerminalActivity`、`SilongControlService`、`accel/*`）、`libsilongllama.so` 等 C++ `.so`、`AndroidManifest.xml`、`libncnn.so`/`libsilongsr.so`、`sr_models/index.json` 与 `update_pub.b64`。
-- **可热更**：`hot-src/**` 的全部原生 Java 业务层（包含超分引擎、模型管理、图片/视频超分任务、原生设置页、底栏、下载桥、酒馆服务端、更新提醒等）→ `modules-<ver>.dex`；`project/assets/home/**` 的首页/关键 JS/超分页 → `ui-<ver>.zip`。
-- **正确链路**：修改 `app-source/hot-src/**` 或 `app-source/project/assets/home/**` → push main → GitHub Actions 构建 `ui-<ver>.zip` / `modules-<ver>.dex` → 用 GitHub Secret `HOT_ED25519_PRIVATE_KEY` 签 `update/manifest.json` → 发布到 gh-pages → 客户端回前台 8 秒后或点「设置 → 同步刷新（网页 + 原生模块）」检查 manifest → Ed25519 验签 payload → 下载 ui.zip / dex → SHA-256 校验 → 安全解压/`DexClassLoader` 切换 → `activity.recreate()` 刷新界面。失败时保留上一版本（manifest 验签失败、哈希不符、DEX 缺关键类都会拒绝切换）。
+- **可热更**：`hot-src/**` 的全部原生 Java 业务层（包含超分引擎、模型管理、图片/视频超分任务、原生设置页、底栏、下载桥、酒馆服务端、更新提醒等）→ `modules-<ver>.dex`；网页（含酒馆 `llamachat/`）不走安装包，改完 main 自动同步 gh-pages。
+- **正确链路**：改网页只改仓库根目录网页文件（`index.html`、`js/`、`data/`、`llamachat/` 等）→ 推送 main 自动同步 gh-pages，App 在线直接读取，无需热更或重装；改 `app-source/hot-src/**` → 构建 `modules-<ver>.dex` 并签名 `update/manifest.json` → 客户端验签、校验 SHA-256 后切换。失败时保留上一版本。
 - 客户端**不会** clone 仓库、读 `.java`、执行 GitHub raw；只下载签名的 zip/dex 制品。GitHub raw 不作为生产 CDN，当前用 GitHub Pages + jsDelivr 兜底；生产可改 `DEFAULT_MANIFEST` 到对象存储/CDN（仍必须 HTTPS）。
 - manifest 结构：`{"payload":"<base64(JSON)>","signature":"<base64(Ed25519(payloadBytes))>"}`；payload 含 `ui:{version,url,sha256,size}`、`dex:{version,url,sha256,size}`。公钥在 `project/assets/hot/update_pub.b64`，私钥只在 GitHub Secrets（不进仓库与 APK）。
 - **首次安装后**：APK 自带 bootstrap.dex/ui 资源可直接离线运行；首次回前台/点同步会检查线上 manifest 并升级到最新热更版本（不会要求重装 APK）。**只改仓库未 push、或 Actions 尚未跑完时不会生效**。
@@ -249,7 +249,7 @@ python3 scripts/build_hot_update.py --version 1002 \
 GitHub Actions（仓库根 `.github/workflows/hot-update.yml`）：
 - 注意：提交 `.github/workflows/**` 需要带 `workflow` scope 的 GitHub 令牌；当前环境令牌只有 `repo` 权限，因此工作流源码先归档在 `app-source/ci/hot-update.yml`，首次在 GitHub 网页新建该工作流文件粘贴内容（或授权后复制）即可长期自动运行。
 - 需要仓库 Secrets：`HOT_ED25519_PRIVATE_KEY`（Ed25519 私钥 PEM）、`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS`。
-- push main（`app-source/**` 变更）或手动 `workflow_dispatch` 后：自动构建 `ui-<ver>.zip`、`modules-<ver>.dex`、签名 `manifest.json` → 提交到 `gh-pages/update/`，并同步 `project/assets/home/` 到 gh-pages 根目录；同时跑 `build-apk.sh` 上传 APK 工件。
+- 推 main 的网页改动由根目录 `.github/workflows/publish-pages.yml` 自动同步到 gh-pages（不改 `update/`）；原生模块热更另行构建 `modules-<ver>.dex` 与签名 `manifest.json` 发布到 `gh-pages/update/`。
 - 版本号由 `1000 + GITHUB_RUN_NUMBER` 生成，必须单调递增；客户端只在 `manifest version > 本地版本` 时更新。
 - 首次/新机安装后想立即同步：打开 APP → 设置 → 更新与提醒 →「同步刷新（网页 + 原生模块）」，或等待回前台 8 秒自动检查。
 

@@ -90,7 +90,7 @@ import java.util.zip.ZipOutputStream;
  * 依赖开源库（随热更 dex 打包）：smali/baksmali (BSD-3)、ARSCLib/APKEditor (Apache-2.0)、apksig (Apache-2.0)。
  */
 public final class ApkWorkbench {
-    private static final String SIGN_STORE_REL = "assets/silong-sign.p12";
+    private static final String SIGN_STORE_REL = "silong-sign.p12";
     private static final String SIGN_PASS = "silong123";
     private static final String SIGN_ALIAS = "silong";
 
@@ -1640,9 +1640,15 @@ public final class ApkWorkbench {
             KeyStore ks = KeyStore.getInstance("PKCS12");
             InputStream kis = null;
             try {
-                File kf = HotRuntime.uiOverrideFile(a, SIGN_STORE_REL);
-                if (kf == null || !kf.isFile()) throw new Exception("签名证书资源缺失：" + SIGN_STORE_REL);
-                kis = new FileInputStream(kf);
+                File kf = HotRuntime.uiOverrideFile(a, "assets/silong-sign.p12");
+                if (kf != null && kf.isFile()) kis = new FileInputStream(kf);
+                if (kis == null) {
+                    try { kis = a.getAssets().open(SIGN_STORE_REL); } catch (Throwable ignore) {}
+                }
+                if (kis == null) {
+                    try { kis = a.getAssets().open("home/assets/silong-sign.p12"); } catch (Throwable ignore) {}
+                }
+                if (kis == null) throw new Exception("签名证书资源缺失：" + SIGN_STORE_REL);
                 ks.load(kis, SIGN_PASS.toCharArray());
             } finally {
                 try { if (kis != null) kis.close(); } catch (Throwable ignore) {}

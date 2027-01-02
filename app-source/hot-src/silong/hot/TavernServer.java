@@ -476,7 +476,7 @@ public final class TavernServer {
             }
             byte[] body = readBody(in, headers);
             if ("/".equals(path) || "/index.html".equals(path)) {
-                serveAsset(out, "index.html", "text/html; charset=utf-8");
+                serveAsset(out, "index.html", "text/html; charset=utf-8", query);
                 return;
             }
             if ("/favicon.ico".equals(path)) {
@@ -485,7 +485,7 @@ public final class TavernServer {
             }
             if (isStaticWebPath(path)) {
                 String rel = path.startsWith("/assets/") ? path.substring("/assets/".length()) : path.substring(1);
-                serveAsset(out, rel, contentType(rel));
+                serveAsset(out, rel, contentType(rel), query);
                 return;
             }
             if (path.startsWith("/api/") || path.startsWith("/v1/")) {
@@ -613,44 +613,33 @@ public final class TavernServer {
         } finally { try { in.close(); } catch (Throwable ignore) {} }
     }
 
-    private static void serveAsset(OutputStream out, String rel, String type) throws IOException {
+    private static void serveAsset(OutputStream out, String rel, String type, String query) throws IOException {
         if (rel == null || rel.contains("..") || rel.startsWith("/")) {
             sendText(out, 404, "not found");
             return;
         }
-        String key = "www/tavern/" + rel;
-        byte[] data = null;
-        // 11.1.2：热更 ui.zip 永远优先于 APK 内置旧资源与旧缓存。
-        // 修复：旧逻辑先查 ASSET_CACHE，导致打开过旧版后即使热更完成也一直返回 10.9.1 缓存。
-        if (app != null) {
-            try {
-                java.io.File hf = HotRuntime.uiOverrideFile(app, "apps/tavern/" + rel);
-                if (hf != null && hf.isFile() && hf.length() > 0 && hf.length() < 16 * 1024 * 1024) {
-                    data = readFileAll(hf);
-                }
-            } catch (Throwable ignore) {}
-        }
-        if (data == null) {
-            data = ASSET_CACHE.get(key);
-        }
-        if (data == null) {
-            InputStream is = null;
-            try {
-                is = app.getAssets().open(key);
-                ByteArrayOutputStream b = new ByteArrayOutputStream();
-                byte[] buf = new byte[16384];
-                int r;
-                while ((r = is.read(buf)) > 0) b.write(buf, 0, r);
-                data = b.toByteArray();
-                if (data.length < 3 * 1024 * 1024) ASSET_CACHE.put(key, data);
-            } catch (Throwable e) {
-                sendText(out, 404, "not found: " + rel);
+        // 11.3.23：酒馆前端只有网页版一份（llamachat/），不再读取 APK 内置旧副本或旧热更 ui 副本；
+        // 在线拿最新版，断网用最近一次在线缓存；两者都没有才显示重试页，避免旧版本冒充新版。
+        try {
+            File cacheDir = app == null ? null : new File(app.getFilesDir(), "tavern_web_cache");
+            TavernWebProxy.Result web = TavernWebProxy.fetch(rel, query, cacheDir);
+            if (web != null && web.data != null && web.data.length > 0) {
+                send(out, 200, type, web.data);
                 return;
-            } finally {
-                try { if (is != null) is.close(); } catch (Throwable ignore) {}
             }
+        } catch (Throwable ignore) {}
+        if ("index.html".equalsIgnoreCase(rel)) {
+            String html = "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
+                    + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
+                    + "<title>巳泷酒馆</title><style>body{margin:0;background:#0b0b0d;color:#eee;font:15px/1.6 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}"
+                    + "button{margin-top:14px;padding:10px 22px;border:0;border-radius:10px;background:#eaeaea;color:#111;font:inherit}</style>"
+                    + "</head><body><div><div>酒馆网页版暂时加载失败</div><div style=\"opacity:.6;font-size:13px;margin-top:6px\">联网后会自动重试</div>"
+                    + "<button onclick=\"location.reload()\">立即重试</button></div>"
+                    + "<script>setTimeout(function(){location.reload()},5000)</script></body></html>";
+            send(out, 200, "text/html; charset=utf-8", html.getBytes("UTF-8"));
+            return;
         }
-        send(out, 200, type, data);
+        sendText(out, 404, "not found: " + rel);
     }
 
     private static boolean isStaticWebPath(String path) {

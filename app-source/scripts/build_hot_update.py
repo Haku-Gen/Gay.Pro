@@ -118,8 +118,8 @@ def main():
     ap.add_argument("--version", type=int, required=True, help="版本号，必须大于客户端当前版本")
     ap.add_argument("--key", default=os.environ.get("HOT_ED25519_PRIVATE_KEY_FILE", ""))
     ap.add_argument("--out", default=str(ROOT / "dist/hot-update"))
-    ap.add_argument("--ui-dir", default=str(ROOT / "project/assets/home"))
-    ap.add_argument("--tavern-dir", default=str(ROOT / "project/assets/www/tavern"), help="酒馆前端目录，同时打进 ui.zip 的 apps/tavern/ 供离线兜底热更")
+    ap.add_argument("--ui-dir", default="", help="可选：只有显式 --with-ui 时才需要")
+    ap.add_argument("--tavern-dir", default="", help="可选：酒馆前端目录（一般不需要，酒馆直接读线上 llamachat/）")
     ap.add_argument("--base-url", default=os.environ.get("HOT_UPDATE_BASE_URL", DEFAULT_BASE))
     ap.add_argument("--dex-file", default="", help="已有 modules dex 路径，提供则不再重新编译")
     ap.add_argument("--skip-dex", action="store_true")
@@ -141,7 +141,9 @@ def main():
     ui_zip = out / f"ui-{ver}.zip"
     dex_file = out / f"modules-{ver}.dex"
     if args.with_ui:
-        build_ui(Path(args.ui_dir), ui_zip, Path(args.tavern_dir) if args.tavern_dir else None)
+        if not args.ui_dir or not Path(args.ui_dir).is_dir():
+            raise SystemExit("--with-ui 需要有效的 --ui-dir（网页已不再默认打进安装包）")
+        build_ui(Path(args.ui_dir), ui_zip, Path(args.tavern_dir) if args.tavern_dir and Path(args.tavern_dir).is_dir() else None)
     if args.dex_file:
         shutil.copyfile(args.dex_file, dex_file)
         print(f"[dex] 复制 {dex_file}")
